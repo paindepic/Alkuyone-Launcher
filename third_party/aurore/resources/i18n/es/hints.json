@@ -1,0 +1,21 @@
+{
+    "ok": "Aceptar",
+    "cancel": "Cancelar",
+    "back": "Atrás",
+    "exit": "Salir",
+    "exit_hint": "Va a salir de la aplicación",
+    "open": "Abrir",
+    "on": "Activado",
+    "off": "Desactivado",
+    "delete": "Eliminar",
+    "clear": "Borrar todo",
+    "save": "Guardar",
+    "input": "Introducir",
+    "submit": "Confirmar",
+    "options": "Opciones",
+  "refresh": "Actualizar",
+  "service_failed": "Algunos servicios de la consola no se han iniciado:",
+  "service_failed_critical": "La aplicación no puede funcionar sin ellos. Reinicia la consola; si vuelve a ocurrir, la causa puede ser una actualización del sistema o un firmware modificado.",
+  "service_failed_optional": "La aplicación continúa sin ellos: lo que dependa de ellos faltará o será incorrecto.",
+  "continue": "Continuar"
+}

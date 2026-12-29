@@ -1,0 +1,21 @@
+{
+    "ok": "OK",
+    "cancel": "Abbrechen",
+    "back": "Zurück",
+    "exit": "Beenden",
+    "exit_hint": "Die App wird beendet",
+    "open": "Öffnen",
+    "on": "An",
+    "off": "Aus",
+    "delete": "Löschen",
+    "clear": "Leeren",
+    "save": "Speichern",
+    "input": "Bitte eingeben...",
+    "submit": "Bestätigen",
+    "options": "Optionen",
+  "refresh": "Aktualisieren",
+  "service_failed": "Einige Dienste der Konsole sind nicht gestartet:",
+  "service_failed_critical": "Die App kann ohne sie nicht laufen. Starte die Konsole neu; tritt es erneut auf, kann ein Systemupdate oder eine angepasste Firmware die Ursache sein.",
+  "service_failed_optional": "Die App läuft ohne sie weiter: Was davon abhängt, fehlt oder ist falsch.",
+  "continue": "Weiter"
+}

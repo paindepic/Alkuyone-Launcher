@@ -1,0 +1,206 @@
+<!doctype html>
+<!-- SPDX-FileCopyrightText: 2026 JigSawFr -->
+<!-- SPDX-License-Identifier: Apache-2.0 -->
+<!-- The demo's page in a browser (platforms/web/README.md), as PlayGuard's and
+     Pulka's simulators: in the website's landscape, the screen, what to try
+     first and the tools under it, the settings beside it once asked for. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- Only the page's own files: 'wasm-unsafe-eval' compiles the demo, blob:
+     workers are Emscripten's threads, connect-src its texts (i18n/). -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; media-src blob:; base-uri 'none'; form-action 'none'">
+<title>Aurore · Demo</title>
+<meta name="description" content="Aurore's demo, compiled with Emscripten: the real library in your browser, on each console it runs on, with a controller on screen.">
+<meta name="theme-color" content="#081020">
+<link rel="icon" href="marks/aurore.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/sora.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<!-- The page's look is boreale-site's (boreale.css, simulator.css and their
+     landscape/, fonts/ and marks/, copied by CMake), as the menu of Boréale's
+     sites (sites.js, sites.json) and where the menus open (boreale.js). -->
+<link rel="stylesheet" href="boreale.css">
+<link rel="stylesheet" href="simulator.css">
+<script src="boreale.js" defer></script>
+<!-- The page's theme before the first paint (theme.js). -->
+<script src="theme.js"></script>
+</head>
+<body>
+  <header class="top">
+    <!-- The name opens the menu of Boréale's sites (sites.js fills it); on the
+         website the demo is in demo/, its home one level up. -->
+    <div class="switcher">
+      <button class="brand switch" type="button" popovertarget="sites" aria-label="Aurore · Boréale's projects" id="sites-button">
+        <img src="marks/aurore.svg" alt="" width="30" height="30">
+        <span class="name">Aurore</span>
+        <span class="tag" data-i18n="title">Demo</span><svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <div id="sites" class="sites" popover aria-label="Boréale's projects">
+        <ul><li><a href="../" id="home-link"><img src="marks/aurore.svg" alt="" width="36" height="36"><span><strong>Aurore</strong></span></a></li></ul>
+      </div>
+    </div>
+    <nav class="nav" aria-label="Aurore">
+      <a id="nav-home" href="../" data-boreale="sim_home">Home</a>
+      <a id="nav-docs" href="../docs/getting-started/" data-i18n="nav_docs">Documentation</a>
+      <a id="nav-api" href="../api/" data-i18n="nav_api">API</a>
+      <a href="https://github.com/boreale-labs/Aurore" referrerpolicy="strict-origin">GitHub</a>
+    </nav>
+    <div class="header-settings">
+      <!-- The languages as on the website (tools/site/build_site.py): a button with
+           the language's flag and name (its code on a phone), and under it
+           their menu, a popover, each with its flag (demo.js'
+           setUpLanguages()). -->
+      <button class="lang-button" id="language-button" type="button" popovertarget="languages">
+        <span class="flag" id="language-flag" aria-hidden="true"></span>
+        <span class="lang-name" id="language-name"></span><span class="lang-code" id="language-code"></span>
+        <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <ul id="languages" class="langs" popover data-i18n-label="language" aria-label="Language"></ul>
+      <!-- The theme: on a phone a short face (its icon), the select over it,
+           unseen, opening the system's list. -->
+      <span class="picker picker-theme"><span class="picker-face" aria-hidden="true"></span>
+        <select id="variant-select" data-i18n-label="variant"></select></span>
+      <button class="panel-toggle" id="panel-toggle" data-audience="sim:settings" type="button" aria-controls="panel" aria-expanded="false"><span data-i18n="settings">Settings</span></button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="stage">
+      <div class="screen" id="screen">
+        <canvas id="canvas" width="1280" height="720" tabindex="0"
+                aria-label="Aurore's demo" data-i18n-label="screen"></canvas>
+        <div class="overlay" id="overlay">
+          <img class="spinner" src="aurore-loader.svg" alt="" width="96" height="96">
+          <p id="status" data-i18n="loading">Loading…</p>
+          <progress id="progress" hidden></progress>
+          <p class="hint" id="loading-size"></p>
+        </div>
+        <div class="toast" id="toast" role="status" hidden></div>
+      </div>
+      <button type="button" class="fs-exit" id="fs-exit" data-i18n-label="fullscreen_exit" aria-label="Exit full screen">✕</button>
+
+      <div class="notice" id="variant-notice" role="status" hidden>
+        <span data-i18n="variant_changed"></span>
+        <button type="button" class="btn" id="variant-restart" data-i18n="restart">Restart</button>
+      </div>
+
+      <!-- What to try first (demo.js' TRY): one press each. -->
+      <ul class="try" id="try" data-boreale-label="sim_try" aria-label="To try first"></ul>
+
+      <div class="controls">
+        <p class="keys" data-i18n-html="keys"></p>
+        <div class="control-actions">
+          <button type="button" class="btn" id="pad-toggle" data-audience="sim:pad" aria-pressed="false" data-i18n="pad">Pad</button>
+          <!-- Where the browser allows it (not an iPhone's Safari). -->
+          <button type="button" class="btn" id="fullscreen" data-audience="sim:full screen" data-i18n="fullscreen" hidden>Full screen</button>
+          <details class="tools" id="tools">
+            <summary class="btn" data-i18n="tools">Tools</summary>
+            <div class="tool-list">
+              <button type="button" class="btn" id="shot" data-audience="sim:screenshot" data-i18n="screenshot">Screenshot</button>
+              <button type="button" class="btn" id="record" data-audience="sim:record" aria-pressed="false" data-i18n="record" hidden>Record</button>
+              <button type="button" class="btn" id="report" data-audience="sim:report" data-i18n="report">Report a problem</button>
+            </div>
+          </details>
+        </div>
+      </div>
+
+      <div class="pad" id="pad" hidden>
+        <div class="pad-row shoulders">
+          <button type="button" data-button="0">ZL</button><button type="button" data-button="1">L</button>
+          <button type="button" data-button="7" class="small">−</button><button type="button" data-button="9" class="small">+</button>
+          <button type="button" data-button="15">R</button><button type="button" data-button="16">ZR</button>
+        </div>
+        <div class="pad-row">
+          <div class="dpad">
+            <button type="button" data-button="3" class="up" aria-label="Up">▲</button>
+            <button type="button" data-button="6" class="left" aria-label="Left">◀</button>
+            <button type="button" data-button="4" class="right" aria-label="Right">▶</button>
+            <button type="button" data-button="5" class="down" aria-label="Down">▼</button>
+          </div>
+          <div class="face">
+            <button type="button" data-button="14" class="x">X</button>
+            <button type="button" data-button="11" class="y">Y</button>
+            <button type="button" data-button="13" class="a">A</button>
+            <button type="button" data-button="12" class="b">B</button>
+          </div>
+        </div>
+      </div>
+      <p class="turn" data-boreale="sim_turn"></p>
+    </section>
+
+    <aside class="panel" id="panel">
+      <div class="tabs" role="tablist">
+        <button type="button" role="tab" class="tab" id="tab-settings" aria-controls="panel-settings" aria-selected="true" data-tab="settings" data-i18n="settings">Settings</button>
+        <button type="button" role="tab" class="tab" id="tab-log" data-audience="sim:log" aria-controls="panel-log" aria-selected="false" tabindex="-1" data-tab="log" data-i18n="log">Log</button>
+      </div>
+
+      <div class="tab-body" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" data-body="settings">
+        <!-- The demo's settings, each in the address (demo.js' FIELDS):
+             ?look=boreale&simulate=3ds&theme=winter. -->
+        <label class="field" id="field-look">
+          <span data-i18n="look">Look</span>
+          <select id="look" name="look">
+            <option value="horizon">Horizon</option>
+            <option value="mosaique">Mosaïque</option>
+            <option value="boreale" data-i18n="look_components">Boréale: every component</option>
+          </select>
+        </label>
+        <p class="help" data-i18n="look_help"></p>
+        <label class="field" id="field-simulate">
+          <span data-i18n="simulate">Console</span>
+          <select id="simulate" name="simulate"></select>
+        </label>
+        <p class="help" data-i18n="simulate_help"></p>
+        <label class="field" id="field-theme">
+          <span data-i18n="theme">Aurore's theme</span>
+          <select id="theme" name="theme">
+            <option value="" data-i18n="theme_default">Default (Cadran)</option>
+            <optgroup label="Theme folders" data-i18n-group="theme_folders">
+              <option value="winter" data-file="themes/winter/theme.theme">Winter</option>
+              <option value="aurora" data-file="themes/aurora/theme.theme">Aurora</option>
+              <option value="prism" data-file="themes/prism/theme.theme">Prism</option>
+            </optgroup>
+            <optgroup label="Theme files" data-i18n-group="theme_files">
+              <option value="mint" data-file="themes/mint.theme">Mint</option>
+              <option value="rose" data-file="themes/rose.theme">Rose</option>
+              <option value="boreale" data-file="themes/boreale.theme">Boréale</option>
+            </optgroup>
+            <optgroup label="Presets" data-i18n-group="theme_presets">
+              <option value="builtin:seasonal">Seasonal</option>
+              <option value="builtin:ocean">Ocean</option>
+              <option value="builtin:amethyst">Amethyst</option>
+              <option value="builtin:sand">Sand</option>
+              <option value="builtin:high-contrast-dark">High contrast</option>
+              <option value="builtin:halloween">Halloween</option>
+              <option value="builtin:christmas">Christmas</option>
+            </optgroup>
+          </select>
+        </label>
+        <p class="help" data-i18n="theme_help"></p>
+      </div>
+
+      <div class="tab-body" id="panel-log" role="tabpanel" aria-labelledby="tab-log" data-body="log" hidden>
+        <pre class="log" id="log"></pre>
+      </div>
+
+      <div class="panel-actions">
+        <button type="button" class="btn primary" id="apply" data-audience="sim:apply" data-i18n="apply">Apply</button>
+        <button type="button" class="btn" id="copy" data-audience="sim:copy link" data-i18n="copy">Copy link</button>
+        <button type="button" class="btn" id="reset" data-audience="sim:reset" data-i18n="reset">Reset</button>
+      </div>
+      <p class="note" data-i18n="note"></p>
+    </aside>
+  </main>
+
+  <footer class="foot">
+    <p data-boreale="sim_foot">A made-up console: nothing to install, and it all stays in your browser.</p>
+    <a id="foot-start" href="../docs/getting-started/" data-i18n="foot_start">Build an app with Aurore</a>
+    <a id="legal-link" href="https://boreale.dev/legal/?utm_source=aurore&amp;utm_medium=footer" referrerpolicy="strict-origin" data-boreale="chrome_legal">Privacy and legal notice</a>
+    <span class="build" id="build"></span>
+  </footer>
+
+  <script src="sites.js"></script>
+  <script src="demo.js"></script>
+</body>
+</html>

@@ -1,0 +1,119 @@
+#include "logger.hpp"
+
+#include "fsutil.hpp"
+#include "paths.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <ctime>
+#include <mutex>
+#include <sys/stat.h>
+
+namespace alkuone {
+namespace {
+
+constexpr size_t kMaxEntries = 400;
+std::mutex gMutex;
+std::vector<LogEntry> gEntries;
+
+// Append one line to sdmc:/switch/Alkuone/alkuone.log so a crash at startup
+// still leaves the last step reached. The file is rotated at 128 KB.
+void appendLogFile(const std::string& line) {
+    static bool dirReady = false;
+    if (!dirReady) {
+        ensureDir(kAppDir);
+        dirReady = true;
+    }
+    const std::string path = joinPath(kAppDir, "alkuone.log");
+    struct stat st {};
+    if (stat(path.c_str(), &st) == 0 && st.st_size > 128 * 1024) {
+        std::rename(path.c_str(), (path + ".old").c_str());
+    }
+    FILE* f = std::fopen(path.c_str(), "ab");
+    if (!f) {
+        return;
+    }
+    std::fwrite(line.data(), 1, line.size(), f);
+    std::fputc('\n', f);
+    std::fclose(f);
+}
+
+std::string nowTimestamp() {
+    auto now = std::chrono::system_clock::now();
+    std::time_t tt = std::chrono::system_clock::to_time_t(now);
+    std::tm tmBuf{};
+    localtime_r(&tt, &tmBuf);
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%02d:%02d:%02d", tmBuf.tm_hour, tmBuf.tm_min, tmBuf.tm_sec);
+    return buf;
+}
+
+} // namespace
+
+const char* logSourceName(LogSource source) {
+    switch (source) {
+        case LogSource::BACKEND:
+            return "Backend";
+        case LogSource::PATCHES:
+            return "Patchs";
+        case LogSource::LAUNCHER:
+        default:
+            return "Lanceur";
+    }
+}
+
+void addLog(LogSource source, const std::string& message) {
+    LogEntry entry;
+    entry.source = source;
+    entry.timestamp = nowTimestamp();
+    entry.message = message;
+
+    std::string fileLine = "[" + entry.timestamp + "] [" + logSourceName(source) + "] " + message;
+    for (char& ch : fileLine) {
+        if (ch == '\n' || ch == '\r') {
+            ch = ' ';
+        }
+    }
+    appendLogFile(fileLine);
+
+    std::lock_guard<std::mutex> lock(gMutex);
+    gEntries.push_back(entry);
+    if (gEntries.size() > kMaxEntries) {
+        gEntries.erase(gEntries.begin(), gEntries.begin() + static_cast<ptrdiff_t>(gEntries.size() - kMaxEntries));
+    }
+}
+
+std::vector<LogEntry> getLogs(int sourceFilter, const std::string& textFilter) {
+    std::string q = toLower(trim(textFilter));
+    std::lock_guard<std::mutex> lock(gMutex);
+    std::vector<LogEntry> out;
+    out.reserve(gEntries.size());
+    for (const auto& e : gEntries) {
+        if (sourceFilter >= 0 && static_cast<int>(e.source) != sourceFilter) {
+            continue;
+        }
+        if (!q.empty()) {
+            std::string hay = toLower(e.message + " " + logSourceName(e.source));
+            if (hay.find(q) == std::string::npos) {
+                continue;
+            }
+        }
+        out.push_back(e);
+    }
+    return out;
+}
+
+std::vector<LogEntry> getRecentLogs(size_t count) {
+    std::lock_guard<std::mutex> lock(gMutex);
+    if (gEntries.size() <= count) {
+        return gEntries;
+    }
+    return std::vector<LogEntry>(gEntries.end() - static_cast<ptrdiff_t>(count), gEntries.end());
+}
+
+void clearLogs() {
+    std::lock_guard<std::mutex> lock(gMutex);
+    gEntries.clear();
+}
+
+} // namespace alkuone

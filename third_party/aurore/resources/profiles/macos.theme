@@ -1,0 +1,181 @@
+# The macOS profile: an interface in the spirit of System Settings: a
+# translucent-looking source list (drawn flat), a sheet that slides from the
+# top of the window, rounded controls, a fine keyboard focus ring, the system's
+# accent and font read from the system, never bundled. "Inspired by": no logo,
+# no SF Symbols, no name of the system is drawn.
+schema = 1
+name = macOS
+inherit = builtin:aurore
+
+[profile]
+id = macos
+variants = light, dark
+
+[components]
+screens = cadran
+sidebar = list
+dialog = sheet-top
+page = cut
+toast = top-right
+button = pill
+focus = ring-thin
+hints = footer
+switch = appkit
+checkbox = appkit
+radio = appkit
+slider = appkit
+field = appkit
+progress = appkit
+segmented = appkit
+
+[behavior]
+glyphs = auto
+# The blink is AppKit's, not published: the user's own is read, else the core's stands in
+caret = system
+pointer = system
+# NSTableView's type select: its time is not published
+type-ahead = 1000
+
+[providers]
+font = system-ui, inter
+accent = system
+icons = phosphor, material
+
+[type]
+# macOS text styles (HIG): Body 13/16, Headline 13/16 bold, Title 3 15/20, Title 1 22/26, Large Title
+# 26/32, Subheadline 11/14: size, line height, weight. The text metrics below follow it.
+caption = 11, 14, 400
+label = 13, 16, 400
+body = 13, 16, 400
+body_strong = 13, 16, 700
+subtitle = 15, 20, 400
+title = 22, 26, 400
+title_large = 26, 32, 400
+
+[motion]
+show = spring-bounce(0.5, 0)
+hide = spring-bounce(0.5, 0)
+highlight = spring-bounce(0.5, 0.15)
+press = spring-bounce(0.5, 0.15)
+collapse = spring-bounce(0.5, 0)
+scroll = spring-bounce(0.5, 0)
+toast = spring-bounce(0.5, 0.15)
+dropdown = spring-bounce(0.5, 0.15)
+page_in = spring-bounce(0.5, 0)
+page_out = spring-bounce(0.5, 0)
+dialog = 184 bezier(0.11, 0.11, 0.74, 0.97)
+sheet = 184 bezier(0.11, 0.11, 0.74, 0.97)
+dialog_out = 184 bezier(0.11, 0.11, 0.74, 0.97)
+dialog_fade = 218 bezier(0, 0, 1, 1)
+sheet_out = 184 bezier(0.11, 0.11, 0.74, 0.97)
+toggle = spring-bounce(0.5, 0.15)
+check = spring-bounce(0.5, 0)
+radio = spring-bounce(0.5, 0)
+segment = spring-bounce(0.5, 0)
+
+[scroll]
+# How a list moves and its bar (docs/profiles.md, "Scrolling"): AppKit's elastic edges and overlay scroller
+fling = decay(2.002)
+overscroll = rubber(0.55)
+bounce = decay(12.5, 0.31)
+wheel = px(10)
+wheel_elastic = 0.05
+bar_width = 7
+bar_width_hover = 11
+bar_margin = 3
+bar_inset = 1
+bar_min_length = 26
+bar_color = ink
+bar_opacity = 0.5
+bar_delay = 500
+bar_fade = 250 bezier(0.42, 0, 0.58, 1)
+bar_resize = 250 bezier(0.42, 0, 0.58, 1)
+
+[elevation]
+# What is lifted, and how (docs/profiles.md, "Elevation")
+# Apple publishes no shadow and no material: chosen; the material is the one of apple.com's own bar
+menu = 0 0 0 1 0.1 0.3, 0 10 30 0 0.2 0.35
+menu_material = 20, 1.8, 0, 0, 0.8, 0.8
+menu_scrim = 0, 0
+menu_border = none
+sheet = 0 0 0 1 0.1 0.3, 0 10 40 0 0.25 0.45
+sheet_scrim = 0.1, 0.3
+
+[metrics]
+
+# Context menu: measured on the HIG's figures (menus: 12), items 5 from the sides
+aurore/menu/corner_radius = 12
+aurore/menu/item_radius = 7
+aurore/menu/padding = 5
+
+# Notification
+aurore/notification/width = 300
+aurore/notification/padding = 12
+aurore/notification/slide = 24
+aurore/notification/corner_radius = 10
+aurore/notification/margin_top = 12
+aurore/notification/margin_right = 12
+aurore/notification/spacing = 8
+
+# Highlight
+aurore/highlight/stroke_width = 2
+aurore/highlight/corner_radius = 6
+aurore/highlight/shadow_width = 1
+aurore/highlight/shadow_offset = 4
+aurore/highlight/shadow_feather = 6
+aurore/highlight/shadow_opacity = 48
+
+# AppletFrame
+aurore/applet_frame/padding_sides = 24
+aurore/applet_frame/header_height = 64
+aurore/applet_frame/header_padding_top_bottom = 12
+aurore/applet_frame/header_padding_sides = 24
+aurore/applet_frame/header_image_title_spacing = 12
+aurore/applet_frame/header_title_top_offset = 4
+aurore/applet_frame/footer_height = 48
+aurore/applet_frame/footer_padding_top_bottom = 10
+aurore/applet_frame/footer_padding_sides = 20
+
+# TabFrame
+aurore/tab_frame/sidebar_width = 260
+aurore/tab_frame/content_padding_top_bottom = 24
+aurore/tab_frame/content_padding_sides = 32
+
+# Sidebar
+aurore/sidebar/border_height = 8
+aurore/sidebar/padding_top = 14
+aurore/sidebar/padding_bottom = 16
+aurore/sidebar/padding_left = 10
+aurore/sidebar/padding_right = 10
+aurore/sidebar/item_height = 34
+aurore/sidebar/item_accent_margin_top_bottom = 8
+aurore/sidebar/item_accent_margin_sides = 6
+aurore/sidebar/item_accent_rect_width = 3
+aurore/sidebar/separator_height = 16
+
+# Label
+aurore/label/highlight_padding = 2
+
+# Button
+aurore/button/padding_top_bottom = 6
+aurore/button/padding_sides = 14
+aurore/button/corner_radius = 6
+aurore/button/border_thickness = 1
+
+# Dropdown
+aurore/dropdown/listItemHeight = 40
+aurore/dropdown/header_height = 48
+aurore/dropdown/header_title_font_size = 22
+
+# ListItem
+aurore/listitem/descriptionIndent = 12
+aurore/listitem/indent = 20
+aurore/listitem/selectRadius = 6
+
+# Header
+
+# Dialog
+aurore/dialog/paddingTopBottom = 28
+aurore/dialog/paddingLeftRight = 32
+aurore/dialog/fontSize = 15
+aurore/dialog/motion_offset = 28

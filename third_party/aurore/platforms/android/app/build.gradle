@@ -1,0 +1,77 @@
+// SPDX-FileCopyrightText: borealis contributors
+// SPDX-License-Identifier: Apache-2.0
+
+plugins {
+    id 'com.android.application'
+}
+
+// The SDL the app is built on: 3 (the default) or 2, with -PauroreSdl=2 on
+// gradlew's command line or auroreSdl=2 in gradle.properties. Each has its
+// Java code: SDL3's from its submodule, SDL2's in src/sdl2/java.
+def auroreSdl = (project.findProperty('auroreSdl') ?: '3').toString()
+if (!(auroreSdl in ['2', '3'])) {
+    throw new GradleException("auroreSdl=${auroreSdl}: 2 or 3")
+}
+
+android {
+    namespace = 'com.aurore.demo'
+    // Google Play takes new apps and updates that target Android 16 (API 36)
+    compileSdk = 36
+    // NDK r30: 16 KB pages (which Google Play asks for), std::filesystem
+    ndkVersion = '30.0.16248370'
+
+    defaultConfig {
+        applicationId = 'com.aurore.demo'
+        // Android 5.0 and later
+        minSdk = 21
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1.0'
+        // The native library DemoActivity loads first
+        buildConfigField 'String', 'SDL_LIBRARY', "\"SDL${auroreSdl}\""
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_shared', "-DAURORE_WINDOW=SDL${auroreSdl}"
+                abiFilters 'armeabi-v7a', 'arm64-v8a'
+            }
+        }
+    }
+    signingConfigs {
+        release {
+            // keytool -genkey -alias aurore -keyalg RSA -keypass password -keystore aurore.jks -storepass password -validity 100000
+            storeFile = file('aurore.jks')
+            storePassword = 'password'
+            keyAlias = 'aurore'
+            keyPassword = 'password'
+            // v1 for Android 5 and 6, v2 after
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled = false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig = signingConfigs.release
+        }
+    }
+    buildFeatures {
+        buildConfig = true
+    }
+    sourceSets {
+        main {
+            java.srcDir(auroreSdl == '3'
+                    ? '../../../library/lib/extern/SDL3/android-project/app/src/main/java'
+                    : 'src/sdl2/java')
+        }
+    }
+    externalNativeBuild {
+        cmake {
+            path = 'jni/CMakeLists.txt'
+            version = '4.1.2'
+        }
+    }
+    lint {
+        abortOnError = false
+    }
+}

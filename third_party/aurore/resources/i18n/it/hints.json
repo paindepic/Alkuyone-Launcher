@@ -1,0 +1,21 @@
+{
+    "ok": "OK",
+    "cancel": "Annulla",
+    "back": "Indietro",
+    "exit": "Esci",
+    "exit_hint": "Stai per uscire dall'applicazione",
+    "open": "Apri",
+    "on": "Attivato",
+    "off": "Disattivato",
+    "delete": "Elimina",
+    "clear": "Cancella tutto",
+    "save": "Salva",
+    "input": "Inserisci...",
+    "submit": "Conferma",
+    "options": "Opzioni",
+  "refresh": "Aggiorna",
+  "service_failed": "Alcuni servizi della console non si sono avviati:",
+  "service_failed_critical": "L'app non può funzionare senza di essi. Riavvia la console; se succede di nuovo, la causa può essere un aggiornamento di sistema o un firmware modificato.",
+  "service_failed_optional": "L'app prosegue senza di essi: ciò che ne dipende mancherà o sarà errato.",
+  "continue": "Continua"
+}

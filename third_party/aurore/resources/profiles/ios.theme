@@ -1,0 +1,129 @@
+# The iOS profile: the look of Apple's mobile apps, as an inspiration, no asset
+# of Apple's (no SF Symbols: the icons are Phosphor's, a free set): a tab bar
+# that floats at the bottom, a large title that leaves with the page, sheets,
+# rounded buttons and a thin focus ring for a keyboard or a pad. The accent is
+# the system's blue and the font is the system's, read through CoreText.
+schema = 1
+name = iOS
+inherit = builtin:aurore
+
+[profile]
+id = ios
+variants = light, dark
+
+[components]
+screens = cadran
+sidebar = tab-bar-bottom
+header = large-title
+dialog = sheet
+page = parallax
+button = pill
+focus = ring-thin
+switch = uikit
+checkbox = uikit
+radio = uikit
+slider = uikit
+field = uikit
+progress = uikit
+segmented = uikit
+
+[behavior]
+# UIKit's caret is not published: the core's blink stands in for it
+caret = system
+haptics = system
+type-ahead = none
+
+[providers]
+accent = system
+font = system-ui, inter
+icons = phosphor, material
+
+[type]
+# HIG text styles: Caption 1 12/16, Body 17/22, Headline 17/22 semibold, Title 3 20/25, Title 1 28/34,
+# Large Title 34/41 bold.
+caption = 12, 16, 400
+label = 17, 22, 400
+body = 17, 22, 400
+body_strong = 17, 22, 600
+subtitle = 20, 25, 400
+title = 28, 34, 400
+title_large = 34, 41, 700
+
+[motion]
+show = spring-bounce(0.5, 0)
+hide = spring-bounce(0.5, 0)
+highlight = spring-bounce(0.5, 0.15)
+press = spring-bounce(0.5, 0.15)
+collapse = spring-bounce(0.5, 0)
+scroll = spring-bounce(0.5, 0)
+toast = spring-bounce(0.5, 0.15)
+dropdown = spring-bounce(0.5, 0.15)
+page_in = spring(333, 1)
+page_out = spring(333, 1)
+dialog = spring-bounce(0.5, 0.15)
+sheet = spring(333, 1)
+dialog_out = spring-bounce(0.5, 0)
+dialog_fade = spring-bounce(0.5, 0)
+sheet_out = spring(333, 1)
+toggle = spring-bounce(0.5, 0.15)
+check = spring-bounce(0.5, 0)
+radio = spring-bounce(0.5, 0)
+segment = spring-bounce(0.5, 0.15)
+
+[scroll]
+# How a list moves and its bar (docs/profiles.md, "Scrolling"): UIScrollView's deceleration, rubber band and indicator
+fling = decay(2.002)
+overscroll = rubber(0.55)
+bounce = decay(9.902)
+wheel = px(10)
+wheel_elastic = 0.05
+bar_width = 3
+bar_margin = 3
+bar_inset = 3
+bar_min_length = 36
+bar_color = ink
+bar_opacity = 0.35, 0.5
+bar_delay = 1200
+bar_fade = 250 bezier(0.4, 0, 0.2, 1)
+bar_fade_in = 250 bezier(0.4, 0, 0.2, 1)
+
+[elevation]
+# What is lifted, and how (docs/profiles.md, "Elevation")
+# Apple publishes no shadow and no material: chosen; the material is the one of apple.com's own bar.
+# The dark variant's elevated background is documented (#1c1c1e over black)
+menu = 0 10 60 0 0.2 0.4
+menu_tone = 0, 10.3
+menu_material = 20, 1.8, 0, 0, 0.8, 0.8
+menu_scrim = 0, 0
+menu_border = none
+sheet = 0 10 60 0 0.15 0.3
+sheet_tone = 0, 10.3
+sheet_scrim = 0.2, 0.48
+
+[metrics]
+
+# Context menu: measured on the HIG's figure of the menu layouts
+aurore/menu/corner_radius = 12
+aurore/menu/item_radius = 7
+aurore/menu/padding = 5
+
+aurore/button/padding_top_bottom = 14
+aurore/button/padding_sides = 24
+aurore/button/border_thickness = 1
+aurore/highlight/corner_radius = 10
+aurore/highlight/stroke_width = 2
+aurore/shadow/width = 1
+aurore/shadow/opacity = 30
+
+aurore/tab_frame/content_padding_top_bottom = 24
+aurore/tab_frame/content_padding_sides = 32
+aurore/listitem/selectRadius = 10
+aurore/listitem/indent = 20
+aurore/dropdown/listItemHeight = 52
+
+aurore/notification/corner_radius = 14
+aurore/notification/margin_top = 12
+aurore/notification/margin_right = 12
+aurore/dialog/paddingTopBottom = 32
+aurore/dialog/paddingLeftRight = 44
+aurore/dialog/fontSize = 13

@@ -1,0 +1,42 @@
+#pragma once
+
+#include <string>
+
+namespace alkuone {
+
+struct Config {
+    // IPv4 address of the machine that runs the local Reboot server.
+    // 127.0.0.1 is kept for a future on-console backend.
+    std::string serverIp = "127.0.0.1";
+    // Reboot account used in the game command line (AUTH_LOGIN / AUTH_PASSWORD).
+    std::string username = "Player";
+    std::string password = "Rebooted";
+    // GitHub repository "owner/repo" that hosts the OTA release. Empty = OTA disabled.
+    std::string otaRepo;
+    // Check for an OTA update once at boot (when otaRepo is set).
+    bool autoUpdateCheck = true;
+    // First-run onboarding flag: false prompts the user to create a profile.
+    bool profileCreated = false;
+    // Extra launch arguments appended to UECommandLine.txt (Play > Options).
+    std::string customArgs;
+    // Last selected backend metadata (from the Backend LAN scanner).
+    std::string backendName;
+    int backendPort = 3551;
+    int wsPort = 80;
+    // UI language preference shown in Settings.
+    std::string language = "fr";
+    // Selected profile avatar filename in resources/img/avatars/ (e.g. og01.png).
+    std::string avatar = "og01.png";
+    // Selected lobby background filename in resources/img/lobby/ (e.g. alcyone.jpg).
+    std::string lobby = "alcyone.jpg";
+
+    // Load config.ini. Returns false if the file was missing or unreadable
+    // (fields keep their defaults).
+    bool load();
+    bool save() const;
+};
+
+bool isValidIPv4(const std::string& text);
+bool isValidOtaRepo(const std::string& text);
+
+} // namespace alkuone

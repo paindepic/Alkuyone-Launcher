@@ -1,0 +1,22 @@
+# Build output
+build/
+*.nro
+*.nacp
+*.elf
+*.map
+*.lst
+*.o
+*.d
+*.part
+*.bak
+
+# Local tooling and attachments
+.cloud-attachments/
+.freebuff/
+__pycache__/
+*.pyc
+
+# Secrets and local certificates
+*.pem
+*.key
+.env

@@ -1,0 +1,277 @@
+name: build
+
+# The core compiles with GCC and Clang, in C99 and in C++ (Aurore includes it from C++).
+# The GL backend compiles against the system's GL headers (no context needed), and the
+# deko3d shaders are checked against the hashes of their prebuilt binaries. The other
+# backends compile too, in the SDK images Aurore uses (ci/CMakeLists.txt, one backend per
+# configure): SDL_GPU with SDL3's headers, deko3d, citro3d and GXM with devkitA64,
+# devkitARM and vitasdk, PS4's shader arrays with the host compiler. Compile only: nothing
+# is linked or run, but for the tests of the core and of the GL backdrop blur (Mesa).
+on:
+  pull_request:
+  push:
+    branches: [ aurore ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    name: core (${{ matrix.cc }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [ gcc, clang ]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          submodules: true   # extern/stb
+      - name: Compile nanovg.c (C99)
+        run: ${{ matrix.cc }} -std=c99 -Wall -Isrc -Iextern/stb -c src/nanovg.c -o /dev/null
+      - name: Compile nanovg.c (as C++)
+        run: ${{ matrix.cc }} -x c++ -std=c++17 -Wall -Isrc -Iextern/stb -c src/nanovg.c -o /dev/null
+      - name: Merging of triangle calls (recording backend)
+        run: |
+          ${{ matrix.cc }} -std=c99 -Wall -Isrc -Iextern/stb ci/batch_test.c src/nanovg.c -lm -o batch_test
+          ./batch_test example/Roboto-Regular.ttf
+      - name: Texture creation refused by the backend (recording backend)
+        run: |
+          ${{ matrix.cc }} -std=c99 -Wall -Isrc -Iextern/stb ci/texture_fail_test.c src/nanovg.c -lm -o texture_fail_test
+          ./texture_fail_test example/Roboto-Regular.ttf
+      - name: A font drawn by another rasterizer (recording backend)
+        run: |
+          ${{ matrix.cc }} -std=c99 -Wall -Isrc -Iextern/stb ci/rasterizer_test.c src/nanovg.c -lm -o rasterizer_test
+          ./rasterizer_test example/Roboto-Regular.ttf
+      - name: Where lines are cut, and how wide they are (recording backend)
+        run: |
+          ${{ matrix.cc }} -std=c99 -Wall -Isrc -Iextern/stb ci/line_break_test.c src/nanovg.c -lm -o line_break_test
+          ./line_break_test example/Roboto-Regular.ttf
+      - name: Where a text is on its line, whatever the font's metrics (recording backend)
+        run: |
+          ${{ matrix.cc }} -std=c99 -Wall -Isrc -Iextern/stb ci/vertical_metrics_test.c src/nanovg.c -lm -o vertical_metrics_test
+          ./vertical_metrics_test example/Roboto-Regular.ttf
+      - name: Backends registered with the merging
+        run: ./ci/batch_backends_check.sh
+      - name: Compile fontstash (in memory and streaming, C99)
+        run: |
+          ${{ matrix.cc }} -std=c99 -Wall -Isrc -Iextern/stb -c ci/fontstash_compile.c -o /dev/null
+          ${{ matrix.cc }} -std=c99 -Wall -DSTREAM -Isrc -Iextern/stb -c ci/fontstash_compile.c -o /dev/null
+      - name: Include stb_truetype.h without its implementation (C99 and C++23)
+        run: |
+          printf '#include "stb_truetype.h"\nstbtt_fontinfo f;\n' > /tmp/stbtt_header_only.c
+          ${{ matrix.cc }} -x c -std=c99 -Wall -Isrc -Iextern/stb -c /tmp/stbtt_header_only.c -o /dev/null
+          ${{ matrix.cc }} -x c++ -std=c++23 -Wall -Isrc -Iextern/stb -c /tmp/stbtt_header_only.c -o /dev/null
+      - name: Compile fontstash (in memory and streaming, C++23)
+        run: |
+          ${{ matrix.cc }} -x c++ -std=c++23 -Wall -Isrc -Iextern/stb -c ci/fontstash_compile.c -o /dev/null
+          ${{ matrix.cc }} -x c++ -std=c++23 -Wall -DSTREAM -Isrc -Iextern/stb -c ci/fontstash_compile.c -o /dev/null
+
+  gl:
+    name: GL backend (${{ matrix.cc }}, ${{ matrix.api }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [ gcc, clang ]
+        api: [ CHECK_GL2, CHECK_GL3 ]
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          submodules: true   # extern/stb
+      - name: Install the GL headers
+        run: sudo apt-get install -y --no-install-recommends libgl-dev
+      - name: Compile the GL backend
+        run: ${{ matrix.cc }} -std=c99 -Wall -D${{ matrix.api }} -Isrc -Iextern/stb -Ibackends/gl -c ci/gl_compile.c -o /dev/null
+      - name: Compile the GL3 backend with two-level mips (PS5)
+        if: matrix.api == 'CHECK_GL3'
+        run: ${{ matrix.cc }} -std=c99 -Wall -DNVG_PS5 -Isrc -Iextern/stb -Ibackends/gl -c ci/gl_compile.c -o /dev/null
+
+  gl-blur:
+    name: Backdrop blur (${{ matrix.api }}, software rendering)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { api: GL3, libs: -lGL }
+          - { api: GLES2, libs: -lGLESv2 }
+          - { api: GLES3, libs: -lGLESv2 }
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          submodules: true   # extern/stb
+      - name: Install EGL, OpenGL and Mesa's software renderer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libgl-dev libgles-dev libegl-dev libegl-mesa0 libgl1-mesa-dri
+      - name: Compare the blur with a computed Gaussian
+        run: |
+          gcc -std=c99 -O2 -Wall -DCHECK_${{ matrix.api }} -Isrc -Iextern/stb -Ibackends/gl ci/gl_blur_test.c src/nanovg.c -lEGL ${{ matrix.libs }} -lm -o gl_blur_test
+          ./gl_blur_test
+
+  shaders:
+    name: deko3d shaders match their prebuilt binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Compare the GLSL hashes
+        working-directory: shaders/deko3d
+        run: |
+          for f in *.glsl; do
+            echo "$(cat "prebuilt/$f.sha256")  $f" | sha256sum --check
+            test -s "prebuilt/${f%.glsl}.dksh"
+          done
+
+  sdlgpu:
+    name: SDL_GPU backend
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          submodules: true   # extern/stb
+      - name: Install SDL3's headers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends cmake libsdl3-dev
+      - name: Compile the SDL_GPU backend (C++23)
+        run: |
+          cmake -S ci -B build -DNANOVG_BACKEND=sdlgpu
+          cmake --build build
+
+  ps4:
+    name: PS4 shader arrays
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          submodules: true   # extern/stb
+      - name: Compile nanovg_ps4.c (C99, then C++23)
+        run: |
+          gcc -std=c99 -Wall -Ibackends/ps4 -c backends/ps4/nanovg_ps4.c -o /dev/null
+          cmake -S ci -B build -DNANOVG_BACKEND=ps4
+          cmake --build build
+
+  deko3d:
+    name: deko3d backend (devkitA64)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    container:
+      image: devkitpro/devkita64:20260219@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          submodules: true   # extern/stb
+      - name: Compile the deko3d backend (C++23)
+        run: |
+          cmake -S ci -B build -DNANOVG_BACKEND=deko3d \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/Switch.cmake
+          cmake --build build
+
+  deko3d-switch2:
+    # drako3d is deko3d's API on the Switch 2's GPU. Compile only, like the other
+    # console backends; never run on a console. Not required. The toolchain is
+    # the one of Aurore's switch2/scripts/Dockerfile (same pins), without uam2:
+    # the prebuilt shaders are only embedded here.
+    name: deko3d backend (Switch 2, drako3d)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    continue-on-error: true
+    container:
+      image: devkitpro/devkita64:20260219@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
+    env:
+      OUNCE_DEVKIT_COMMIT: 707bcc9f2ce4042bd34eff03b6d3f7eb2670aa2b
+      DRAKOTOOLS_COMMIT: 6569f54518b6cea88ef59c1b9486b3d163d31313
+      DRAKO3D_COMMIT: 7ee3311e7ae37d00ce0a40429d74455b90400a3a
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          submodules: true   # extern/stb
+      - name: Install ounce-devkit (libounce)
+        # install.sh checks the repository's signing key. devkitPro's server
+        # sometimes answers 403 to CI runners: retry
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates curl git make cmake ninja-build pkg-config bison flex python3 python3-venv gcc g++
+          curl -fsSL -o /tmp/install.sh \
+            "https://raw.githubusercontent.com/ouncebrew/ounce-devkit/${OUNCE_DEVKIT_COMMIT}/install.sh"
+          for i in 1 2 3 4 5; do
+            sh /tmp/install.sh && break
+            [ "$i" = 5 ] && exit 1
+            sleep $((i * 20))
+          done
+          dkp-pacman -Q libounce ouncevk devkitA64
+      - name: Build drakotools and drako3d
+        run: |
+          python3 -m venv /opt/venv
+          /opt/venv/bin/pip install --quiet meson==1.9.1 mako==1.3.10 pyyaml==6.0.3 packaging==25.0
+          export PATH=/opt/venv/bin:$PATH
+          git clone -q https://github.com/ouncebrew/drakotools /tmp/drakotools
+          git -C /tmp/drakotools checkout -q "$DRAKOTOOLS_COMMIT"
+          meson setup /tmp/drakotools/build /tmp/drakotools --prefix=/usr/local
+          ninja -C /tmp/drakotools/build install
+          git clone -q https://github.com/ouncebrew/drako3d /tmp/drako3d
+          git -C /tmp/drako3d checkout -q "$DRAKO3D_COMMIT"
+          . "$DEVKITPRO/switch2vars.sh"
+          make -C /tmp/drako3d -j"$(nproc)"
+          make -C /tmp/drako3d install
+      - name: Compile the deko3d backend against drako3d (C++23)
+        run: |
+          . "$DEVKITPRO/switch2vars.sh"
+          aarch64-none-elf-cmake -S ci -B build -DNANOVG_BACKEND=deko3d
+          cmake --build build
+
+  citro3d:
+    name: citro3d backend (devkitARM)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    container:
+      image: devkitpro/devkitarm:20260610@sha256:15b79ce75822c289538d8153da5fa7aafe5e6adc32ad8a575a197beca0f0761b
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          submodules: true   # extern/stb
+      - name: Assemble the shader and compile the citro3d backend (C++23)
+        run: |
+          cmake -S ci -B build -DNANOVG_BACKEND=citro3d \
+            -DCMAKE_TOOLCHAIN_FILE=/opt/devkitpro/cmake/3DS.cmake
+          cmake --build build
+
+  gxm:
+    name: GXM backend (vitasdk)
+    runs-on: ubuntu-26.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          submodules: true   # extern/stb
+      - name: Compile the GXM backend (C++23)
+        run: |
+          docker run --rm -v "$(pwd):/src" vitasdk/vitasdk@sha256:61c173463b3d10d71464b6fc591f1fe1018736bf2e321e6852db06612eb05b07 sh -c '
+            cmake -S /src/ci -B /tmp/build -DNANOVG_BACKEND=gxm \
+              -DCMAKE_TOOLCHAIN_FILE=$VITASDK/share/vita.toolchain.cmake &&
+            cmake --build /tmp/build'
+
+  # The one check to require on aurore: it fails unless every job above passed. A new job
+  # goes into its `needs`. deko3d-switch2 is left out: it is not required (see its comment).
+  ci-ok:
+    if: always()
+    needs: [ core, gl, gl-blur, shaders, sdlgpu, ps4, deko3d, citro3d, gxm ]
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS"
