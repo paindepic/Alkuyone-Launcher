@@ -1,6 +1,6 @@
 # Alkuone
 
-<p align="center"><img src="icon.jpg" alt="Alkuone icon" width="128"></p>
+<p align="left"><img src="icon.jpg" alt="Alkuone icon" width="128"></p>
 
 > **Work in progress — still in development. Nothing here is guaranteed to work.**
 
