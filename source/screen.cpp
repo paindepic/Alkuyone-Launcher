@@ -81,11 +81,27 @@ a::Box* makeStripCell(const char* kicker, a::Label*& valueOut, a::Label*& subOut
 } // namespace
 
 AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(selfPath)) {
-    addLog(LogSource::LAUNCHER, "Construction de l'interface");
+    addLog(LogSource::LAUNCHER, "AlkuoneActivity: constructor start");
+    addLog(LogSource::LAUNCHER, std::string("Alkuone ") + kAppVersion + " (data " + kDataVersion + ")");
     if (!config_.load()) {
+        addLog(LogSource::LAUNCHER, "config.ini not found or unreadable");
         config_.save();
         addLog(LogSource::LAUNCHER, "Premier lancement : config.ini créé");
+    } else {
+        addLog(LogSource::LAUNCHER, "config.ini loaded");
     }
+    addLog(LogSource::LAUNCHER, "Config: server_ip=" + config_.serverIp +
+                                     " backend_port=" + std::to_string(config_.backendPort) +
+                                     " ws_port=" + std::to_string(config_.wsPort) +
+                                     " ota_repo=" + (trim(config_.otaRepo).empty() ? "(none)" : trim(config_.otaRepo)) +
+                                     " language=" + config_.language +
+                                     " profile_created=" + (config_.profileCreated ? "true" : "false"));
+    addLog(LogSource::LAUNCHER, std::string("SD files: config=") + (fileExists(kConfigPath) ? "ok" : "missing") +
+                                     " self=" + (fileExists(selfPath_) ? "ok" : "missing") +
+                                     " log=" + (fileExists(joinPath(kAppDir, "alkuone.log")) ? "ok" : "missing"));
+    addLog(LogSource::LAUNCHER, std::string("romfs: fortnite_ips=") + (dirExists(kRomfsFortniteDir) ? "ok" : "missing") +
+                                     " ca=" + (dirExists(kRomfsCaDir) ? "ok" : "missing") +
+                                     " nifm=" + (dirExists(kRomfsNifmDir) ? "ok" : "missing"));
     addLog(LogSource::LAUNCHER, std::string("Alkuone ") + kAppVersion + " initialisé");
     addLog(LogSource::BACKEND, "Backend configuré : " + config_.serverIp + ":" + std::to_string(config_.backendPort));
 
@@ -100,13 +116,18 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     pageTitles_[PAGE_OTA]          = "Mise à jour OTA";
     pageTitles_[PAGE_PROFILE]      = "Profil";
 
+    addLog(LogSource::LAUNCHER, "Building root shell");
     root_          = new vk::Shell();
+    addLog(LogSource::LAUNCHER, "Building main layout");
     mainLayout_    = buildMainLayout();
+    addLog(LogSource::LAUNCHER, "Building onboarding");
     onboardingBox_ = buildOnboarding();
     root_->addView(mainLayout_);
     root_->addView(onboardingBox_);
 
     const bool needOnboarding = !config_.profileCreated;
+    addLog(LogSource::LAUNCHER, needOnboarding ? "Showing onboarding (no profile yet)"
+                                               : "Showing main layout");
     mainLayout_->setVisibility(needOnboarding ? a::Visibility::GONE : a::Visibility::VISIBLE);
     onboardingBox_->setVisibility(needOnboarding ? a::Visibility::VISIBLE : a::Visibility::GONE);
 
@@ -132,7 +153,9 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
         return false;
     });
 
+    addLog(LogSource::LAUNCHER, "AlkuoneActivity: showing first page");
     showPage(PAGE_PLAY);
+    addLog(LogSource::LAUNCHER, "AlkuoneActivity: constructor done");
 }
 
 void AlkuoneActivity::willAppear(bool resetState) {
@@ -154,7 +177,9 @@ a::Box* AlkuoneActivity::buildMainLayout() {
     wrap->setGrow(1.0f);
     wrap->setWidthPercentage(100.0f);
     wrap->setHeightPercentage(100.0f);
+    addLog(LogSource::LAUNCHER, "buildMainLayout: sidebar");
     wrap->addView(buildSidebar());
+    addLog(LogSource::LAUNCHER, "buildMainLayout: content");
     wrap->addView(buildContent());
     return wrap;
 }
@@ -417,16 +442,27 @@ a::Box* AlkuoneActivity::buildContent() {
 
     auto* stage = new a::Box(a::Axis::COLUMN);
     stage->setGrow(1.0f);
+    addLog(LogSource::LAUNCHER, "buildContent: Play page");
     pageBox_[PAGE_PLAY]         = buildPlayPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Servers page");
     pageBox_[PAGE_SERVERS]      = buildServersPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Backend page");
     pageBox_[PAGE_BACKEND]      = buildBackendPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Logs page");
     pageBox_[PAGE_LOGS]         = buildLogsPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Info page");
     pageBox_[PAGE_INFO]         = buildInfoPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Settings page");
     pageBox_[PAGE_SETTINGS]     = buildSettingsPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Play options page");
     pageBox_[PAGE_PLAY_OPTIONS] = buildPlayOptionsPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Patches page");
     pageBox_[PAGE_PATCHES]      = buildPatchesPage();
+    addLog(LogSource::LAUNCHER, "buildContent: OTA page");
     pageBox_[PAGE_OTA]          = buildOtaPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Profile page");
     pageBox_[PAGE_PROFILE]      = buildProfilePage();
+    addLog(LogSource::LAUNCHER, "buildContent: all pages built");
     for (int i = 0; i < kPageCount; ++i) {
         pageBox_[i]->setGrow(1.0f);
         pageBox_[i]->setVisibility(i == PAGE_PLAY ? a::Visibility::VISIBLE : a::Visibility::GONE);
@@ -1356,6 +1392,7 @@ void AlkuoneActivity::showPage(int page) {
     if (page < 0 || page >= kPageCount) {
         return;
     }
+    addLog(LogSource::LAUNCHER, "showPage: " + pageTitles_[page]);
     page_ = page;
     for (int i = 0; i < kPageCount; ++i) {
         if (pageBox_[i] != nullptr) {
@@ -1372,11 +1409,17 @@ void AlkuoneActivity::showPage(int page) {
         titleLabel_->setText(pageTitles_[page]);
     }
     refreshAll();
+    addLog(LogSource::LAUNCHER, "showPage done: " + pageTitles_[page]);
 }
 
 void AlkuoneActivity::refreshAll() {
     status_       = checkStatus(config_);
     allInstalled_ = status_.fortnite && status_.ca && status_.nifm && status_.hosts && status_.cmdline;
+    addLog(LogSource::LAUNCHER, std::string("Patch status: fortnite=") + (status_.fortnite ? "yes" : "no") +
+                                     " ca=" + (status_.ca ? "yes" : "no") +
+                                     " nifm=" + (status_.nifm ? "yes" : "no") +
+                                     " hosts=" + (status_.hosts ? "yes" : "no") +
+                                     " cmdline=" + (status_.cmdline ? "yes" : "no"));
     refreshOnboarding();
     refreshProfile();
     refreshNetwork();

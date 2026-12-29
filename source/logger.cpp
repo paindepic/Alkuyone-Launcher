@@ -21,8 +21,7 @@ std::vector<LogEntry> gEntries;
 void appendLogFile(const std::string& line) {
     static bool dirReady = false;
     if (!dirReady) {
-        ensureDir(kAppDir);
-        dirReady = true;
+        dirReady = ensureDir(kAppDir);
     }
     const std::string path = joinPath(kAppDir, "alkuone.log");
     struct stat st {};
@@ -30,11 +29,17 @@ void appendLogFile(const std::string& line) {
         std::rename(path.c_str(), (path + ".old").c_str());
     }
     FILE* f = std::fopen(path.c_str(), "ab");
+    if (!f && !dirReady) {
+        // The SD card may not have been ready on the first write: try the folder again.
+        dirReady = ensureDir(kAppDir);
+        f = std::fopen(path.c_str(), "ab");
+    }
     if (!f) {
         return;
     }
     std::fwrite(line.data(), 1, line.size(), f);
     std::fputc('\n', f);
+    std::fflush(f);
     std::fclose(f);
 }
 

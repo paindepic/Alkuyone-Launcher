@@ -3,6 +3,7 @@
 #include "logger.hpp"
 #include "paths.hpp"
 #include "screen.hpp"
+#include "version.hpp"
 
 #include <aurore.hpp>
 #include <aurore/cadran.hpp>
@@ -32,29 +33,36 @@ std::string resolveSelfPath(int argc, char** argv) {
 } // namespace
 
 int main(int argc, char** argv) {
-    alkuone::addLog(alkuone::LogSource::LAUNCHER, "Demarrage d'Alkuone");
+    alkuone::addLog(alkuone::LogSource::LAUNCHER,
+                    std::string("===== Alkuone ") + alkuone::kAppVersion + " starting =====");
+    const char* argv0 = (argc > 0 && argv[0] != nullptr) ? argv[0] : "(none)";
+    alkuone::addLog(alkuone::LogSource::LAUNCHER,
+                    std::string("argc=") + std::to_string(argc) + " argv[0]=" + argv0);
     try {
+        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Step: Aurore init");
         if (!aurore::Application::init()) {
-            alkuone::addLog(alkuone::LogSource::LAUNCHER, "Echec init Aurore");
+            alkuone::addLog(alkuone::LogSource::LAUNCHER, "ERROR: Aurore init failed");
             return EXIT_FAILURE;
         }
-        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Aurore initialise");
+        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Aurore initialized");
         aurore::Application::createWindow("Alkuone");
-        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Fenetre creee");
+        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Window created");
         aurore::Application::setGlobalQuit(true);
 
         // Aurore's Switch wrapper already starts romfs, nifm, sockets and the system services.
         alkuone::httpInit();
-        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Reseau initialise");
+        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Network (http) initialized");
 
         std::string selfPath = resolveSelfPath(argc, argv);
-        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Creation de l'interface");
+        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Self path: " + selfPath);
+        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Step: creating UI activity");
         aurore::Application::pushActivity(new alkuone::AlkuoneActivity(selfPath));
-        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Interface prete");
+        alkuone::addLog(alkuone::LogSource::LAUNCHER, "UI activity pushed");
+        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Step: entering main loop");
 
         while (aurore::Application::mainLoop()) {
         }
-        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Fermeture normale");
+        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Main loop ended, closing normally");
         alkuone::httpExit();
     } catch (const std::exception& e) {
         alkuone::addLog(alkuone::LogSource::LAUNCHER, std::string("Exception: ") + e.what());
