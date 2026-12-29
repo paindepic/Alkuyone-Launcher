@@ -1,5 +1,11 @@
 # Alkuone
 
+<p align="center"><img src="icon.jpg" alt="Alkuone icon" width="128"></p>
+
+> **Work in progress — still in development. Nothing here is guaranteed to work.**
+
+**Goal:** A universal launcher to play Fortnite on every version, on a modded console.
+
 Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.2.0:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface (frosted glass on an
 aurora background, navigation rail, cards, logo and name in the header), installation
