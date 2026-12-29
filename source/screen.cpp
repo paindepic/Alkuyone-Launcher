@@ -1420,18 +1420,31 @@ void AlkuoneActivity::refreshAll() {
                                      " nifm=" + (status_.nifm ? "yes" : "no") +
                                      " hosts=" + (status_.hosts ? "yes" : "no") +
                                      " cmdline=" + (status_.cmdline ? "yes" : "no"));
+    traceLog("refreshAll: onboarding");
     refreshOnboarding();
+    traceLog("refreshAll: profile");
     refreshProfile();
+    traceLog("refreshAll: network");
     refreshNetwork();
+    traceLog("refreshAll: play page");
     refreshPlayPage();
+    traceLog("refreshAll: play options");
     refreshPlayOptionsPage();
+    traceLog("refreshAll: servers page");
     refreshServersPage();
+    traceLog("refreshAll: backend page");
     refreshBackendPage();
+    traceLog("refreshAll: logs page");
     refreshLogsPage();
+    traceLog("refreshAll: settings page");
     refreshSettingsPage();
+    traceLog("refreshAll: patches page");
     refreshPatchesPage();
+    traceLog("refreshAll: ota page");
     refreshOtaPage();
+    traceLog("refreshAll: profile page");
     refreshProfilePage();
+    traceLog("refreshAll: done");
 }
 
 void AlkuoneActivity::refreshOnboarding() {
@@ -1456,7 +1469,9 @@ void AlkuoneActivity::refreshProfile() {
         userMail_->setText(mail);
     }
     if (avatarImg_ != nullptr && !config_.avatar.empty()) {
+        traceLog("refreshProfile: loading avatar " + config_.avatar);
         avatarImg_->setImageFromRes("img/avatars/" + config_.avatar);
+        traceLog("refreshProfile: avatar loaded");
     }
 }
 
@@ -1481,13 +1496,16 @@ void AlkuoneActivity::refreshProfilePage() {
 }
 
 void AlkuoneActivity::refreshNetwork() {
+    traceLog("refreshNetwork: querying nifm");
     const bool online = netConnected();
+    traceLog(online ? "refreshNetwork: online" : "refreshNetwork: offline");
     if (netPill_ != nullptr) {
         netPill_->set(online ? "Réseau OK" : "Hors ligne", online ? vk::kTeal : vk::kAmber);
     }
 }
 
 void AlkuoneActivity::refreshPlayPage() {
+    traceLog("refreshPlayPage: start");
     const std::string bLabel = config_.backendName.empty() ? config_.serverIp : (config_.backendName + " · " + config_.serverIp);
     if (playBackendBtn_ != nullptr) {
         if (backends_.size() > 1) {
@@ -1543,7 +1561,9 @@ void AlkuoneActivity::refreshPlayPage() {
     }
 
     if (recentLogsBox_ != nullptr) {
+        traceLog("refreshPlayPage: clearing recent logs box");
         recentLogsBox_->clearViews(true);
+        traceLog("refreshPlayPage: recent logs box cleared");
         auto recent = getRecentLogs(4);
         if (recent.empty()) {
             recentLogsBox_->addView(vk::makeLabel("Aucune activité récente.", 12.0f, vk::kInkMuted, true));
@@ -1553,6 +1573,7 @@ void AlkuoneActivity::refreshPlayPage() {
                 recentLogsBox_->addView(vk::makeLabel(line, 11.5f, vk::kInkSoft, true));
             }
         }
+        traceLog("refreshPlayPage: done");
     }
 }
 
@@ -1654,7 +1675,9 @@ void AlkuoneActivity::refreshLogsPage() {
     if (logLinesBox_ == nullptr) {
         return;
     }
+    traceLog("refreshLogsPage: clearing log lines box");
     logLinesBox_->clearViews(true);
+    traceLog("refreshLogsPage: log lines box cleared");
     auto entries = getLogs(logSourceFilter_, logTextFilter_);
     if (entries.empty()) {
         logLinesBox_->addView(vk::makeLabel("Aucune ligne correspondante.", 12.5f, vk::kInkMuted, true));

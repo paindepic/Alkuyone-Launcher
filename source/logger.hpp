@@ -20,6 +20,10 @@ struct LogEntry {
 // Append a timestamped entry to the in-memory ring buffer (and sdmc log file).
 void addLog(LogSource source, const std::string& message);
 
+// Append a timestamped line to the sdmc log file only (not shown in the UI).
+// Used for fine-grained startup traces that would otherwise flood the log view.
+void traceLog(const std::string& message);
+
 // Return all entries matching optional source (-1 = all) and case-insensitive substring filter.
 std::vector<LogEntry> getLogs(int sourceFilter = -1, const std::string& textFilter = "");
 

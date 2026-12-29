@@ -67,6 +67,16 @@ const char* logSourceName(LogSource source) {
     }
 }
 
+void traceLog(const std::string& message) {
+    std::string fileLine = "[" + nowTimestamp() + "] [Trace] " + message;
+    for (char& ch : fileLine) {
+        if (ch == '\n' || ch == '\r') {
+            ch = ' ';
+        }
+    }
+    appendLogFile(fileLine);
+}
+
 void addLog(LogSource source, const std::string& message) {
     LogEntry entry;
     entry.source = source;

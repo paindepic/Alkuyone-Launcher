@@ -60,7 +60,12 @@ int main(int argc, char** argv) {
         alkuone::addLog(alkuone::LogSource::LAUNCHER, "UI activity pushed");
         alkuone::addLog(alkuone::LogSource::LAUNCHER, "Step: entering main loop");
 
+        bool firstFrame = true;
         while (aurore::Application::mainLoop()) {
+            if (firstFrame) {
+                firstFrame = false;
+                alkuone::addLog(alkuone::LogSource::LAUNCHER, "First frame done");
+            }
         }
         alkuone::addLog(alkuone::LogSource::LAUNCHER, "Main loop ended, closing normally");
         alkuone::httpExit();
