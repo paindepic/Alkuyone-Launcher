@@ -11,8 +11,9 @@ struct Config {
     // Reboot account used in the game command line (AUTH_LOGIN / AUTH_PASSWORD).
     std::string username = "Player";
     std::string password = "Rebooted";
-    // GitHub repository "owner/repo" that hosts the OTA release. Empty = OTA disabled.
-    std::string otaRepo;
+    // GitHub repository "owner/repo" that hosts the OTA release.
+    // Defaults to the Alkuone repository; an empty value in config.ini keeps this default.
+    std::string otaRepo = "paindepic/Alkuyone-Launcher";
     // Check for an OTA update once at boot (when otaRepo is set).
     bool autoUpdateCheck = true;
     // First-run onboarding flag: false prompts the user to create a profile.

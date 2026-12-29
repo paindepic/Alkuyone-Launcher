@@ -121,6 +121,7 @@ class AlkuoneActivity : public aurore::Activity {
     bool otaInstalling_ = false;
     int otaPercent_ = 0;
     bool otaInstalled_ = false;
+    bool otaAuto_ = false; // automatic startup update in progress
     std::string otaInstalledVersion_;
     bool installBusy_ = false;
     bool bootChecked_ = false;

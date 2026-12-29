@@ -6,7 +6,7 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.2.0:
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.2.1:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface (frosted glass on an
 aurora background, navigation rail, cards, logo and name in the header), installation
 of patches that redirect Fortnite Switch to a local Reboot server, and over-the-air
@@ -25,7 +25,7 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 | Redirection | Adds a block to `/atmosphere/hosts/*.txt`: `*.epicgames.com`, `*.epicgames.dev`, `*.fortnite.com`, `*.unrealengine.com` -> server IP. |
 | Command line | Writes `sdmc:/atmosphere/contents/010025400AECE000/romfs/UECommandLine.txt` with the Reboot auth arguments (`AUTH_TYPE=epic`, `AUTH_LOGIN`, `AUTH_PASSWORD`). Backs up the original. |
 | Launch | `appletRequestLaunchApplication(010025400AECE000)`. |
-| OTA | Checks `version` on GitHub, downloads `Alkuone.nro` from the latest release, verifies the SHA-256, replaces the NRO and restarts via `envSetNextLoad`. |
+| OTA | At startup, checks `version` on GitHub, shows a notification when a new version is available, downloads `Alkuone.nro` from the latest release, verifies the SHA-256, replaces the NRO and restarts via `envSetNextLoad`. |
 | Restore | Removes the patches, removes the hosts block and puts the original `UECommandLine.txt` back. |
 
 ## Files on the SD card
@@ -49,8 +49,8 @@ Everything can be regenerated: the "Restore original state" menu removes the pat
 server_ip=192.168.1.50     # IPv4 of the PC that hosts the Reboot server (or 127.0.0.1 later)
 username=Player            # AUTH_LOGIN (if password is empty -> Player@projectreboot.dev)
 password=Rebooted          # AUTH_PASSWORD (empty -> Rebooted)
-ota_repo=owner/repo        # GitHub repository of the Alkuone releases, empty = OTA disabled
-auto_update_check=true     # OTA check at startup
+ota_repo=paindepic/Alkuyone-Launcher  # GitHub repository of the Alkuone releases (default)
+auto_update_check=true     # automatic OTA check and update at startup
 ```
 
 Can be edited on the console (Server page) or on a PC.
@@ -90,15 +90,19 @@ The GitHub repository must contain:
 
 - the `main` branch, file `version`:
   ```
-  0.2.0
+  0.2.1
   <sha256 of the release Alkuone.nro, 64 hex characters>
   ```
 - a release with the asset `Alkuone.nro` (the most recent one is downloaded from
   `https://github.com/<ota_repo>/releases/latest/download/Alkuone.nro`).
 
-`ota_repo=owner/repo` in `config.ini`. The running NRO is replaced by
+The OTA repository defaults to `paindepic/Alkuyone-Launcher` (`ota_repo` in
+`config.ini`). With `auto_update_check=true`, the launcher checks GitHub at each
+start. If a newer version is available, it shows a notification, downloads and
+installs the update automatically, then restarts. The running NRO is replaced by
 `Alkuone.nro.part` -> magic check `NRO0` + SHA-256 -> old file renamed to
-`Alkuone.nro.bak` -> new file in place -> `envSetNextLoad` to restart.
+`Alkuone.nro.bak` -> new file in place -> `envSetNextLoad` to restart. The OTA
+page also has manual Check / Install / Restart buttons.
 
 To publish a version: run `./build.sh`, publish `Alkuone.nro` in the release
 (tag `vX.Y.Z` for example), then update `version` on `main` with the number

@@ -2286,6 +2286,14 @@ void AlkuoneActivity::startOtaCheck(bool manual) {
             addLog(LogSource::LAUNCHER, res.reachable ? ("OTA : dernière version " + res.remoteVersion) : ("OTA erreur : " + res.error));
             refreshOtaPage();
             if (!manual) {
+                if (res.configured && res.reachable && res.newer) {
+                    addLog(LogSource::LAUNCHER, "OTA : mise a jour " + res.remoteVersion +
+                                                    " disponible, installation automatique");
+                    cu::notify("Nouvelle mise à jour " + res.remoteVersion + " disponible — installation…",
+                               cu::Toast::Info);
+                    otaAuto_ = true;
+                    startOtaInstall();
+                }
                 return;
             }
             if (!res.configured) {
@@ -2309,6 +2317,8 @@ void AlkuoneActivity::startOtaInstall() {
     otaInstalling_ = true;
     otaInstalled_  = false;
     otaPercent_    = 0;
+    const bool autoInstall = otaAuto_;
+    otaAuto_ = false;
     addLog(LogSource::LAUNCHER, "Téléchargement OTA " + ota_.remoteVersion);
     refreshOtaPage();
 
@@ -2316,7 +2326,7 @@ void AlkuoneActivity::startOtaInstall() {
     const std::string self = selfPath_;
     const std::string sha  = ota_.sha256;
     auto alive = root_->aliveToken();
-    a::async([this, alive, cfg, self, sha]() {
+    a::async([this, alive, cfg, self, sha, autoInstall]() {
         auto last = std::make_shared<int>(-1);
         std::string err;
         const bool ok = otaInstall(cfg, sha, self, err, [this, alive, last](double fraction) {
@@ -2333,7 +2343,7 @@ void AlkuoneActivity::startOtaInstall() {
                 refreshOtaPage();
             });
         });
-        a::sync([this, alive, ok, err]() {
+        a::sync([this, alive, ok, err, autoInstall]() {
             if (alive.expired()) {
                 return;
             }
@@ -2351,6 +2361,10 @@ void AlkuoneActivity::startOtaInstall() {
                 cu::error("Échec de la mise à jour", err + "\n\nL'ancien NRO n'a pas été modifié.");
             } else {
                 cu::notify("Mise à jour installée", cu::Toast::Done);
+                if (autoInstall) {
+                    addLog(LogSource::LAUNCHER, "OTA : redémarrage automatique");
+                    restartApp();
+                }
             }
         });
     });

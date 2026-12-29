@@ -100,7 +100,8 @@ bool Config::load() {
         } else if (key == "password") {
             password = value;
         } else if (key == "ota_repo") {
-            if (isValidOtaRepo(value)) {
+            // An empty value keeps the default repository (paindepic/Alkuyone-Launcher).
+            if (!value.empty() && isValidOtaRepo(value)) {
                 otaRepo = value;
             }
         } else if (key == "auto_update_check") {
@@ -154,7 +155,8 @@ bool Config::save() const {
     text += "username=" + username + "\n";
     text += "password=" + password + "\n";
     text += "\n";
-    text += "# Depot GitHub des mises a jour OTA, au format owner/repo. Vide = desactive.\n";
+    text += "# Depot GitHub des mises a jour OTA, au format owner/repo.\n";
+    text += "# Defaut : paindepic/Alkuyone-Launcher.\n";
     text += "ota_repo=" + otaRepo + "\n";
     text += "auto_update_check=" + std::string(autoUpdateCheck ? "true" : "false") + "\n";
     text += "\n";
