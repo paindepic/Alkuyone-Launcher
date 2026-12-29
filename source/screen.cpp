@@ -131,7 +131,8 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     mainLayout_->setVisibility(needOnboarding ? a::Visibility::GONE : a::Visibility::VISIBLE);
     onboardingBox_->setVisibility(needOnboarding ? a::Visibility::VISIBLE : a::Visibility::GONE);
 
-    this->setContentView(root_);
+    // Aurore calls setContentView(createContentView()) when the activity is pushed.
+    // Do not call setContentView here: the second call would delete the tree.
     addLog(LogSource::LAUNCHER, "Vue racine definie");
 
     root_->registerAction("Retour", a::BUTTON_B, [this](a::View*) {

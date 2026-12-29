@@ -21,6 +21,7 @@ namespace alkuone {
 class AlkuoneActivity : public aurore::Activity {
   public:
     explicit AlkuoneActivity(std::string selfPath);
+    aurore::View* createContentView() override { return root_; }
     void willAppear(bool resetState = false) override;
 
   private:
