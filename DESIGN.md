@@ -1,142 +1,143 @@
-# Alkuone — "Polar Night" design system
+# Alkuone — "Graphite" design system
 
-Interface built with **Aurore** (a borealis fork) and its **Cadran** look
-(rail, cards, modals, vector icons, Sora). This file describes the visual
-world specific to Alkuone, applied to every screen.
+Interface built with **Aurore** (a borealis fork) and its **Cadran** widgets.
+Version 0.2.3 replaces the old frosted-glass "Polar Night" look with **Graphite**:
+a solid, console-grade dark UI inspired by the Epic Games Launcher, with the
+Fortnite identity (Burbank display face, gold PLAY button, emblem).
 
 ## Direction
 
-**Thesis.** The Reboot launcher (rail on the left, cards on the right, action
-bar at the bottom) set against a polar night: a deep midnight-blue background
-crossed by blurred aurora veils (turquoise, glacier, iris) that drift slowly,
-and translucent frosted-glass surfaces that let this light through. The
-"blur" is global: every screen shares the same night, every card, button and
-modal is glass.
+**Thesis.** A professional game launcher: deep graphite chrome, opaque panels
+that sit on real drop shadows, crisp 1 px hairlines, restrained blue selection
+and a single gold call to action. Behind everything floats the blurred key art
+of the selected lobby, darkened by directional scrims, with the Alkuone emblem
+as a low-opacity watermark.
 
-**Keywords.** Calm, nocturnal, precise, high-end. No aggressive neon, no
-gradient text, no coloured left border.
+**Keywords.** Pro, calm, solid, precise, Epic Games. No glassmorphism, no
+translucent cards, no neon gradients, no gradient text, no emoji, no rainbow
+icon colours.
 
-## Palette (polar night)
+## Palette
 
 | Role | Key | Value |
 |---|---|---|
-| Top background | `night.top` | `#0A152A` |
-| Bottom background | `night.bottom` | `#04070F` |
-| Ink | `ink` | `#EEF4FF` |
-| Secondary ink | `ink.soft` | `#BDCAE0` |
-| Tertiary ink | `ink.muted` | `#8EA0BD` |
-| Aurora turquoise | `aurora.teal` | `#2DE2C8` |
-| Aurora glacier | `aurora.ice` | `#38BDF8` |
-| Aurora iris | `aurora.iris` | `#7C5CFF` |
-| Warning | `amber` | `#FFC257` |
-| Error | `coral` | `#FF7A7A` |
-| Ink on accent | `on.accent` | `#051320` |
+| Base ground | `kBase` | `#0A0E14` |
+| Navigation rail | `kRail` | `#0C1118` |
+| Panel | `kPanel` | `#131B26` |
+| Raised surface | `kPanelHi` | `#1A2433` |
+| Hairline | `kLine` | `#2A3A50` |
+| Soft hairline | `kLineSoft` | `#1E2B3C` |
+| Ink | `kInk` | `#F2F6FB` |
+| Secondary ink | `kInkSoft` | `#C3CDDB` |
+| Muted ink | `kInkMuted` | `#8E9DB2` |
+| Selection blue | `kAccent` / `kIce` | `#3E8EFF` / `#4C9AFF` |
+| Success | `kTeal` | `#3DD68C` |
+| Warning | `kAmber` | `#F0B03C` |
+| Error | `kCoral` | `#F06A6A` |
+| Fortnite gold | `kGold` / `kGoldHi` | `#FFD43B` / `#FFE27A` |
+| Ink on gold | `kOnAccent` | `#0B0F14` |
 
-All secondary inks are tinted with the blue of the night (never neutral
-grey). Turquoise marks the active / ready state, amber the state to do,
-iris an available update.
+Gold is reserved for primary actions (JOUER, installer, se connecter) and the
+active mode / tab / version. Blue marks selection and focus. Green, amber and
+red only carry state.
 
-## Frosted glass (global effect)
+## Surfaces and background
 
-`paintGlass` (source/views.cpp) draws each surface:
-
-- two-layer soft drop shadow (black 24 + 20 out of 255, shifted down);
-- translucent body: vertical gradient `rgba(36,54,92,168)` → `rgba(11,19,38,176)`;
-- top highlight: white gradient 24 → 0 over 55% of the height;
-- low inner shadow: black 34 over the bottom 28%;
-- 1 px border in a gradient of white 52 (top left) → white 14 (bottom right).
-
-The background is painted by `paintAurora`: night gradient, five aurora orbs
-(3 nested radial gradients each for a Gaussian-like falloff), a dark veil on
-the left half for rail readability, darkening at the top/bottom. With "reduce
-motion" (or battery), the veils are frozen.
-
-On OpenGL / GLES (desktop), `paintGlass` and `GlassSidebar` apply a real GPU
-background blur through Aurore/NanoVG's `nvgBackdropBlur()` (sigma 18–22,
-saturation 1.2–1.25, night tint). On Switch (`deko3d`), where `nvgBackdropBlur()`
-returns `0`, rendering automatically falls back to the multi-layer translucent
-frosted-glass body (soft shadows, top highlight, 1 px specular bevel and
-diagonal border) over the already diffuse polar night.
-
-The veil animation follows Aurore/Cadran's `effects::motion()` (dock mode,
-handheld mode, reduce motion).
+- **Backdrop** (`paintBackdrop`, source/views.cpp): graphite vertical gradient,
+  then the 1024×576 blurred key art of the selected lobby
+  (`resources/img/backdrops/<id>.jpg`, pre-blurred JPEG) cover-fitted at 62 %
+  opacity, a left-to-right scrim (`rgba(7,11,17,236)` → `132`), top and bottom
+  vignettes, a soft blue rim light top-right and the Alkuone emblem watermark
+  bottom-right at 5 % opacity. Fully static.
+- **Panel** (`Panel`, `paintPanel`): opaque `#151E2B → #111823` body, soft
+  drop shadow drawn with `nvgBoxGradient` (blur 18, offset 6, growing on focus),
+  1 px `#2B3B51` border blending to blue on focus, 1 px top highlight, optional
+  3 px accent strip on server cards. Radii: 12 hero/onboarding, 10 sections and
+  rows, 8 compact rows and controls.
+- **Sidebar**: opaque rail `#0E141D → #090D14`, 1 px right hairline and a faint
+  cast shadow on the content side.
 
 ## Focus and motion
 
-- Focus ring: turquoise → iris gradient, 2.2 px, soft 6 px halo; appears
-  in ~150 ms (exponential smoothing `FocusTween`, frame-rate independent).
-- Rail: the selected item has a turquoise → iris tinted glass pill and a
-  3 px indicator bar with a turquoise → glacier gradient.
-- Primary button: turquoise → glacier → iris gradient, top highlight, turquoise
-  glow under the button that grows on focus; midnight ink text.
-- The aurora veils drift on 60 to 100 s cycles (amplitude ~3%).
-- Aurore animations are kept: click, modals, toasts, activity transitions.
+- Focus ring: crisp 2.2 px white core (`#F5F8FF`) with a 5 px soft blue halo,
+  eased in ~150 ms (`FocusTween`); the panel border shifts to blue at the same
+  time.
+- Nav item selected: translucent blue fill (`rgba(62,142,255,34)`), blue 3 px
+  left bar, white label, light-blue icon.
+- No decorative animation on Switch: background and panels are static.
+  Aurore's click, modal, toast and activity transitions stay as provided.
 
 ## Typography
 
-- **Titles, numbers, buttons, card titles**: Sora Bold (provided by
-  Cadran, `font/sora_bold_latin.ttf`), 15 to 32 px.
-- **Body text**: the console's system font (Inter on desktop), 11 to 14 px.
-  Single weight (no fake bold).
-- Scale: page title 32, primary button title 19, card title 15.5–17,
-  body 13–14, metadata 11–12.5. Line height 1.35 for paragraphs.
+- **Display (Burbank Big Condensed Bold, Fortnite face)**: `makeDisplay` for
+  page titles (42 px), the home "FORTNITE" wordmark (54 px), primary button
+  labels (21–32 px, gold buttons) and large empty-state titles. Loaded from
+  `romfs:/font/BurbankBigCondensedBold.otf` with fallback to the system/Sora
+  fonts for any missing glyph.
+- **Sora Bold** (`makeTitle`, Cadran `display`): card titles, values, ghost
+  button labels (15.5 px), pills (12.5 px).
+- **System/Inter** (`makeLabel`): body 11.5–13 px, line height 1.35–1.4.
+- **Kickers** (`makeKicker`): 11.5 px uppercase with 0.09 em tracking, muted ink
+  (or gold/blue for context).
 
-## Geometry and rhythm
+## Layout
 
-- Rail: 288 px, padding 26/20/16/20, `GlassSidebar` (background blur + 1 px right border).
-- Content: padding 34/46/26/46; title + version pill at the top, stacked pages
-  (`GONE` except the active page).
-- Radii: cards 16, rows 14, buttons 14 (primary) / 12 (ghost), rail 12,
-  pills and avatar fully rounded (pill / circle).
-- Heights: home cards 84, Patches rows 64, Server rows ≥ 74,
-  primary button 54–58, ghost 38–46, pill 28.
-- Spacing: cards 10, rows 8, groups 18–24; more air above titles than below.
+- Window 1280×720 logical (Aurore scales to 1080p dock).
+- Sidebar 272 px: emblem + ALKUONE wordmark + "SWITCH LAUNCHER" kicker,
+  hairline, profile card, search field, "NAVIGATION" kicker, 6 items (Jouer,
+  Serveurs, Backend, Logs, Info, Paramètres), spacer, network pill + version,
+  controller hints.
+- Content padding 20/36/18/36: page title in Burbank + version pill, hairline
+  rule, then the page stage.
+- Home: hero panel (kicker, FORTNITE, subtitle, "MODE DE JEU" segmented switch,
+  "BACKEND LOCAL / COMPTE EPIC" selector + scan button, right column with status
+  pill, status line, 66 px gold JOUER button and ghost prepare button, bottom
+  account row with Options / Profil), 4-column status strip, recent activity
+  list.
+- Touch targets: every button and focusable row is at least 40–44 px high
+  (primary CTAs 48–66 px).
 
-## Screen structure
+## Pages
 
-1. **Play** (home, modelled on the Reboot capture): "Fortnite version" card
-   (status pill Ready / To install), "Options" card (chevron to Server),
-   "Reset" card (ghost button + confirmation), full-width "Launch Fortnite"
-   bar at the bottom.
-2. **Patches**: five status rows (NSO, SSL CA, NIFM, hosts, command line)
-   + "Install / update patches" button.
-3. **Server**: editable rows (IP, account, password, OTA repository,
-   check at startup) with the value on the right and a chevron.
-4. **OTA update**: current version, latest version, repository, progress bar,
-   Check / Install / Restart buttons.
-5. **Info**: brand, version, description, credits and licenses.
+1. **Jouer** — described above.
+2. **Serveurs** — meta line + Rechercher, empty panel with emblem, server cards
+   with accent strip, tags, status, Sélectionner / Tester XMPP/MCP.
+3. **Backend** — current backend panel with HTTP / TLS 443 / MCP / XMPP pills,
+   Scanner le réseau (primary) + Installer patchs & proxy, progress panel,
+   detected backends list.
+4. **Logs** — Tout / Lanceur / Backend / Patchs tabs, filter field, console
+   panel.
+5. **Info** — emblem, wordmark, by static270, version, GPLv3 pill, about panel.
+6. **Paramètres** — 11 rows (mode de jeu, compte Epic, version Fortnite, langue,
+   thème Graphite, fichiers internes, dossier, IP, profil, mot de passe, OTA).
+7. **Options de jeu** — version Fortnite / patchs, arguments personnalisés,
+   réinitialiser, retour.
+8. **Patchs & proxy** — five status rows with pills, install button, note.
+9. **Mise à jour OTA** — version card, repository row, progress, update/restart.
+10. **Profil** — avatar header, 23-avatar grid, lobby thumbnail picker
+    (selecting a lobby also changes the blurred backdrop).
+11. **Compte Epic** — status, account, hint, login link well, login/logout,
+    how-it-works panel.
+12. **Version Fortnite** — "Toutes versions (auto)" + 123-version grid (44 px
+    buttons), selected state in gold.
 
 ## States and accessibility
 
-- Buttons: idle, focus (ring + glow), click (Aurore animation), busy
-  ("Installing…", progress bar), disabled (button hidden when the action
-  does not apply).
-- Pills: coloured dot + text (never colour alone).
-- Dialogs, toasts and errors: Cadran (`cadran::ui::notice`, `error`,
-  `confirm_danger`, `notify`), which follow the theme and text size.
-- Accessibility roles: CELL on focusable cards, BUTTON on buttons, the rail
-  and search.
+- Buttons: idle, focus (ring + border), click (Aurore animation), busy text,
+  hidden when not applicable.
+- Pills: dot + text, never colour alone.
+- Dialogs, toasts and errors: Cadran (`cu::notice`, `error`, `confirm_danger`,
+  `notify`).
+- Accessibility roles: CELL on focusable panels, BUTTON on buttons, rail focus
+  defaults to the navigation group.
 
 ## Files
 
-- `source/views.hpp` / `views.cpp`: palette, `paintAurora`, `paintGlass`,
-  `paintFocusRing`, `Shell`, `GlassSidebar`, `GlassCard`, `RoundedImage`, `AuroraButton`, `NavItem`, `Dot`,
-  `StatusPill`.
-- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its pages (Home with the
-  Epic/local mode switch, Serveurs, Backend, Logs, Info, Paramètres, Play > Options,
-  Version Fortnite, Fichiers internes, OTA, Profil, Compte Epic).
-- `source/main.cpp`: Aurore startup.
-- `resources/img/alkuone_mark.png`, `resources/img/alkuone_wordmark.png`, `icon.jpg`: rounded "A" mark from the provided blue-green logo, white "ALKUONE" wordmark, NRO icon.
-
-## 0.2.2 UI refresh
-
-- Images with rounded corners (avatars, thumbnails, lobby covers) use `RoundedImage`,
-  which paints a clean rounded path with a thin inner edge / aurora ring. The old
-  square gradient frames behind avatars are gone, so no square/white corners remain.
-- All touchable controls are at least 44 px tall (Home mode switch, backend picker,
-  scan button, version picker grid, Epic login/logout).
-- Home shows the core play mode as a two-button segmented switch (primary = active
-  mode), with a mode-specific kicker and subtitle, then backend/Epic account picker.
-- Version picker: "Toutes versions (auto)" + grid of 123 versions, selected version
-  highlighted with the primary gradient and a check icon.
-- Reduced motion: aurora veils keep freezing through `effects::motion()`.
+- `source/views.hpp` / `views.cpp`: palette, `initDisplayFont`, `paintBackdrop`,
+  `paintPanel`, `paintFocusRing`, `Shell`, `Sidebar`, `Panel`, `RoundedImage`,
+  `AuroraButton`, `NavItem`, `Dot`, `StatusPill`.
+- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its 12 pages.
+- `resources/img/backdrops/*.jpg`: blurred lobby key art (7 selectable lobbies).
+- `resources/font/BurbankBigCondensedBold.otf`: display face.
+- `resources/img/alkuone_mark.png`, `alkuone_wordmark.png`, `icon.jpg`: emblem,
+  wordmark, NRO icon.

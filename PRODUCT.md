@@ -12,11 +12,13 @@ preferred) and a PC that hosts the Reboot server. The console is plugged into
 the TV or held in the hands; the controller is the only input, and the console
 is often used in the dark.
 
-**Surface.** "Operate" application: a "Play" home page modelled on the Reboot
-launcher (profile rail + search + sections on the left, play mode switch,
-backend / Epic account card, cards and PLAY button on the right), then
-Serveurs, Backend, Logs, Paramètres, Play > Options (version picker),
-Fichiers internes, OTA, Profil and Compte Epic.
+**Surface.** "Operate" application in the Graphite style (pro Epic Games
+Launcher inspiration): rail with emblem + wordmark, profile, search and six
+sections on the left; opaque panels with drop shadows over a blurred lobby
+backdrop; Fortnite (Burbank) page titles and a gold JOUER button. Pages: Jouer
+(mode switch, backend / Epic account, status strip, recent activity), Serveurs,
+Backend, Logs, Info, Paramètres, Options de jeu, Patchs & proxy, OTA, Profil,
+Compte Epic, Version Fortnite.
 
 **Product truth.** The only real actions: install/restore the patches, change
 the configuration (`config.ini`), check/install an OTA update, launch Fortnite.

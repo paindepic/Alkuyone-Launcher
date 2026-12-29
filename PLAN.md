@@ -1,6 +1,8 @@
 # Alkuone — plan (Nintendo Switch version of Reboot Launcher)
 
-Status: **v0.2.2** = Switch NRO (libnx + curl, Aurore / Cadran UI), two core
+Status: **v0.2.3** = Switch NRO (libnx + curl, Aurore / Cadran UI in the new
+Graphite style: solid panels, shadows, blurred lobby backdrop, Burbank titles),
+two core
 play modes (official Epic Games servers with Epic device auth + exchange code,
 or private local Reboot server with switchable FortPatcher-NX patches per
 version), patch installation (Fortnite NSO, SSL CA bypass, NIFM, Atmosphère

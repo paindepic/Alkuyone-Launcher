@@ -1,9 +1,11 @@
 #include "views.hpp"
 
 #include <aurore/cadran/ui/effects.hpp>
+#include <aurore/core/assets.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace alkuone::vk {
 namespace {
@@ -12,159 +14,163 @@ uint64_t nowUsec() {
     return static_cast<uint64_t>(aurore::getCPUTimeUsec());
 }
 
-float motionTime() {
-    if (aurore::Application::getReduceMotion() || !effects::motion()) {
-        return 14.0f;
-    }
-    return static_cast<float>(nowUsec() % 3600000000ULL) / 1000000.0f;
+int gDisplayFont = -1;
+bool gDisplayTried = false;
+
+NVGcolor mixColor(NVGcolor a, NVGcolor b, float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return nvgRGBAf(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t,
+                    a.a + (b.a - a.a) * t);
 }
 
-// One soft light: three nested radial gradients, so the falloff reads as a
-// heavy Gaussian blur rather than a flat disc.
-void glowEllipse(NVGcontext* vg, float cx, float cy, float rx, float ry, float angle, NVGcolor color,
-                 float strength) {
-    if (rx <= 0.0f || ry <= 0.0f || strength <= 0.0f) {
+// Soft shadow drawn with a box gradient: opaque near the panel edge, fading to
+// nothing over `blur` pixels.
+void paintBoxShadow(NVGcontext* vg, float x, float y, float w, float h, float radius, float blur, float dy,
+                    unsigned char alpha) {
+    if (alpha == 0 || w <= 1.0f || h <= 1.0f) {
         return;
     }
-    nvgSave(vg);
-    nvgTranslate(vg, cx, cy);
-    nvgRotate(vg, angle);
-    nvgScale(vg, rx, ry);
-    const struct {
-        float radius;
-        float weight;
-    } layers[] = { { 1.0f, 0.34f }, { 0.62f, 0.36f }, { 0.32f, 0.42f } };
-    for (const auto& layer : layers) {
-        nvgBeginPath(vg);
-        nvgCircle(vg, 0.0f, 0.0f, layer.radius);
-        nvgFillPaint(vg, nvgRadialGradient(vg, 0.0f, 0.0f, 0.0f, layer.radius,
-                                           nvgRGBAf(color.r, color.g, color.b, color.a * layer.weight * strength),
-                                           nvgRGBAf(color.r, color.g, color.b, 0.0f)));
-        nvgFill(vg);
-    }
-    nvgRestore(vg);
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x - blur, y + dy - blur, w + blur * 2.0f, h + blur * 2.0f, radius + blur);
+    nvgFillPaint(vg, nvgBoxGradient(vg, x, y + dy, w, h, radius, blur, nvgRGBA(0, 0, 0, alpha),
+                                     nvgRGBA(0, 0, 0, 0)));
+    nvgFill(vg);
 }
 
 } // namespace
 
-void paintAurora(NVGcontext* vg, float x, float y, float w, float h) {
-    // Deep night ground
-    nvgBeginPath(vg);
-    nvgRect(vg, x, y, w, h);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h, nvgRGB(0x0A, 0x15, 0x2A), nvgRGB(0x04, 0x07, 0x0F)));
-    nvgFill(vg);
-
-    const float t = motionTime();
-
-    // Slow aurora curtains: huge, soft, moving a few pixels over minutes
-    struct Orb {
-        float cx, cy, rx, ry, angle;
-        unsigned char r, g, b;
-        float strength, drift, speed, phase;
-    };
-    static const Orb kOrbs[] = {
-        { 0.14f, 0.02f, 0.62f, 0.62f, -0.35f, 0x2D, 0xE2, 0xC8, 0.30f, 0.030f, 0.060f, 0.0f },
-        { 0.88f, 0.02f, 0.58f, 0.56f, 0.30f, 0x7C, 0x5C, 0xFF, 0.32f, 0.028f, 0.048f, 1.7f },
-        { 0.56f, 0.40f, 0.50f, 0.44f, -0.18f, 0x38, 0xBD, 0xF8, 0.16f, 0.040f, 0.040f, 3.1f },
-        { 0.04f, 0.90f, 0.46f, 0.52f, 0.25f, 0x7C, 0x5C, 0xFF, 0.20f, 0.026f, 0.052f, 4.4f },
-        { 0.96f, 0.86f, 0.50f, 0.54f, -0.30f, 0x2D, 0xE2, 0xC8, 0.20f, 0.030f, 0.044f, 5.3f },
-    };
-    for (const auto& o : kOrbs) {
-        float cx = x + w * (o.cx + o.drift * std::sin(t * o.speed + o.phase));
-        float cy = y + h * (o.cy + o.drift * 0.8f * std::cos(t * o.speed * 0.8f + o.phase * 1.3f));
-        float ang = o.angle + 0.06f * std::sin(t * o.speed * 0.6f + o.phase);
-        glowEllipse(vg, cx, cy, w * o.rx, h * o.ry, ang, nvgRGB(o.r, o.g, o.b), o.strength);
+void initDisplayFont() {
+    if (gDisplayTried) {
+        return;
     }
-
-    // Dark veil on the left: the rail keeps its contrast over the light
-    nvgBeginPath(vg);
-    nvgRect(vg, x, y, w * 0.5f, h);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + w * 0.5f, y, nvgRGBA(4, 8, 16, 128), nvgRGBA(4, 8, 16, 0)));
-    nvgFill(vg);
-
-    // Top shade and bottom vignette
-    nvgBeginPath(vg);
-    nvgRect(vg, x, y, w, h * 0.16f);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h * 0.16f, nvgRGBA(3, 6, 12, 90), nvgRGBA(3, 6, 12, 0)));
-    nvgFill(vg);
-    nvgBeginPath(vg);
-    nvgRect(vg, x, y + h * 0.55f, w, h * 0.45f);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y + h * 0.55f, x, y + h, nvgRGBA(0, 0, 0, 0), nvgRGBA(0, 0, 0, 96)));
-    nvgFill(vg);
+    gDisplayTried = true;
+    if (!aurore::Application::loadFontFromFile("alkuone/display",
+                                                AURORE_ASSET("font/BurbankBigCondensedBold.otf"))) {
+        gDisplayFont = aurore::FONT_INVALID;
+        return;
+    }
+    const int id = aurore::Application::getFont("alkuone/display");
+    if (id == aurore::FONT_INVALID) {
+        gDisplayFont = aurore::FONT_INVALID;
+        return;
+    }
+    NVGcontext* vg = aurore::Application::getNVGContext();
+    if (vg != nullptr) {
+        const std::vector<int> fallbacks = {
+            aurore::Application::getDefaultFont(),
+            aurore::Application::getFont(aurore::FONT_REGULAR),
+            aurore::Application::getFont(aurore::FONT_CHINESE_SIMPLIFIED),
+            aurore::Application::getFont("cadran/digits"),
+        };
+        for (int f : fallbacks) {
+            if (f != aurore::FONT_INVALID && f != id) {
+                nvgAddFallbackFontId(vg, id, f);
+            }
+        }
+    }
+    gDisplayFont = id;
 }
 
-void paintGlass(NVGcontext* vg, float x, float y, float w, float h, float radius, float lift, bool blurBackdrop) {
+void paintBackdrop(NVGcontext* vg, float x, float y, float w, float h, int backdropTex, int emblemTex) {
+    // Graphite ground
+    nvgBeginPath(vg);
+    nvgRect(vg, x, y, w, h);
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h, nvgRGB(0x0B, 0x11, 0x1A),
+                                       nvgRGB(0x07, 0x0A, 0x10)));
+    nvgFill(vg);
+
+    // Blurred key art of the selected lobby, cover-fitted
+    if (backdropTex != 0) {
+        constexpr float iw = 1024.0f;
+        constexpr float ih = 576.0f;
+        const float s  = std::max(w / iw, h / ih);
+        const float dw = iw * s;
+        const float dh = ih * s;
+        const float dx = x + (w - dw) * 0.5f;
+        const float dy = y + (h - dh) * 0.5f;
+        nvgSave(vg);
+        nvgGlobalAlpha(vg, 0.62f);
+        nvgBeginPath(vg);
+        nvgRect(vg, x, y, w, h);
+        nvgFillPaint(vg, nvgImagePattern(vg, dx, dy, dw, dh, 0.0f, backdropTex, 1.0f));
+        nvgFill(vg);
+        nvgRestore(vg);
+    }
+
+    // Directional scrim: dense on the rail side, lighter on the right
+    nvgBeginPath(vg);
+    nvgRect(vg, x, y, w, h);
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + w, y, nvgRGBA(7, 11, 17, 236),
+                                       nvgRGBA(7, 11, 17, 132)));
+    nvgFill(vg);
+
+    // Top and bottom vignette
+    nvgBeginPath(vg);
+    nvgRect(vg, x, y, w, h * 0.22f);
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h * 0.22f, nvgRGBA(4, 6, 10, 150),
+                                       nvgRGBA(4, 6, 10, 0)));
+    nvgFill(vg);
+    nvgBeginPath(vg);
+    nvgRect(vg, x, y + h * 0.52f, w, h * 0.48f);
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y + h * 0.52f, x, y + h, nvgRGBA(4, 6, 10, 0),
+                                       nvgRGBA(4, 6, 10, 186)));
+    nvgFill(vg);
+
+    // Restrained blue rim light, top right
+    nvgBeginPath(vg);
+    nvgCircle(vg, x + w * 0.86f, y + h * 0.06f, w * 0.40f);
+    nvgFillPaint(vg, nvgRadialGradient(vg, x + w * 0.86f, y + h * 0.06f, 0.0f, w * 0.40f,
+                                       nvgRGBA(62, 142, 255, 34), nvgRGBA(62, 142, 255, 0)));
+    nvgFill(vg);
+
+    // Alkuone emblem watermark, bottom right
+    if (emblemTex != 0) {
+        const float es = h * 0.88f;
+        const float ex = x + w - es - h * 0.02f;
+        const float ey = y + h - es + h * 0.16f;
+        nvgSave(vg);
+        nvgGlobalAlpha(vg, 0.05f);
+        nvgBeginPath(vg);
+        nvgRect(vg, ex, ey, es, es);
+        nvgFillPaint(vg, nvgImagePattern(vg, ex, ey, es, es, 0.0f, emblemTex, 1.0f));
+        nvgFill(vg);
+        nvgRestore(vg);
+    }
+}
+
+void paintPanel(NVGcontext* vg, float x, float y, float w, float h, float radius, float focus) {
     if (w <= 1.0f || h <= 1.0f) {
         return;
     }
     const float r = std::min(radius, std::min(w, h) * 0.5f);
-    const float l = std::max(0.0f, lift);
+    const float f = std::clamp(focus, 0.0f, 1.0f);
 
-    // Soft layered shadow
-    if (l > 0.01f) {
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, x - 1.0f, y + 2.0f, w + 2.0f, h + 1.0f, r + 1.0f);
-        nvgFillColor(vg, nvgRGBA(0, 0, 0, static_cast<unsigned char>(std::min(255.0f, 24.0f * l))));
-        nvgFill(vg);
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, x - 2.0f, y + 5.0f, w + 4.0f, h + 3.0f, r + 2.0f);
-        nvgFillColor(vg, nvgRGBA(0, 0, 0, static_cast<unsigned char>(std::min(255.0f, 20.0f * l))));
-        nvgFill(vg);
-    }
+    // Drop shadow
+    paintBoxShadow(vg, x, y, w, h, r, 18.0f, 6.0f + 2.0f * f,
+               static_cast<unsigned char>(112.0f + 36.0f * f));
 
-    // Real GPU backdrop blur when supported (OpenGL 3 / GLES 2-3 via Aurore/NanoVG).
-    // Returns 0 cleanly on deko3d, falling back to the translucent frosted-glass body.
-    bool blurred = false;
-    if (blurBackdrop) {
-        NVGbackdropFilter filter{};
-        filter.saturation = 1.25f;
-        filter.luminosity = nvgRGBA(12, 22, 44, 92);
-        NVGpaint blurPaint{};
-        if (nvgBackdropBlur(vg, x, y, w, h, 18.0f, &filter, &blurPaint)) {
-            nvgBeginPath(vg);
-            nvgRoundedRect(vg, x, y, w, h, r);
-            nvgFillPaint(vg, blurPaint);
-            nvgFill(vg);
-            blurred = true;
-        }
-    }
-
-    // Tinted frosted body (lighter when real backdrop blur is active underneath)
-    const unsigned char topAlpha = blurred ? 112 : 168;
-    const unsigned char botAlpha = blurred ? 132 : 176;
+    // Solid graphite body, slightly lifted when focused
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x, y, w, h, r);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h, nvgRGBA(36, 54, 92, topAlpha),
-                                       nvgRGBA(11, 19, 38, botAlpha)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h,
+                                       mixColor(nvgRGB(0x16, 0x20, 0x2D), nvgRGB(0x1B, 0x27, 0x37), f),
+                                       mixColor(nvgRGB(0x11, 0x18, 0x23), nvgRGB(0x15, 0x1E, 0x2B), f)));
     nvgFill(vg);
 
-    // Top sheen (frosted light catching the upper edge)
+    // Crisp top highlight
     nvgSave(vg);
     nvgScissor(vg, x, y, w, h);
     nvgBeginPath(vg);
-    nvgRect(vg, x, y, w, h * 0.55f);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h * 0.55f, nvgRGBA(255, 255, 255, 26),
-                                       nvgRGBA(255, 255, 255, 0)));
-    nvgFill(vg);
-    // Subtle inner lower shade
-    nvgBeginPath(vg);
-    nvgRect(vg, x, y + h * 0.72f, w, h * 0.28f);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y + h * 0.72f, x, y + h, nvgRGBA(0, 0, 0, 0),
-                                       nvgRGBA(0, 0, 0, 34)));
-    nvgFill(vg);
-    // Crisp specular edge across the top bevel
-    nvgBeginPath(vg);
-    nvgRect(vg, x + r * 0.5f, y + 1.0f, std::max(0.0f, w - r), 1.0f);
-    nvgFillColor(vg, nvgRGBA(238, 244, 255, 38));
+    nvgRect(vg, x + r * 1.5f, y + 0.8f, std::max(0.0f, w - r * 3.0f), 1.0f);
+    nvgFillColor(vg, nvgRGBA(255, 255, 255, static_cast<unsigned char>(18.0f + 24.0f * f)));
     nvgFill(vg);
     nvgRestore(vg);
 
-    // Hairline border, brighter at the top left
+    // Hairline border
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x + 0.5f, y + 0.5f, w - 1.0f, h - 1.0f, r);
     nvgStrokeWidth(vg, 1.0f);
-    nvgStrokePaint(vg, nvgLinearGradient(vg, x, y, x + w * 0.85f, y + h, nvgRGBA(255, 255, 255, 58),
-                                         nvgRGBA(255, 255, 255, 16)));
+    nvgStrokeColor(vg, mixColor(nvgRGB(0x2B, 0x3B, 0x51), nvgRGB(0x3E, 0x8E, 0xFF), f));
     nvgStroke(vg);
 }
 
@@ -173,21 +179,17 @@ void paintFocusRing(NVGcontext* vg, float x, float y, float w, float h, float ra
         return;
     }
     const float a = std::clamp(amount, 0.0f, 1.0f);
-    // Soft halo
+    // Soft blue halo
     nvgBeginPath(vg);
-    nvgRoundedRect(vg, x - 3.0f, y - 3.0f, w + 6.0f, h + 6.0f, radius + 3.0f);
-    nvgStrokeWidth(vg, 6.0f);
-    nvgStrokePaint(vg, nvgLinearGradient(vg, x, y, x + w, y + h,
-                                         nvgRGBAf(kTeal.r, kTeal.g, kTeal.b, 0.20f * a),
-                                         nvgRGBAf(kIris.r, kIris.g, kIris.b, 0.20f * a)));
+    nvgRoundedRect(vg, x - 4.0f, y - 4.0f, w + 8.0f, h + 8.0f, radius + 4.0f);
+    nvgStrokeWidth(vg, 5.0f);
+    nvgStrokeColor(vg, nvgRGBAf(kAccent.r, kAccent.g, kAccent.b, 0.30f * a));
     nvgStroke(vg);
-    // Crisp ring
+    // Crisp white core
     nvgBeginPath(vg);
-    nvgRoundedRect(vg, x - 0.6f, y - 0.6f, w + 1.2f, h + 1.2f, radius + 0.6f);
+    nvgRoundedRect(vg, x - 1.2f, y - 1.2f, w + 2.4f, h + 2.4f, radius + 1.2f);
     nvgStrokeWidth(vg, 2.2f);
-    nvgStrokePaint(vg, nvgLinearGradient(vg, x, y, x + w, y + h,
-                                         nvgRGBAf(kTeal.r, kTeal.g, kTeal.b, 0.95f * a),
-                                         nvgRGBAf(kIris.r, kIris.g, kIris.b, 0.95f * a)));
+    nvgStrokeColor(vg, nvgRGBA(0xF5, 0xF8, 0xFF, static_cast<unsigned char>(245.0f * a)));
     nvgStroke(vg);
 }
 
@@ -196,6 +198,9 @@ aurore::Label* makeLabel(const std::string& text, float size, NVGcolor color, bo
     l->setText(text);
     l->setFontSize(size);
     l->setTextColor(color);
+    // Aurore's default 1.65 line box is too airy for this dense launcher;
+    // paragraphs override it with their own 1.35-1.4.
+    l->setLineHeight(1.3f);
     if (singleLine) {
         l->setSingleLine(true);
     }
@@ -205,6 +210,30 @@ aurore::Label* makeLabel(const std::string& text, float size, NVGcolor color, bo
 aurore::Label* makeTitle(const std::string& text, float size, NVGcolor color) {
     auto* l = cadran::kit::display(text, size);
     l->setTextColor(color);
+    l->setLineHeight(1.15f);
+    return l;
+}
+
+aurore::Label* makeDisplay(const std::string& text, float size, NVGcolor color) {
+    aurore::Label* l = nullptr;
+    if (gDisplayFont != aurore::FONT_INVALID) {
+        l = new aurore::Label();
+        l->setFont(gDisplayFont);
+        l->setText(text);
+    } else {
+        l = cadran::kit::display(text, size);
+    }
+    l->setFontSize(size);
+    l->setTextColor(color);
+    l->setLineHeight(1.05f);
+    l->setSingleLine(true);
+    return l;
+}
+
+aurore::Label* makeKicker(const std::string& text, NVGcolor color) {
+    auto* l = makeLabel(text, 11.5f, color, true);
+    l->setLineHeight(1.2f);
+    l->setLetterSpacing(0.09f);
     return l;
 }
 
@@ -212,18 +241,18 @@ aurore::Box* makeIconTile(const char* iconName, NVGcolor accent, float size) {
     auto* tile = new aurore::Box();
     tile->setWidth(size);
     tile->setHeight(size);
-    tile->setCornerRadius(size * 0.3f);
-    tile->setBackgroundColor(nvgRGBAf(accent.r, accent.g, accent.b, 0.13f));
+    tile->setCornerRadius(9.0f);
+    tile->setBackgroundColor(nvgRGBAf(accent.r, accent.g, accent.b, 0.14f));
     tile->setBorderThickness(1.0f);
-    tile->setBorderColor(nvgRGBAf(accent.r, accent.g, accent.b, 0.34f));
+    tile->setBorderColor(nvgRGBAf(accent.r, accent.g, accent.b, 0.30f));
     tile->setAlignItems(aurore::AlignItems::CENTER);
     tile->setJustifyContent(aurore::JustifyContent::CENTER);
     tile->setFocusable(false);
     auto* icon = new CadranIcon();
     icon->setIcon(iconName);
     icon->setColor(accent);
-    icon->setWidth(size * 0.52f);
-    icon->setHeight(size * 0.52f);
+    icon->setWidth(size * 0.50f);
+    icon->setHeight(size * 0.50f);
     tile->addView(icon);
     return tile;
 }
@@ -252,47 +281,89 @@ float FocusTween::update(bool focused) {
     return value;
 }
 
+Shell::Shell() : a::Box(a::Axis::ROW) {
+    NVGcontext* vg = aurore::Application::getNVGContext();
+    if (vg != nullptr) {
+        emblemTex_ = nvgCreateImage(vg, AURORE_ASSET("img/alkuone_mark.png"), 0);
+    }
+    setBackdrop("alkuone");
+}
+
+int Shell::loadBackdropTexture(const std::string& stem) {
+    for (const auto& entry : this->backdropCache_) {
+        if (entry.first == stem) {
+            return entry.second;
+        }
+    }
+    NVGcontext* vg = aurore::Application::getNVGContext();
+    if (vg == nullptr) {
+        return 0;
+    }
+    std::string path = std::string(AURORE_ASSET("img/backdrops/")) + stem + ".jpg";
+    int tex = nvgCreateImage(vg, path.c_str(), 0);
+    if (tex == 0) {
+        return 0;
+    }
+    // Textures stay alive until the app exits (no runtime delete while deko3d
+    // may still reference them); seven blurred backdrops are a few MB total.
+    this->backdropCache_.emplace_back(stem, tex);
+    return tex;
+}
+
+void Shell::setBackdrop(const std::string& stemIn) {
+    std::string stem = stemIn;
+    const size_t dot = stem.rfind('.');
+    if (dot != std::string::npos) {
+        stem = stem.substr(0, dot);
+    }
+    if (stem.empty()) {
+        stem = "alkuone";
+    }
+    if (stem == backdropStem_ && backdropTex_ != 0) {
+        return;
+    }
+    backdropStem_ = stem;
+    int tex = loadBackdropTexture(stem);
+    if (tex == 0 && stem != "alkuone") {
+        tex = loadBackdropTexture("alkuone");
+    }
+    if (tex == 0) {
+        return;
+    }
+    backdropTex_ = tex;
+    aurore::Application::requestRedraw();
+}
+
 void Shell::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
                  aurore::FrameContext* ctx) {
-    paintAurora(vg, x, y, width, height);
+    paintBackdrop(vg, x, y, width, height, backdropTex_, emblemTex_);
     aurore::Box::draw(vg, x, y, width, height, style, ctx);
 }
 
-void GlassSidebar::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
-                        aurore::FrameContext* ctx) {
-    // Full-height frosted-glass rail with real backdrop blur where supported.
-    bool blurred = false;
-    NVGbackdropFilter filter{};
-    filter.saturation = 1.2f;
-    filter.luminosity = nvgRGBA(8, 14, 28, 110);
-    NVGpaint blurPaint{};
-    if (nvgBackdropBlur(vg, x, y, width, height, 22.0f, &filter, &blurPaint)) {
-        nvgBeginPath(vg);
-        nvgRect(vg, x, y, width, height);
-        nvgFillPaint(vg, blurPaint);
-        nvgFill(vg);
-        blurred = true;
-    }
-
+void Sidebar::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
+                   aurore::FrameContext* ctx) {
     nvgBeginPath(vg);
     nvgRect(vg, x, y, width, height);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + width, y + height,
-                                       nvgRGBA(14, 24, 46, blurred ? 92 : 126),
-                                       nvgRGBA(5, 10, 20, blurred ? 118 : 148)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height, nvgRGB(0x0E, 0x14, 0x1D),
+                                       nvgRGB(0x09, 0x0D, 0x14)));
     nvgFill(vg);
 
-    // Crisp right divider catching the aurora light
+    // Right hairline + faint cast shadow on the content side
     nvgBeginPath(vg);
     nvgRect(vg, x + width - 1.0f, y, 1.0f, height);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x + width - 1.0f, y, x + width - 1.0f, y + height,
-                                       nvgRGBA(255, 255, 255, 42), nvgRGBA(255, 255, 255, 10)));
+    nvgFillColor(vg, nvgRGBA(0x2A, 0x3A, 0x50, 210));
+    nvgFill(vg);
+    nvgBeginPath(vg);
+    nvgRect(vg, x + width, y, 14.0f, height);
+    nvgFillPaint(vg, nvgLinearGradient(vg, x + width, y, x + width + 14.0f, y, nvgRGBA(0, 0, 0, 90),
+                                       nvgRGBA(0, 0, 0, 0)));
     nvgFill(vg);
 
     aurore::Box::draw(vg, x, y, width, height, style, ctx);
 }
 
-GlassCard::GlassCard(float radius, bool focusable, aurore::Axis axis, bool blurBackdrop)
-    : aurore::Box(axis), radius(radius), focusable(focusable), blurBackdrop(blurBackdrop) {
+Panel::Panel(float radius, bool focusable, aurore::Axis axis)
+    : aurore::Box(axis), radius(radius), focusable(focusable) {
     this->setAlignItems(aurore::AlignItems::CENTER);
     if (focusable) {
         this->setFocusable(true);
@@ -301,21 +372,23 @@ GlassCard::GlassCard(float radius, bool focusable, aurore::Axis axis, bool blurB
     }
 }
 
-void GlassCard::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
-                     aurore::FrameContext* ctx) {
+void Panel::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
+                 aurore::FrameContext* ctx) {
     const float f = this->focus.update(this->focusable && this->isFocused());
-    paintGlass(vg, x, y, width, height, this->radius, 1.0f + 0.5f * f, this->blurBackdrop);
-    if (this->hasAccent && height > 12.0f) {
+    paintPanel(vg, x, y, width, height, this->radius, f);
+    if (this->hasAccent && height > 14.0f) {
         nvgSave(vg);
         nvgScissor(vg, x, y, width, height);
         nvgBeginPath(vg);
-        nvgRoundedRect(vg, x, y + 6.0f, 3.5f, height - 12.0f, 1.75f);
+        nvgRoundedRect(vg, x + 1.0f, y + 10.0f, 3.0f, height - 20.0f, 1.5f);
         nvgFillColor(vg, this->accentColor);
         nvgFill(vg);
         nvgRestore(vg);
     }
     aurore::Box::draw(vg, x, y, width, height, style, ctx);
-    paintFocusRing(vg, x, y, width, height, this->radius, f);
+    if (f > 0.01f) {
+        paintFocusRing(vg, x, y, width, height, this->radius, f);
+    }
 }
 
 void RoundedImage::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
@@ -348,14 +421,14 @@ void RoundedImage::draw(NVGcontext* vg, float x, float y, float width, float hei
         nvgStrokePaint(vg, nvgLinearGradient(vg, x, y, x + width, y + height, this->ringStart, this->ringEnd));
     } else {
         nvgStrokeWidth(vg, 1.0f);
-        nvgStrokeColor(vg, nvgRGBA(238, 244, 255, 46));
+        nvgStrokeColor(vg, nvgRGBA(255, 255, 255, 26));
     }
     nvgStroke(vg);
     nvgRestore(vg);
 }
 
 AuroraButton::AuroraButton(const std::string& text, bool primary, const char* iconName, float height)
-    : aurore::Box(aurore::Axis::ROW), primary(primary), radius(primary ? 14.0f : 12.0f) {
+    : aurore::Box(aurore::Axis::ROW), primary(primary), radius(8.0f) {
     this->setFocusable(true);
     this->setHideHighlight(true);
     this->setAccessibilityRole(aurore::AccessibilityRole::BUTTON);
@@ -370,7 +443,13 @@ AuroraButton::AuroraButton(const std::string& text, bool primary, const char* ic
     if (iconName != nullptr) {
         this->setIcon(iconName);
     }
-    this->label = makeTitle(text, primary ? 19.0f : 15.0f, primary ? kOnAccent : kInk);
+    if (primary) {
+        const float base = height > 0.0f ? height : 46.0f;
+        const float size = std::clamp(base * 0.44f, 21.0f, 32.0f);
+        this->label = makeDisplay(text, size, kOnAccent);
+    } else {
+        this->label = makeTitle(text, 15.5f, kInk);
+    }
     this->addView(this->label);
 }
 
@@ -385,8 +464,6 @@ void AuroraButton::setPrimary(bool value) {
         return;
     }
     this->primary = value;
-    this->radius = value ? 14.0f : 12.0f;
-    this->setCornerRadius(this->radius);
     this->setGap(value ? 10.0f : 8.0f);
     this->setPadding(0.0f, value ? 22.0f : 16.0f, 0.0f, value ? 22.0f : 16.0f);
     if (this->label != nullptr) {
@@ -394,6 +471,8 @@ void AuroraButton::setPrimary(bool value) {
     }
     if (this->icon != nullptr) {
         this->icon->setColor(value ? kOnAccent : kInk);
+        this->icon->setWidth(value ? 20.0f : 17.0f);
+        this->icon->setHeight(value ? 20.0f : 17.0f);
     }
     aurore::Application::requestRedraw();
 }
@@ -422,47 +501,54 @@ void AuroraButton::draw(NVGcontext* vg, float x, float y, float width, float hei
     const float r = std::min(this->radius, height * 0.5f);
 
     if (this->primary) {
-        // Aurora glow under the button
-        nvgBeginPath(vg);
-        nvgRoundedRect(vg, x - 2.0f, y + 3.0f, width + 4.0f, height + 3.0f, r + 3.0f);
-        nvgFillColor(vg, nvgRGBAf(kTeal.r, kTeal.g, kTeal.b, 0.10f + 0.14f * f));
-        nvgFill(vg);
-
+        paintBoxShadow(vg, x, y, width, height, r, 11.0f, 4.0f + 2.0f * f,
+                   static_cast<unsigned char>(120.0f + 40.0f * f));
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x, y, width, height, r);
-        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + width, y + height, nvgRGB(0x3B, 0xEA, 0xD2),
-                                           nvgRGB(0x6F, 0x8C, 0xFF)));
+        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height, mixColor(kGoldHi, nvgRGB(0xFF, 0xEC, 0x9C), f),
+                                           mixColor(kGold, nvgRGB(0xFF, 0xDC, 0x55), f)));
         nvgFill(vg);
-
+        // Top sheen + crisp border
         nvgSave(vg);
         nvgScissor(vg, x, y, width, height);
         nvgBeginPath(vg);
-        nvgRect(vg, x, y, width, height * 0.55f);
-        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height * 0.55f, nvgRGBA(255, 255, 255, 56),
-                                           nvgRGBA(255, 255, 255, 0)));
+        nvgRect(vg, x + 1.0f, y + 1.0f, width - 2.0f, 1.0f);
+        nvgFillColor(vg, nvgRGBA(255, 255, 255, 96));
+        nvgFill(vg);
+        nvgBeginPath(vg);
+        nvgRect(vg, x, y + height - 2.0f, width, 2.0f);
+        nvgFillColor(vg, nvgRGBA(0, 0, 0, 28));
         nvgFill(vg);
         nvgRestore(vg);
-
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x + 0.5f, y + 0.5f, width - 1.0f, height - 1.0f, r);
         nvgStrokeWidth(vg, 1.0f);
-        nvgStrokeColor(vg, nvgRGBA(255, 255, 255, 64));
+        nvgStrokeColor(vg, nvgRGBA(0, 0, 0, 64));
         nvgStroke(vg);
     } else {
+        paintBoxShadow(vg, x, y, width, height, r, 8.0f, 3.0f, static_cast<unsigned char>(80.0f + 40.0f * f));
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x, y, width, height, r);
-        nvgFillColor(vg, nvgRGBA(24, 38, 66, static_cast<unsigned char>(150.0f + 34.0f * f)));
+        nvgFillColor(vg, mixColor(kPanelHi, nvgRGB(0x24, 0x34, 0x4B), f));
         nvgFill(vg);
+        nvgSave(vg);
+        nvgScissor(vg, x, y, width, height);
+        nvgBeginPath(vg);
+        nvgRect(vg, x + 1.0f, y + 1.0f, width - 2.0f, 1.0f);
+        nvgFillColor(vg, nvgRGBA(255, 255, 255, static_cast<unsigned char>(16.0f + 20.0f * f)));
+        nvgFill(vg);
+        nvgRestore(vg);
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x + 0.5f, y + 0.5f, width - 1.0f, height - 1.0f, r);
         nvgStrokeWidth(vg, 1.0f);
-        nvgStrokePaint(vg, nvgLinearGradient(vg, x, y, x + width, y + height, nvgRGBA(255, 255, 255, 70),
-                                             nvgRGBA(255, 255, 255, 24)));
+        nvgStrokeColor(vg, mixColor(kLine, kAccent, f));
         nvgStroke(vg);
     }
 
-    paintFocusRing(vg, x, y, width, height, r, f);
     aurore::Box::draw(vg, x, y, width, height, style, ctx);
+    if (f > 0.01f) {
+        paintFocusRing(vg, x, y, width, height, r, f);
+    }
 }
 
 NavItem::NavItem(const char* iconName, const std::string& text, std::function<void()> onClick)
@@ -474,14 +560,14 @@ NavItem::NavItem(const char* iconName, const std::string& text, std::function<vo
     this->setGap(12.0f);
     this->setPadding(0.0f, 12.0f, 0.0f, 14.0f);
     this->setHeight(46.0f);
-    this->setCornerRadius(12.0f);
+    this->setCornerRadius(8.0f);
 
     this->icon = new CadranIcon();
     this->icon->setIcon(iconName);
-    this->icon->setWidth(19.0f);
-    this->icon->setHeight(19.0f);
+    this->icon->setWidth(20.0f);
+    this->icon->setHeight(20.0f);
     this->icon->setColor(kInkMuted);
-    this->label = makeLabel(text, 15.5f, kInkSoft, true);
+    this->label = makeTitle(text, 15.5f, kInkSoft);
     this->addView(this->icon);
     this->addView(this->label);
 
@@ -494,13 +580,17 @@ NavItem::NavItem(const char* iconName, const std::string& text, std::function<vo
 }
 
 void NavItem::setSelected(bool selected) {
+    if (this->selected == selected) {
+        return;
+    }
     this->selected = selected;
     if (this->label != nullptr) {
         this->label->setTextColor(selected ? kInk : kInkSoft);
     }
     if (this->icon != nullptr) {
-        this->icon->setColor(selected ? kTeal : kInkMuted);
+        this->icon->setColor(selected ? nvgRGB(0x6A, 0xA8, 0xFF) : kInkMuted);
     }
+    aurore::Application::requestRedraw();
 }
 
 void NavItem::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
@@ -509,35 +599,34 @@ void NavItem::draw(NVGcontext* vg, float x, float y, float width, float height, 
         return;
     }
     const float f = this->focus.update(this->isFocused());
-    const float r = 12.0f;
+    const float r = 8.0f;
 
     if (this->selected) {
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x, y, width, height, r);
-        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + width, y + height,
-                                           nvgRGBAf(kTeal.r, kTeal.g, kTeal.b, 0.17f),
-                                           nvgRGBAf(kIris.r, kIris.g, kIris.b, 0.13f)));
+        nvgFillColor(vg, nvgRGBA(62, 142, 255, 34));
         nvgFill(vg);
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x + 0.5f, y + 0.5f, width - 1.0f, height - 1.0f, r);
         nvgStrokeWidth(vg, 1.0f);
-        nvgStrokeColor(vg, nvgRGBA(255, 255, 255, 34));
+        nvgStrokeColor(vg, nvgRGBA(62, 142, 255, 80));
         nvgStroke(vg);
 
-        const float bh = height * 0.46f;
         nvgBeginPath(vg);
-        nvgRoundedRect(vg, x + 3.0f, y + (height - bh) * 0.5f, 3.0f, bh, 1.5f);
-        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height, kTeal, kIce));
+        nvgRoundedRect(vg, x + 3.0f, y + (height - 22.0f) * 0.5f, 3.0f, 22.0f, 1.5f);
+        nvgFillColor(vg, kAccent);
         nvgFill(vg);
     } else if (f > 0.01f) {
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x, y, width, height, r);
-        nvgFillColor(vg, nvgRGBA(255, 255, 255, static_cast<unsigned char>(10.0f * f)));
+        nvgFillColor(vg, nvgRGBA(255, 255, 255, static_cast<unsigned char>(11.0f * f)));
         nvgFill(vg);
     }
 
-    paintFocusRing(vg, x, y, width, height, r, f);
     aurore::Box::draw(vg, x, y, width, height, style, ctx);
+    if (f > 0.01f) {
+        paintFocusRing(vg, x, y, width, height, r, f);
+    }
 }
 
 Dot::Dot(NVGcolor color, float size) : color(color) {
@@ -551,13 +640,13 @@ void Dot::draw(NVGcontext* vg, float x, float y, float width, float height, auro
     const float cy = y + height * 0.5f;
     const float radius = std::min(width, height) * 0.5f;
     nvgBeginPath(vg);
-    nvgCircle(vg, cx, cy, radius * 1.9f);
-    nvgFillPaint(vg, nvgRadialGradient(vg, cx, cy, 0.0f, radius * 1.9f,
-                                       nvgRGBAf(this->color.r, this->color.g, this->color.b, 0.38f),
+    nvgCircle(vg, cx, cy, radius * 1.8f);
+    nvgFillPaint(vg, nvgRadialGradient(vg, cx, cy, 0.0f, radius * 1.8f,
+                                       nvgRGBAf(this->color.r, this->color.g, this->color.b, 0.30f),
                                        nvgRGBAf(this->color.r, this->color.g, this->color.b, 0.0f)));
     nvgFill(vg);
     nvgBeginPath(vg);
-    nvgCircle(vg, cx, cy, radius * 0.68f);
+    nvgCircle(vg, cx, cy, radius * 0.62f);
     nvgFillColor(vg, this->color);
     nvgFill(vg);
 }
@@ -566,15 +655,15 @@ StatusPill::StatusPill(const std::string& text, NVGcolor dotColor) : aurore::Box
     this->setAlignItems(aurore::AlignItems::CENTER);
     this->setJustifyContent(aurore::JustifyContent::CENTER);
     this->setGap(7.0f);
-    this->setPadding(0.0f, 12.0f, 0.0f, 10.0f);
+    this->setPadding(0.0f, 11.0f, 0.0f, 9.0f);
     this->setHeight(28.0f);
-    this->setCornerRadius(14.0f);
-    this->setBackgroundColor(nvgRGBA(255, 255, 255, 12));
+    this->setCornerRadius(6.0f);
+    this->setBackgroundColor(nvgRGB(0x18, 0x22, 0x30));
     this->setBorderThickness(1.0f);
-    this->setBorderColor(nvgRGBA(255, 255, 255, 30));
+    this->setBorderColor(nvgRGBA(0x2B, 0x3B, 0x51, 255));
     this->setFocusable(false);
-    this->dot = new Dot(dotColor, 9.0f);
-    this->label = makeLabel(text, 12.5f, kInk, true);
+    this->dot = new Dot(dotColor, 8.0f);
+    this->label = makeTitle(text, 12.5f, kInk);
     this->addView(this->dot);
     this->addView(this->label);
 }

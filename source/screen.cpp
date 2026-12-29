@@ -71,19 +71,29 @@ NVGcolor statusColorForBackend(const BackendInfo& info) {
 a::Box* makeStripCell(const char* kicker, a::Label*& valueOut, a::Label*& subOut) {
     auto* cell = new a::Box(a::Axis::COLUMN);
     cell->setGrow(1.0f);
-    cell->setGap(2.0f);
-    cell->addView(vk::makeLabel(kicker, 10.5f, vk::kInkMuted, true));
-    valueOut = vk::makeTitle("—", 16.5f, vk::kInk);
-    subOut   = vk::makeLabel("", 11.0f, vk::kInkSoft, true);
+    cell->setGap(3.0f);
+    cell->addView(vk::makeKicker(kicker));
+    valueOut = vk::makeTitle("—", 18.0f, vk::kInk);
+    subOut   = vk::makeLabel("", 12.0f, vk::kInkSoft, true);
     cell->addView(valueOut);
     cell->addView(subOut);
     return cell;
+}
+
+a::Box* makeRule(float opacity = 1.0f) {
+    auto* rule = new a::Box();
+    rule->setHeight(1.0f);
+    rule->setWidthPercentage(100.0f);
+    rule->setBackgroundColor(nvgRGBA(0x2A, 0x3A, 0x50, static_cast<unsigned char>(255.0f * opacity)));
+    rule->setFocusable(false);
+    return rule;
 }
 
 } // namespace
 
 AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(selfPath)) {
     addLog(LogSource::LAUNCHER, "AlkuoneActivity: constructor start");
+    vk::initDisplayFont();
     addLog(LogSource::LAUNCHER, std::string("Alkuone ") + kAppVersion + " (data " + kDataVersion + ")");
     if (!config_.load()) {
         addLog(LogSource::LAUNCHER, "config.ini not found or unreadable");
@@ -109,18 +119,18 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     addLog(LogSource::LAUNCHER, std::string("Alkuone ") + kAppVersion + " initialisé");
     addLog(LogSource::BACKEND, "Backend configuré : " + config_.serverIp + ":" + std::to_string(config_.backendPort));
 
-    pageTitles_[PAGE_PLAY]         = "Home";
-    pageTitles_[PAGE_SERVERS]      = "Serveurs";
-    pageTitles_[PAGE_BACKEND]      = "Backend";
-    pageTitles_[PAGE_LOGS]         = "Logs";
-    pageTitles_[PAGE_INFO]         = "Info";
-    pageTitles_[PAGE_SETTINGS]     = "Paramètres";
-    pageTitles_[PAGE_PLAY_OPTIONS] = "Play > Options";
-    pageTitles_[PAGE_PATCHES]      = "Fichiers internes";
-    pageTitles_[PAGE_OTA]          = "Mise à jour OTA";
-    pageTitles_[PAGE_PROFILE]      = "Profil";
-    pageTitles_[PAGE_EPIC]         = "Compte Epic";
-    pageTitles_[PAGE_VERSIONS]     = "Version Fortnite";
+    pageTitles_[PAGE_PLAY]         = "JOUER";
+    pageTitles_[PAGE_SERVERS]      = "SERVEURS";
+    pageTitles_[PAGE_BACKEND]      = "BACKEND";
+    pageTitles_[PAGE_LOGS]         = "LOGS";
+    pageTitles_[PAGE_INFO]         = "INFO";
+    pageTitles_[PAGE_SETTINGS]     = "PARAMÈTRES";
+    pageTitles_[PAGE_PLAY_OPTIONS] = "OPTIONS DE JEU";
+    pageTitles_[PAGE_PATCHES]      = "PATCHS & PROXY";
+    pageTitles_[PAGE_OTA]          = "MISE À JOUR OTA";
+    pageTitles_[PAGE_PROFILE]      = "PROFIL";
+    pageTitles_[PAGE_EPIC]         = "COMPTE EPIC";
+    pageTitles_[PAGE_VERSIONS]     = "VERSION FORTNITE";
 
     addLog(LogSource::LAUNCHER, "Building root shell");
     root_          = new vk::Shell();
@@ -208,52 +218,54 @@ a::Box* AlkuoneActivity::buildOnboarding() {
     outer->setJustifyContent(a::JustifyContent::CENTER);
     outer->setPadding(40.0f, 40.0f, 40.0f, 40.0f);
 
-    auto* card = new vk::GlassCard(22.0f, false, a::Axis::COLUMN, true);
-    card->setWidth(620.0f);
-    card->setPadding(30.0f, 34.0f, 30.0f, 34.0f);
+    auto* card = new vk::Panel(12.0f, false, a::Axis::COLUMN);
+    card->setWidth(660.0f);
+    card->setPadding(26.0f, 32.0f, 26.0f, 32.0f);
     card->setAlignItems(a::AlignItems::STRETCH);
     card->setGap(14.0f);
 
     auto* head = new a::Box(a::Axis::ROW);
     head->setAlignItems(a::AlignItems::CENTER);
     head->setGap(14.0f);
-    auto* logoBox = new vk::GlassCard(14.0f, false, a::Axis::ROW);
-    logoBox->setWidth(54.0f);
-    logoBox->setHeight(54.0f);
-    logoBox->setPadding(0.0f, 0.0f, 0.0f, 0.0f);
-    logoBox->setJustifyContent(a::JustifyContent::CENTER);
-    auto* mark = new a::Image();
+    auto* mark = new vk::RoundedImage();
+    mark->setWidth(58.0f);
+    mark->setHeight(58.0f);
+    mark->setCornerRadius(14.0f);
+    mark->setScalingType(a::ImageScalingType::FILL);
     mark->setImageFromRes("img/alkuone_mark.png");
-    mark->setWidth(32.0f);
-    mark->setHeight(32.0f);
-    mark->setScalingType(a::ImageScalingType::FIT);
-    logoBox->addView(mark);
-    head->addView(logoBox);
+    head->addView(mark);
 
     auto* titleCol = new a::Box(a::Axis::COLUMN);
     titleCol->setGap(3.0f);
     auto* wm = new a::Image();
     wm->setImageFromRes("img/alkuone_wordmark.png");
-    wm->setWidth(144.0f);
-    wm->setHeight(38.0f);
+    wm->setWidth(148.0f);
+    wm->setHeight(40.0f);
     wm->setScalingType(a::ImageScalingType::FIT);
     titleCol->addView(wm);
-    titleCol->addView(vk::makeLabel("Crée ton profil pour commencer", 13.5f, vk::kInkSoft, true));
+    titleCol->addView(vk::makeKicker("PREMIER LANCEMENT · PROFIL REBOOT", vk::kGold));
     head->addView(titleCol);
     card->addView(head);
 
-    auto* userRow = new vk::GlassCard(14.0f, true);
-    userRow->setHeight(66.0f);
-    userRow->setPadding(0.0f, 18.0f, 0.0f, 16.0f);
-    userRow->setGap(14.0f);
-    userRow->addView(vk::makeIconTile("user", vk::kTeal, 38.0f));
+    auto* rule = makeRule(0.8f);
+    card->addView(rule);
+
+    card->addView(vk::makeTitle("Crée ton profil", 22.0f, vk::kInk));
+    card->addView(vk::makeLabel("Ce compte local est envoyé au backend Reboot. Le mode serveur Epic officiel utilise ton compte Epic Games.",
+                                12.5f, vk::kInkSoft));
+
+    auto* userRow = new vk::Panel(8.0f, true);
+    userRow->setHeight(64.0f);
+    userRow->setPadding(0.0f, 16.0f, 0.0f, 14.0f);
+    userRow->setGap(13.0f);
+    userRow->addView(vk::makeIconTile("user", vk::kAccent, 36.0f));
     auto* ut = new a::Box(a::Axis::COLUMN);
     ut->setGrow(1.0f);
     ut->setGap(1.0f);
-    ut->addView(vk::makeTitle("Nom du compte", 15.5f, vk::kInk));
-    ut->addView(vk::makeLabel("Affiché dans le lanceur et envoyé au backend", 12.0f, vk::kInkMuted, true));
+    ut->addView(vk::makeTitle("Nom du compte", 15.0f, vk::kInk));
+    ut->addView(vk::makeLabel("Affiché dans le lanceur et envoyé au backend", 11.5f, vk::kInkMuted, true));
     userRow->addView(ut);
-    onbUserVal_ = vk::makeLabel("Player", 14.5f, vk::kInk, true);
+    onbUserVal_ = vk::makeTitle("Player", 14.5f, vk::kInk);
     userRow->addView(onbUserVal_);
     userRow->addView(chevron());
     userRow->registerClickAction([this](a::View*) {
@@ -262,18 +274,18 @@ a::Box* AlkuoneActivity::buildOnboarding() {
     });
     card->addView(userRow);
 
-    auto* passRow = new vk::GlassCard(14.0f, true);
-    passRow->setHeight(66.0f);
-    passRow->setPadding(0.0f, 18.0f, 0.0f, 16.0f);
-    passRow->setGap(14.0f);
-    passRow->addView(vk::makeIconTile("lock", vk::kIris, 38.0f));
+    auto* passRow = new vk::Panel(8.0f, true);
+    passRow->setHeight(64.0f);
+    passRow->setPadding(0.0f, 16.0f, 0.0f, 14.0f);
+    passRow->setGap(13.0f);
+    passRow->addView(vk::makeIconTile("lock", vk::kAccent, 36.0f));
     auto* pt = new a::Box(a::Axis::COLUMN);
     pt->setGrow(1.0f);
     pt->setGap(1.0f);
-    pt->addView(vk::makeTitle("Mot de passe (optionnel)", 15.5f, vk::kInk));
-    pt->addView(vk::makeLabel("Vide = compte local @projectreboot.dev", 12.0f, vk::kInkMuted, true));
+    pt->addView(vk::makeTitle("Mot de passe (optionnel)", 15.0f, vk::kInk));
+    pt->addView(vk::makeLabel("Vide = compte local @projectreboot.dev", 11.5f, vk::kInkMuted, true));
     passRow->addView(pt);
-    onbPassVal_ = vk::makeLabel("(défaut)", 14.5f, vk::kInk, true);
+    onbPassVal_ = vk::makeTitle("(défaut)", 14.5f, vk::kInk);
     passRow->addView(onbPassVal_);
     passRow->addView(chevron());
     passRow->registerClickAction([this](a::View*) {
@@ -283,14 +295,14 @@ a::Box* AlkuoneActivity::buildOnboarding() {
     card->addView(passRow);
 
     auto* submitBtn = new vk::AuroraButton("Créer mon profil et continuer", true, "check", 54.0f);
-    submitBtn->setMarginTop(6.0f);
+    submitBtn->setMarginTop(4.0f);
     submitBtn->registerClickAction([this](a::View*) {
         finishOnboarding();
         return true;
     });
     card->addView(submitBtn);
 
-    card->addView(vk::makeLabel("Modifiable à tout moment dans Profil ou Paramètres.", 12.0f, vk::kInkMuted, true));
+    card->addView(vk::makeLabel("Modifiable à tout moment dans Profil ou Paramètres.", 11.5f, vk::kInkMuted, true));
     outer->addView(card);
     return outer;
 }
@@ -317,54 +329,52 @@ void AlkuoneActivity::finishOnboarding() {
 // ---------------------------------------------------------------------------
 
 a::Box* AlkuoneActivity::buildSidebar() {
-    auto* bar = new vk::GlassSidebar();
-    bar->setWidth(278.0f);
-    bar->setPadding(22.0f, 18.0f, 14.0f, 18.0f);
-    bar->setDefaultFocusedIndex(3); // navBox
+    auto* bar = new vk::Sidebar();
+    bar->setWidth(272.0f);
+    bar->setPadding(20.0f, 18.0f, 16.0f, 18.0f);
+    bar->setDefaultFocusedIndex(5); // navBox
 
     auto* head = new a::Box(a::Axis::ROW);
     head->setAlignItems(a::AlignItems::CENTER);
-    head->setGap(11.0f);
-    head->setMarginBottom(18.0f);
+    head->setGap(12.0f);
+    head->setMarginBottom(14.0f);
 
-    auto* logoBox = new vk::GlassCard(13.0f, false, a::Axis::ROW);
-    logoBox->setWidth(44.0f);
-    logoBox->setHeight(44.0f);
-    logoBox->setPadding(0.0f, 0.0f, 0.0f, 0.0f);
-    logoBox->setJustifyContent(a::JustifyContent::CENTER);
-    auto* mark = new a::Image();
+    auto* mark = new vk::RoundedImage();
     mark->setImageFromRes("img/alkuone_mark.png");
-    mark->setWidth(25.0f);
-    mark->setHeight(25.0f);
-    mark->setScalingType(a::ImageScalingType::FIT);
-    logoBox->addView(mark);
-    head->addView(logoBox);
+    mark->setWidth(42.0f);
+    mark->setHeight(42.0f);
+    mark->setCornerRadius(10.0f);
+    mark->setScalingType(a::ImageScalingType::FILL);
+    head->addView(mark);
 
     auto* names = new a::Box(a::Axis::COLUMN);
-    names->setGap(2.0f);
+    names->setGap(3.0f);
     auto* wordmark = new a::Image();
     wordmark->setImageFromRes("img/alkuone_wordmark.png");
-    wordmark->setWidth(110.0f);
-    wordmark->setHeight(28.0f);
+    wordmark->setWidth(118.0f);
+    wordmark->setHeight(32.0f);
     wordmark->setScalingType(a::ImageScalingType::FIT);
     names->addView(wordmark);
-    names->addView(vk::makeLabel("Alkuone · by static270", 11.0f, vk::kInkMuted, true));
+    names->addView(vk::makeKicker("SWITCH LAUNCHER"));
     head->addView(names);
     bar->addView(head);
 
-    auto* profile = new vk::GlassCard(14.0f, true);
-    profile->setHeight(60.0f);
-    profile->setAlignItems(a::AlignItems::CENTER);
+    auto* topRule = makeRule(0.75f);
+    topRule->setMarginBottom(12.0f);
+    bar->addView(topRule);
+
+    auto* profile = new vk::Panel(8.0f, true);
+    profile->setHeight(58.0f);
     profile->setGap(10.0f);
-    profile->setPadding(0.0f, 10.0f, 0.0f, 10.0f);
-    profile->setMarginBottom(14.0f);
+    profile->setPadding(0.0f, 10.0f, 0.0f, 9.0f);
+    profile->setMarginBottom(10.0f);
     profile->setAccessibilityRole(a::AccessibilityRole::BUTTON);
 
     avatarImg_ = new vk::RoundedImage();
-    avatarImg_->setWidth(40.0f);
-    avatarImg_->setHeight(40.0f);
-    avatarImg_->setCornerRadius(20.0f);
-    avatarImg_->setRing(vk::kIce, vk::kIris, 2.0f);
+    avatarImg_->setWidth(36.0f);
+    avatarImg_->setHeight(36.0f);
+    avatarImg_->setCornerRadius(18.0f);
+    avatarImg_->setRing(vk::kAccent, vk::kAccent, 1.6f);
     avatarImg_->setScalingType(a::ImageScalingType::FILL);
     avatarImg_->setImageFromRes(std::string("img/avatars/") + config_.avatar);
     profile->addView(avatarImg_);
@@ -372,7 +382,7 @@ a::Box* AlkuoneActivity::buildSidebar() {
     auto* ptext = new a::Box(a::Axis::COLUMN);
     ptext->setGrow(1.0f);
     ptext->setGap(1.0f);
-    userName_ = vk::makeTitle("Player", 15.5f, vk::kInk);
+    userName_ = vk::makeTitle("Player", 14.5f, vk::kInk);
     userMail_ = vk::makeLabel("player@projectreboot.dev", 11.0f, vk::kInkMuted, true);
     ptext->addView(userName_);
     ptext->addView(userMail_);
@@ -384,11 +394,11 @@ a::Box* AlkuoneActivity::buildSidebar() {
     });
     bar->addView(profile);
 
-    auto* searchCard = new vk::GlassCard(12.0f, true);
+    auto* searchCard = new vk::Panel(8.0f, true);
     searchCard->setHeight(40.0f);
     searchCard->setPadding(0.0f, 12.0f, 0.0f, 12.0f);
     searchCard->setGap(9.0f);
-    searchCard->setMarginBottom(14.0f);
+    searchCard->setMarginBottom(16.0f);
     searchCard->setAccessibilityRole(a::AccessibilityRole::BUTTON);
     auto* sicon = new CadranIcon();
     sicon->setIcon("search");
@@ -396,33 +406,45 @@ a::Box* AlkuoneActivity::buildSidebar() {
     sicon->setWidth(15.0f);
     sicon->setHeight(15.0f);
     searchCard->addView(sicon);
-    searchCard->addView(vk::makeLabel("Trouver un réglage", 13.5f, vk::kInkMuted, true));
+    searchCard->addView(vk::makeLabel("Trouver un réglage", 13.0f, vk::kInkMuted, true));
     searchCard->registerClickAction([this](a::View*) {
         search();
         return true;
     });
     bar->addView(searchCard);
 
+    auto* navLabel = vk::makeKicker("NAVIGATION");
+    navLabel->setMarginLeft(6.0f);
+    navLabel->setMarginBottom(8.0f);
+    bar->addView(navLabel);
+
     auto* navBox = new a::Box(a::Axis::COLUMN);
-    navBox->setGap(5.0f);
+    navBox->setGap(4.0f);
     static const char* kIcons[kNavCount] = { "gamepad", "search", "server", "code", "info", "settings" };
+    static const char* kLabels[kNavCount] = { "Jouer", "Serveurs", "Backend", "Logs", "Info", "Paramètres" };
     for (int i = 0; i < kNavCount; ++i) {
-        nav_[i] = new vk::NavItem(kIcons[i], pageTitles_[i], [this, i]() { showPage(i); });
+        nav_[i] = new vk::NavItem(kIcons[i], kLabels[i], [this, i]() { showPage(i); });
         navBox->addView(nav_[i]);
     }
     bar->addView(navBox);
 
     bar->addView(growSpacer());
 
+    auto* bottomRule = makeRule(0.75f);
+    bottomRule->setMarginBottom(10.0f);
+    bar->addView(bottomRule);
+
     auto* netRow = new a::Box(a::Axis::ROW);
     netRow->setAlignItems(a::AlignItems::CENTER);
-    netRow->setPadding(0.0f, 4.0f, 0.0f, 4.0f);
+    netRow->setPadding(0.0f, 2.0f, 0.0f, 2.0f);
     netRow->setMarginBottom(8.0f);
     netPill_ = new vk::StatusPill("Hors ligne", vk::kAmber);
     netRow->addView(netPill_);
+    netRow->addView(growSpacer());
+    netRow->addView(vk::makeLabel(std::string("v") + kAppVersion, 11.5f, vk::kInkMuted, true));
     bar->addView(netRow);
 
-    bar->addView(vk::makeLabel("A : choisir  B : retour  + : quitter", 10.5f, vk::kInkMuted, true));
+    bar->addView(vk::makeLabel("A : choisir   B : retour   + : quitter", 10.5f, vk::kInkMuted, true));
     return bar;
 }
 
@@ -433,16 +455,20 @@ a::Box* AlkuoneActivity::buildSidebar() {
 a::Box* AlkuoneActivity::buildContent() {
     auto* content = new a::Box(a::Axis::COLUMN);
     content->setGrow(1.0f);
-    content->setPadding(26.0f, 38.0f, 20.0f, 38.0f);
+    content->setPadding(20.0f, 36.0f, 18.0f, 36.0f);
 
     auto* top = new a::Box(a::Axis::ROW);
     top->setAlignItems(a::AlignItems::CENTER);
-    top->setMarginBottom(16.0f);
-    titleLabel_ = vk::makeTitle(pageTitles_[PAGE_PLAY], 30.0f, vk::kInk);
+    titleLabel_ = vk::makeDisplay(pageTitles_[PAGE_PLAY], 42.0f, vk::kInk);
     top->addView(titleLabel_);
     top->addView(growSpacer());
-    top->addView(new vk::StatusPill(std::string("v") + kAppVersion, vk::kTeal));
+    top->addView(new vk::StatusPill(std::string("v") + kAppVersion, vk::kAccent));
     content->addView(top);
+
+    auto* topRule = makeRule(0.75f);
+    topRule->setMarginTop(10.0f);
+    topRule->setMarginBottom(14.0f);
+    content->addView(topRule);
 
     auto* stage = new a::Box(a::Axis::COLUMN);
     stage->setGrow(1.0f);
@@ -488,27 +514,29 @@ a::Box* AlkuoneActivity::buildPlayPage() {
     auto* page = new a::Box(a::Axis::COLUMN);
     page->setGap(12.0f);
 
-    // Hero card
-    auto* hero = new vk::GlassCard(18.0f, false, a::Axis::COLUMN, true);
+    // Hero panel: title, mode switch, backend picker and the PLAY column
+    auto* hero = new vk::Panel(12.0f, false, a::Axis::COLUMN);
     hero->setAlignItems(a::AlignItems::STRETCH);
-    hero->setPadding(18.0f, 22.0f, 18.0f, 22.0f);
-    hero->setGap(14.0f);
+    hero->setPadding(18.0f, 22.0f, 16.0f, 22.0f);
+    hero->setGap(12.0f);
 
     auto* upper = new a::Box(a::Axis::ROW);
-    upper->setGap(18.0f);
+    upper->setGap(24.0f);
     upper->setAlignItems(a::AlignItems::STRETCH);
 
-    // Left column: Title + build + PLAY ON selector
+    // Left column: kicker, Fortnite wordmark, mode selector, backend selector
     auto* leftCol = new a::Box(a::Axis::COLUMN);
     leftCol->setGrow(1.0f);
-    leftCol->setGap(8.0f);
-    heroKicker_ = vk::makeLabel("MODE DE JEU · SERVEUR PRIVÉ LOCAL", 11.0f, vk::kTeal, true);
+    leftCol->setGap(6.0f);
+    heroKicker_ = vk::makeKicker("MODE DE JEU · SERVEUR PRIVÉ LOCAL", vk::kGold);
     leftCol->addView(heroKicker_);
-    leftCol->addView(vk::makeTitle("Fortnite Switch", 28.0f, vk::kInk));
-    heroSub_ = vk::makeLabel("FortPatcher-NX · Toutes versions", 12.0f, vk::kInkSoft, true);
+    leftCol->addView(vk::makeDisplay("FORTNITE", 54.0f, vk::kInk));
+    heroSub_ = vk::makeLabel("FortPatcher-NX · Toutes versions", 12.5f, vk::kInkSoft, true);
     leftCol->addView(heroSub_);
 
-    // Core option: official Epic servers or private local server.
+    auto* modeLabel = vk::makeKicker("MODE DE JEU");
+    modeLabel->setMarginTop(8.0f);
+    leftCol->addView(modeLabel);
     auto* modeRow = new a::Box(a::Axis::ROW);
     modeRow->setGap(8.0f);
     modeEpicBtn_ = new vk::AuroraButton("Serveur Epic officiel", false, "globe", 44.0f);
@@ -518,7 +546,7 @@ a::Box* AlkuoneActivity::buildPlayPage() {
         return true;
     });
     modeRow->addView(modeEpicBtn_);
-    modeLocalBtn_ = new vk::AuroraButton("Serveur privé local", true, "server", 44.0f);
+    modeLocalBtn_ = new vk::AuroraButton("Serveur privé local", false, "server", 44.0f);
     modeLocalBtn_->setGrow(1.0f);
     modeLocalBtn_->registerClickAction([this](a::View*) {
         setPlayMode("local");
@@ -527,7 +555,9 @@ a::Box* AlkuoneActivity::buildPlayPage() {
     modeRow->addView(modeLocalBtn_);
     leftCol->addView(modeRow);
 
-    leftCol->addView(vk::makeLabel("BACKEND LOCAL / COMPTE EPIC", 10.5f, vk::kInkMuted, true));
+    auto* pickLabel = vk::makeKicker("BACKEND LOCAL / COMPTE EPIC");
+    pickLabel->setMarginTop(8.0f);
+    leftCol->addView(pickLabel);
     auto* pickRow = new a::Box(a::Axis::ROW);
     pickRow->setGap(8.0f);
     playBackendBtn_ = new vk::AuroraButton("Backend actif", false, "server", 44.0f);
@@ -553,72 +583,68 @@ a::Box* AlkuoneActivity::buildPlayPage() {
     leftCol->addView(pickRow);
     upper->addView(leftCol);
 
-    // Right column: Status + PLAY button + Patch/Proxy button
-    auto* rightCard = new vk::GlassCard(14.0f, false, a::Axis::COLUMN);
-    rightCard->setWidth(300.0f);
-    rightCard->setAlignItems(a::AlignItems::STRETCH);
-    rightCard->setPadding(16.0f, 18.0f, 16.0f, 18.0f);
-    rightCard->setGap(10.0f);
+    // Right column: status + big gold PLAY + prepare button
+    auto* rightCol = new a::Box(a::Axis::COLUMN);
+    rightCol->setWidth(318.0f);
+    rightCol->setJustifyContent(a::JustifyContent::CENTER);
+    rightCol->setGap(10.0f);
 
+    auto* statusRow = new a::Box(a::Axis::ROW);
+    statusRow->setAlignItems(a::AlignItems::CENTER);
     playStatusPill_ = new vk::StatusPill("À installer", vk::kAmber);
-    rightCard->addView(playStatusPill_);
+    statusRow->addView(playStatusPill_);
+    rightCol->addView(statusRow);
     playStatusSub_ = vk::makeLabel("Installe les patchs avant de lancer", 12.0f, vk::kInkSoft, true);
-    rightCard->addView(playStatusSub_);
+    rightCol->addView(playStatusSub_);
 
-    launchBtn_ = new vk::AuroraButton("PLAY", true, "gamepad", 52.0f);
+    launchBtn_ = new vk::AuroraButton("JOUER", true, "gamepad", 66.0f);
     launchBtn_->registerClickAction([this](a::View*) {
         startLaunch();
         return true;
     });
-    rightCard->addView(launchBtn_);
+    rightCol->addView(launchBtn_);
 
-    playInstallBtn_ = new vk::AuroraButton("Installer patchs & proxy", false, "shield", 38.0f);
+    playInstallBtn_ = new vk::AuroraButton("Installer patchs & proxy", false, "shield", 40.0f);
     playInstallBtn_->registerClickAction([this](a::View*) {
         startInstall(true);
         return true;
     });
-    rightCard->addView(playInstallBtn_);
-    upper->addView(rightCard);
+    rightCol->addView(playInstallBtn_);
+    upper->addView(rightCol);
     hero->addView(upper);
 
-    // Bottom account bar inside hero card
-    auto* acct = new vk::GlassCard(12.0f, false, a::Axis::ROW);
-    acct->setHeight(54.0f);
-    acct->setPadding(0.0f, 14.0f, 0.0f, 12.0f);
-    acct->setGap(12.0f);
+    hero->addView(makeRule(0.55f));
+
+    // Bottom account row inside the hero panel
+    auto* acct = new a::Box(a::Axis::ROW);
+    acct->setAlignItems(a::AlignItems::CENTER);
+    acct->setGap(10.0f);
     playAvatarImg_ = new vk::RoundedImage();
-    playAvatarImg_->setWidth(34.0f);
-    playAvatarImg_->setHeight(34.0f);
-    playAvatarImg_->setCornerRadius(17.0f);
-    playAvatarImg_->setRing(vk::kTeal, vk::kIce, 1.6f);
+    playAvatarImg_->setWidth(28.0f);
+    playAvatarImg_->setHeight(28.0f);
+    playAvatarImg_->setCornerRadius(14.0f);
+    playAvatarImg_->setRing(vk::kAccent, vk::kAccent, 1.5f);
     playAvatarImg_->setScalingType(a::ImageScalingType::FILL);
     playAvatarImg_->setImageFromRes(std::string("img/avatars/") + config_.avatar);
     acct->addView(playAvatarImg_);
 
-    auto* userCol = new a::Box(a::Axis::COLUMN);
-    userCol->setGrow(1.0f);
-    userCol->addView(vk::makeLabel("PLAYING AS", 9.5f, vk::kInkMuted, true));
-    playUserVal_ = vk::makeTitle(effectiveUsername(config_), 14.5f, vk::kInk);
-    userCol->addView(playUserVal_);
-    acct->addView(userCol);
+    playUserVal_ = vk::makeTitle(effectiveUsername(config_), 14.0f, vk::kInk);
+    acct->addView(playUserVal_);
+    acct->addView(vk::makeLabel("·", 13.0f, vk::kInkMuted, true));
+    playPassVal_ = vk::makeLabel("(défaut)", 12.5f, vk::kInkMuted, true);
+    acct->addView(playPassVal_);
+    acct->addView(growSpacer());
 
-    auto* passCol = new a::Box(a::Axis::COLUMN);
-    passCol->setGrow(1.0f);
-    passCol->addView(vk::makeLabel("PASSWORD", 9.5f, vk::kInkMuted, true));
-    playPassVal_ = vk::makeLabel("(défaut)", 13.5f, vk::kInkSoft, true);
-    passCol->addView(playPassVal_);
-    acct->addView(passCol);
-
-    auto* optsBtn = new vk::AuroraButton("Options", false, "settings", 34.0f);
-    optsBtn->setWidth(118.0f);
+    auto* optsBtn = new vk::AuroraButton("Options", false, "settings", 36.0f);
+    optsBtn->setWidth(126.0f);
     optsBtn->registerClickAction([this](a::View*) {
         showPage(PAGE_PLAY_OPTIONS);
         return true;
     });
     acct->addView(optsBtn);
 
-    auto* profBtn = new vk::AuroraButton("Profil", false, "user", 34.0f);
-    profBtn->setWidth(104.0f);
+    auto* profBtn = new vk::AuroraButton("Profil", false, "user", 36.0f);
+    profBtn->setWidth(112.0f);
     profBtn->registerClickAction([this](a::View*) {
         showPage(PAGE_PROFILE);
         return true;
@@ -628,9 +654,9 @@ a::Box* AlkuoneActivity::buildPlayPage() {
     hero->addView(acct);
     page->addView(hero);
 
-    // 4-column status strip card
-    auto* strip = new vk::GlassCard(14.0f, false, a::Axis::ROW);
-    strip->setPadding(14.0f, 20.0f, 14.0f, 20.0f);
+    // 4-column status strip
+    auto* strip = new vk::Panel(10.0f, false, a::Axis::ROW);
+    strip->setPadding(12.0f, 20.0f, 12.0f, 20.0f);
     strip->setGap(16.0f);
     strip->addView(makeStripCell("SERVEURS", stripServersVal_, stripServersSub_));
     strip->addView(makeStripCell("BACKEND", stripBackendVal_, stripBackendSub_));
@@ -638,14 +664,14 @@ a::Box* AlkuoneActivity::buildPlayPage() {
     strip->addView(makeStripCell("XMPP / MCP", stripXmppVal_, stripXmppSub_));
     page->addView(strip);
 
-    // Recent Activity mini console card
+    // Recent activity
     auto* recentHead = new a::Box(a::Axis::ROW);
     recentHead->setAlignItems(a::AlignItems::CENTER);
     recentHead->setMarginTop(2.0f);
-    recentHead->addView(vk::makeLabel("ACTIVITÉ RÉCENTE", 11.5f, vk::kInkMuted, true));
+    recentHead->addView(vk::makeKicker("ACTIVITÉ RÉCENTE"));
     recentHead->addView(growSpacer());
-    auto* allLogsBtn = new vk::AuroraButton("Tous les logs", false, "code", 30.0f);
-    allLogsBtn->setWidth(148.0f);
+    auto* allLogsBtn = new vk::AuroraButton("Tous les logs", false, "code", 32.0f);
+    allLogsBtn->setWidth(166.0f);
     allLogsBtn->registerClickAction([this](a::View*) {
         showPage(PAGE_LOGS);
         return true;
@@ -653,11 +679,11 @@ a::Box* AlkuoneActivity::buildPlayPage() {
     recentHead->addView(allLogsBtn);
     page->addView(recentHead);
 
-    recentLogsBox_ = new vk::GlassCard(14.0f, false, a::Axis::COLUMN);
+    recentLogsBox_ = new vk::Panel(10.0f, false, a::Axis::COLUMN);
     recentLogsBox_->setAlignItems(a::AlignItems::STRETCH);
-    recentLogsBox_->setPadding(12.0f, 16.0f, 12.0f, 16.0f);
-    recentLogsBox_->setGap(4.0f);
-    recentLogsBox_->setMinHeight(104.0f);
+    recentLogsBox_->setPadding(10.0f, 14.0f, 10.0f, 14.0f);
+    recentLogsBox_->setGap(3.0f);
+    recentLogsBox_->setMinHeight(88.0f);
     page->addView(recentLogsBox_);
 
     return page;
@@ -686,19 +712,20 @@ void AlkuoneActivity::cycleBackend() {
 
 a::Box* AlkuoneActivity::buildPlayOptionsPage() {
     auto* page = new a::Box(a::Axis::COLUMN);
+    page->setGap(10.0f);
 
-    auto* verRow = new vk::GlassCard(16.0f, true);
-    verRow->setHeight(78.0f);
-    verRow->setPadding(0.0f, 22.0f, 0.0f, 20.0f);
-    verRow->setGap(16.0f);
-    verRow->addView(vk::makeIconTile("download", vk::kTeal, 42.0f));
+    auto* verRow = new vk::Panel(10.0f, true);
+    verRow->setHeight(74.0f);
+    verRow->setPadding(0.0f, 20.0f, 0.0f, 18.0f);
+    verRow->setGap(14.0f);
+    verRow->addView(vk::makeIconTile("download", vk::kGold, 38.0f));
     auto* vt = new a::Box(a::Axis::COLUMN);
     vt->setGrow(1.0f);
-    vt->setGap(3.0f);
-    vt->addView(vk::makeTitle("Version Fortnite / patchs", 16.5f, vk::kInk));
-    vt->addView(vk::makeLabel("Patchs FortPatcher-NX commutables (mode serveur privé)", 12.5f, vk::kInkSoft, true));
+    vt->setGap(2.0f);
+    vt->addView(vk::makeTitle("Version Fortnite / patchs", 16.0f, vk::kInk));
+    vt->addView(vk::makeLabel("Patchs FortPatcher-NX commutables (mode serveur privé)", 12.0f, vk::kInkSoft, true));
     verRow->addView(vt);
-    optionsVersionVal_ = vk::makeLabel(selectedPatchLabel(config_), 13.5f, vk::kTeal, true);
+    optionsVersionVal_ = vk::makeTitle(selectedPatchLabel(config_), 14.0f, vk::kGold);
     verRow->addView(optionsVersionVal_);
     verRow->addView(chevron());
     verRow->registerClickAction([this](a::View*) {
@@ -707,19 +734,18 @@ a::Box* AlkuoneActivity::buildPlayOptionsPage() {
     });
     page->addView(verRow);
 
-    auto* row = new vk::GlassCard(16.0f, true);
-    row->setMarginTop(10.0f);
-    row->setMinHeight(86.0f);
-    row->setPadding(16.0f, 22.0f, 16.0f, 20.0f);
-    row->setGap(16.0f);
-    row->addView(vk::makeIconTile("settings", vk::kIce, 42.0f));
+    auto* row = new vk::Panel(10.0f, true);
+    row->setMinHeight(80.0f);
+    row->setPadding(14.0f, 20.0f, 14.0f, 18.0f);
+    row->setGap(14.0f);
+    row->addView(vk::makeIconTile("settings", vk::kAccent, 38.0f));
     auto* texts = new a::Box(a::Axis::COLUMN);
     texts->setGrow(1.0f);
-    texts->setGap(3.0f);
-    texts->addView(vk::makeTitle("Arguments de lancement personnalisés", 16.5f, vk::kInk));
-    texts->addView(vk::makeLabel("Arguments supplémentaires passés à UECommandLine.txt", 12.5f, vk::kInkSoft, true));
+    texts->setGap(2.0f);
+    texts->addView(vk::makeTitle("Arguments de lancement personnalisés", 16.0f, vk::kInk));
+    texts->addView(vk::makeLabel("Arguments supplémentaires passés à UECommandLine.txt", 12.0f, vk::kInkSoft, true));
     row->addView(texts);
-    optionsArgsVal_ = vk::makeLabel("Aucun", 13.5f, vk::kInkMuted, true);
+    optionsArgsVal_ = vk::makeLabel("Aucun", 13.0f, vk::kInkMuted, true);
     row->addView(optionsArgsVal_);
     row->addView(chevron());
     row->registerClickAction([this](a::View*) {
@@ -728,18 +754,18 @@ a::Box* AlkuoneActivity::buildPlayOptionsPage() {
     });
     page->addView(row);
 
-    auto* resetCard = new vk::GlassCard(16.0f, false);
-    resetCard->setHeight(82.0f);
-    resetCard->setPadding(0.0f, 22.0f, 0.0f, 20.0f);
-    resetCard->setGap(16.0f);
-    resetCard->setMarginTop(10.0f);
-    resetCard->addView(vk::makeIconTile("restore", vk::kAmber, 42.0f));
+    auto* resetCard = new vk::Panel(10.0f, false);
+    resetCard->setHeight(78.0f);
+    resetCard->setPadding(0.0f, 20.0f, 0.0f, 18.0f);
+    resetCard->setGap(14.0f);
+    resetCard->addView(vk::makeIconTile("restore", vk::kAmber, 38.0f));
     auto* rt = new a::Box(a::Axis::COLUMN);
     rt->setGrow(1.0f);
-    rt->addView(vk::makeTitle("Réinitialiser les patchs", 16.5f, vk::kInk));
-    rt->addView(vk::makeLabel("Restaure les fichiers d'origine de la console", 12.5f, vk::kInkSoft, true));
+    rt->setGap(2.0f);
+    rt->addView(vk::makeTitle("Réinitialiser les patchs", 16.0f, vk::kInk));
+    rt->addView(vk::makeLabel("Restaure les fichiers d'origine de la console", 12.0f, vk::kInkSoft, true));
     resetCard->addView(rt);
-    auto* resetBtn = new vk::AuroraButton("Réinitialiser", false, "restore", 38.0f);
+    auto* resetBtn = new vk::AuroraButton("Réinitialiser", false, "restore", 40.0f);
     resetBtn->setWidth(158.0f);
     resetBtn->registerClickAction([this](a::View*) {
         startRestore();
@@ -749,8 +775,8 @@ a::Box* AlkuoneActivity::buildPlayOptionsPage() {
     page->addView(resetCard);
 
     page->addView(growSpacer());
-    auto* backBtn = new vk::AuroraButton("Retour à Home", false, "chevron-left", 44.0f);
-    backBtn->setWidth(180.0f);
+    auto* backBtn = new vk::AuroraButton("Retour à Jouer", false, "chevron-left", 44.0f);
+    backBtn->setWidth(184.0f);
     backBtn->registerClickAction([this](a::View*) {
         showPage(PAGE_PLAY);
         return true;
@@ -764,18 +790,18 @@ a::Box* AlkuoneActivity::buildPlayOptionsPage() {
 // ---------------------------------------------------------------------------
 
 a::Box* AlkuoneActivity::makeServerCard(const BackendInfo& info, bool forBackendPage) {
-    auto* card = new vk::GlassCard(14.0f, false, a::Axis::COLUMN);
+    auto* card = new vk::Panel(10.0f, false, a::Axis::COLUMN);
     card->setAlignItems(a::AlignItems::STRETCH);
-    card->setPadding(16.0f, 20.0f, 16.0f, 22.0f);
-    card->setGap(9.0f);
+    card->setPadding(12.0f, 18.0f, 12.0f, 20.0f);
+    card->setGap(6.0f);
     const NVGcolor accent = statusColorForBackend(info);
     card->setAccentStrip(accent, true);
 
     auto* top = new a::Box(a::Axis::ROW);
     top->setAlignItems(a::AlignItems::CENTER);
-    top->setGap(10.0f);
+    top->setGap(8.0f);
     std::string heading = info.name + (forBackendPage ? " accessible" : "");
-    top->addView(vk::makeTitle(heading, 19.0f, vk::kInk));
+    top->addView(vk::makeTitle(heading, 18.0f, vk::kInk));
 
     std::string launcherTag = "Reboot";
     if (info.kind == "corev2") {
@@ -789,7 +815,7 @@ a::Box* AlkuoneActivity::makeServerCard(const BackendInfo& info, bool forBackend
     } else if (info.kind == "unknown") {
         launcherTag = "LAN";
     }
-    top->addView(new vk::StatusPill(launcherTag, vk::kIce));
+    top->addView(new vk::StatusPill(launcherTag, vk::kAccent));
     if (info.hasGameServer && info.gamePort > 0) {
         top->addView(new vk::StatusPill("Jeu :" + std::to_string(info.gamePort), vk::kTeal));
     }
@@ -797,21 +823,25 @@ a::Box* AlkuoneActivity::makeServerCard(const BackendInfo& info, bool forBackend
     top->addView(new vk::StatusPill(info.statusText, accent));
     card->addView(top);
 
-    card->addView(vk::makeLabel(info.detail, 13.0f, vk::kInkSoft, true));
+    card->addView(vk::makeLabel(info.detail, 12.5f, vk::kInkSoft, true));
 
     auto* actions = new a::Box(a::Axis::ROW);
-    actions->setGap(10.0f);
+    actions->setGap(8.0f);
     actions->setMarginTop(4.0f);
-    auto* useBtn = new vk::AuroraButton(forBackendPage ? "Sélectionner" : "Utiliser", true, "check", 38.0f);
-    useBtn->setWidth(156.0f);
+    const bool isCurrent = info.ip == config_.serverIp &&
+                           (info.httpPort == 0 || info.httpPort == config_.backendPort);
+    const std::string useLabel = isCurrent ? std::string("Sélectionné")
+                                           : (forBackendPage ? std::string("SÉLECTIONNER") : std::string("UTILISER"));
+    auto* useBtn = new vk::AuroraButton(useLabel, !isCurrent, "check", 40.0f);
+    useBtn->setWidth(194.0f);
     useBtn->registerClickAction([this, info](a::View*) {
         selectBackend(info);
         return true;
     });
     actions->addView(useBtn);
 
-    auto* testBtn = new vk::AuroraButton("Tester XMPP/MCP", false, "bolt", 38.0f);
-    testBtn->setWidth(182.0f);
+    auto* testBtn = new vk::AuroraButton("Tester XMPP/MCP", false, "bolt", 40.0f);
+    testBtn->setWidth(190.0f);
     testBtn->registerClickAction([this, info](a::View*) {
         testBackendConnection(info.ip, info.httpPort > 0 ? info.httpPort : (info.gamePort > 0 ? info.gamePort : 3551),
                               info.wsPort > 0 ? info.wsPort : 80);
@@ -832,11 +862,11 @@ a::Box* AlkuoneActivity::buildServersPage() {
     auto* topRow = new a::Box(a::Axis::ROW);
     topRow->setAlignItems(a::AlignItems::CENTER);
     topRow->setMarginBottom(12.0f);
-    serversMeta_ = vk::makeLabel("Battle Royale · serveurs locaux & matchmaking", 13.5f, vk::kInkSoft, true);
+    serversMeta_ = vk::makeLabel("Battle Royale · serveurs locaux & matchmaking", 13.0f, vk::kInkSoft, true);
     topRow->addView(serversMeta_);
     topRow->addView(growSpacer());
-    serversScanBtn_ = new vk::AuroraButton("Rechercher", false, "refresh", 38.0f);
-    serversScanBtn_->setWidth(150.0f);
+    serversScanBtn_ = new vk::AuroraButton("Rechercher", false, "refresh", 42.0f);
+    serversScanBtn_->setWidth(164.0f);
     serversScanBtn_->registerClickAction([this](a::View*) {
         startScanBackends();
         return true;
@@ -844,17 +874,25 @@ a::Box* AlkuoneActivity::buildServersPage() {
     topRow->addView(serversScanBtn_);
     page->addView(topRow);
 
-    serversEmpty_ = new vk::GlassCard(18.0f, false, a::Axis::COLUMN);
+    serversEmpty_ = new vk::Panel(12.0f, false, a::Axis::COLUMN);
     serversEmpty_->setGrow(1.0f);
     serversEmpty_->setAlignItems(a::AlignItems::CENTER);
     serversEmpty_->setJustifyContent(a::JustifyContent::CENTER);
     serversEmpty_->setPadding(30.0f, 30.0f, 30.0f, 30.0f);
     serversEmpty_->setGap(10.0f);
-    serversEmpty_->addView(vk::makeTitle("Aucun serveur disponible", 26.0f, vk::kInk));
-    serversEmpty_->addView(vk::makeLabel("Héberge un serveur (CoreV2, Reboot, Retilted, Neonite) puis scanne.",
-                                         13.5f, vk::kInkSoft, true));
-    auto* emptyBtn = new vk::AuroraButton("Scanner le réseau local", true, "search", 46.0f);
-    emptyBtn->setMarginTop(10.0f);
+    auto* emblem = new vk::RoundedImage();
+    emblem->setImageFromRes("img/alkuone_mark.png");
+    emblem->setWidth(64.0f);
+    emblem->setHeight(64.0f);
+    emblem->setCornerRadius(14.0f);
+    emblem->setScalingType(a::ImageScalingType::FILL);
+    serversEmpty_->addView(emblem);
+    serversEmpty_->addView(vk::makeDisplay("AUCUN SERVEUR", 34.0f, vk::kInk));
+    serversEmpty_->addView(vk::makeLabel("Héberge un serveur (CoreV2, Reboot, Retilted, Neonite) puis scanne le réseau local.",
+                                         13.0f, vk::kInkSoft, true));
+    auto* emptyBtn = new vk::AuroraButton("SCANNER LE RÉSEAU LOCAL", true, "search", 52.0f);
+    emptyBtn->setMarginTop(8.0f);
+    emptyBtn->setWidth(370.0f);
     emptyBtn->registerClickAction([this](a::View*) {
         startScanBackends();
         return true;
@@ -876,7 +914,7 @@ a::Box* AlkuoneActivity::buildServersPage() {
 a::Box* AlkuoneActivity::buildBackendPage() {
     auto* page = new a::Box(a::Axis::COLUMN);
 
-    auto* cur = new vk::GlassCard(16.0f, false, a::Axis::COLUMN, true);
+    auto* cur = new vk::Panel(12.0f, false, a::Axis::COLUMN);
     cur->setAlignItems(a::AlignItems::STRETCH);
     cur->setPadding(16.0f, 20.0f, 16.0f, 20.0f);
     cur->setGap(10.0f);
@@ -886,14 +924,15 @@ a::Box* AlkuoneActivity::buildBackendPage() {
     auto* curText = new a::Box(a::Axis::COLUMN);
     curText->setGrow(1.0f);
     curText->setGap(2.0f);
-    backendCurrentTitle_ = vk::makeTitle("Backend actif", 19.0f, vk::kInk);
+    curText->addView(vk::makeKicker("BACKEND ACTIF"));
+    backendCurrentTitle_ = vk::makeTitle("Backend actif", 20.0f, vk::kInk);
     backendCurrentSub_   = vk::makeLabel("127.0.0.1:3551", 13.0f, vk::kInkSoft, true);
     curText->addView(backendCurrentTitle_);
     curText->addView(backendCurrentSub_);
     curTop->addView(curText);
 
-    backendTestBtn_ = new vk::AuroraButton("Tester connexion", false, "bolt", 38.0f);
-    backendTestBtn_->setWidth(174.0f);
+    backendTestBtn_ = new vk::AuroraButton("Tester connexion", false, "bolt", 40.0f);
+    backendTestBtn_->setWidth(178.0f);
     backendTestBtn_->registerClickAction([this](a::View*) {
         testBackendConnection(config_.serverIp, config_.backendPort, config_.wsPort);
         return true;
@@ -917,7 +956,7 @@ a::Box* AlkuoneActivity::buildBackendPage() {
     auto* bar = new a::Box(a::Axis::ROW);
     bar->setGap(10.0f);
     bar->setMarginTop(12.0f);
-    backendScanBtn_ = new vk::AuroraButton("Scanner le réseau", true, "search", 44.0f);
+    backendScanBtn_ = new vk::AuroraButton("SCANNER LE RÉSEAU", true, "search", 48.0f);
     backendScanBtn_->setGrow(1.0f);
     backendScanBtn_->registerClickAction([this](a::View*) {
         startScanBackends();
@@ -925,7 +964,7 @@ a::Box* AlkuoneActivity::buildBackendPage() {
     });
     bar->addView(backendScanBtn_);
 
-    auto* proxyPatchBtn = new vk::AuroraButton("Installer patchs & proxy", false, "shield", 44.0f);
+    auto* proxyPatchBtn = new vk::AuroraButton("Installer patchs & proxy", false, "shield", 48.0f);
     proxyPatchBtn->setGrow(1.0f);
     proxyPatchBtn->registerClickAction([this](a::View*) {
         startInstall(true);
@@ -934,7 +973,7 @@ a::Box* AlkuoneActivity::buildBackendPage() {
     bar->addView(proxyPatchBtn);
     page->addView(bar);
 
-    backendProgressCard_ = new vk::GlassCard(14.0f, false, a::Axis::COLUMN);
+    backendProgressCard_ = new vk::Panel(10.0f, false, a::Axis::COLUMN);
     backendProgressCard_->setAlignItems(a::AlignItems::STRETCH);
     backendProgressCard_->setPadding(12.0f, 18.0f, 12.0f, 18.0f);
     backendProgressCard_->setGap(8.0f);
@@ -970,8 +1009,8 @@ a::Box* AlkuoneActivity::buildLogsPage() {
     static const char* kLabels[4] = { "Tout", "Lanceur", "Backend", "Patchs" };
     for (int i = 0; i < 4; ++i) {
         int f = i == 0 ? -1 : (i - 1);
-        logTabBtn_[i] = new vk::AuroraButton(kLabels[i], i == 0, nullptr, 36.0f);
-        logTabBtn_[i]->setWidth(116.0f);
+        logTabBtn_[i] = new vk::AuroraButton(kLabels[i], false, nullptr, 38.0f);
+        logTabBtn_[i]->setWidth(118.0f);
         logTabBtn_[i]->registerClickAction([this, f](a::View*) {
             logSourceFilter_ = f;
             refreshLogsPage();
@@ -980,8 +1019,8 @@ a::Box* AlkuoneActivity::buildLogsPage() {
         tabs->addView(logTabBtn_[i]);
     }
     tabs->addView(growSpacer());
-    auto* clearBtn = new vk::AuroraButton("Effacer", false, "restore", 36.0f);
-    clearBtn->setWidth(122.0f);
+    auto* clearBtn = new vk::AuroraButton("Effacer", false, "restore", 38.0f);
+    clearBtn->setWidth(128.0f);
     clearBtn->registerClickAction([this](a::View*) {
         clearLogs();
         addLog(LogSource::LAUNCHER, "Logs effacés");
@@ -991,8 +1030,8 @@ a::Box* AlkuoneActivity::buildLogsPage() {
     tabs->addView(clearBtn);
     page->addView(tabs);
 
-    // Filter input card
-    auto* filterCard = new vk::GlassCard(12.0f, true);
+    // Filter input
+    auto* filterCard = new vk::Panel(8.0f, true);
     filterCard->setHeight(42.0f);
     filterCard->setPadding(0.0f, 14.0f, 0.0f, 14.0f);
     filterCard->setGap(10.0f);
@@ -1010,16 +1049,16 @@ a::Box* AlkuoneActivity::buildLogsPage() {
     });
     page->addView(filterCard);
 
-    // Scrollable terminal log card
-    auto* termCard = new vk::GlassCard(14.0f, false, a::Axis::COLUMN, true);
+    // Scrollable log console
+    auto* termCard = new vk::Panel(10.0f, false, a::Axis::COLUMN);
     termCard->setGrow(1.0f);
     termCard->setAlignItems(a::AlignItems::STRETCH);
-    termCard->setPadding(12.0f, 16.0f, 12.0f, 16.0f);
+    termCard->setPadding(12.0f, 14.0f, 12.0f, 14.0f);
 
     auto* scroll = new a::ScrollingFrame();
     scroll->setGrow(1.0f);
     logLinesBox_ = new a::Box(a::Axis::COLUMN);
-    logLinesBox_->setGap(4.0f);
+    logLinesBox_->setGap(3.0f);
     scroll->setContentView(logLinesBox_);
     termCard->addView(scroll);
     page->addView(termCard);
@@ -1034,21 +1073,16 @@ a::Box* AlkuoneActivity::buildLogsPage() {
 a::Box* AlkuoneActivity::buildInfoPage() {
     auto* page = new a::Box(a::Axis::COLUMN);
 
-    auto* top = new vk::GlassCard(16.0f, false, a::Axis::ROW, true);
+    auto* top = new vk::Panel(12.0f, false, a::Axis::ROW);
     top->setPadding(20.0f, 22.0f, 20.0f, 20.0f);
     top->setGap(16.0f);
-    auto* logoBox = new vk::GlassCard(16.0f, false, a::Axis::ROW);
-    logoBox->setWidth(68.0f);
-    logoBox->setHeight(68.0f);
-    logoBox->setPadding(0.0f, 0.0f, 0.0f, 0.0f);
-    logoBox->setJustifyContent(a::JustifyContent::CENTER);
-    auto* mark = new a::Image();
+    auto* mark = new vk::RoundedImage();
     mark->setImageFromRes("img/alkuone_mark.png");
-    mark->setWidth(40.0f);
-    mark->setHeight(40.0f);
-    mark->setScalingType(a::ImageScalingType::FIT);
-    logoBox->addView(mark);
-    top->addView(logoBox);
+    mark->setWidth(72.0f);
+    mark->setHeight(72.0f);
+    mark->setCornerRadius(16.0f);
+    mark->setScalingType(a::ImageScalingType::FILL);
+    top->addView(mark);
 
     auto* texts = new a::Box(a::Axis::COLUMN);
     texts->setGrow(1.0f);
@@ -1059,21 +1093,22 @@ a::Box* AlkuoneActivity::buildInfoPage() {
     infoWordmark->setHeight(44.0f);
     infoWordmark->setScalingType(a::ImageScalingType::FIT);
     texts->addView(infoWordmark);
-    texts->addView(vk::makeTitle("Alkuone · by static270", 15.5f, vk::kTeal));
+    texts->addView(vk::makeTitle("by static270", 14.0f, vk::kAccent));
     texts->addView(vk::makeLabel(std::string("Reboot Launcher sur Nintendo Switch · version ") + kAppVersion, 12.5f,
                                  vk::kInkSoft, true));
     top->addView(texts);
-    top->addView(new vk::StatusPill("GPLv3", vk::kIris));
+    top->addView(new vk::StatusPill("GPLv3", vk::kAccent));
     page->addView(top);
 
-    auto* body = new vk::GlassCard(16.0f, false, a::Axis::COLUMN);
+    auto* body = new vk::Panel(10.0f, false, a::Axis::COLUMN);
     body->setAlignItems(a::AlignItems::STRETCH);
     body->setPadding(18.0f, 22.0f, 18.0f, 22.0f);
     body->setGap(10.0f);
     body->setMarginTop(12.0f);
+    body->addView(vk::makeKicker("À PROPOS"));
     auto para = [&](const std::string& text) {
-        auto* l = vk::makeLabel(text, 13.5f, vk::kInkSoft);
-        l->setLineHeight(1.35f);
+        auto* l = vk::makeLabel(text, 13.0f, vk::kInkSoft);
+        l->setLineHeight(1.4f);
         body->addView(l);
     };
     para("Alkuone propose deux modes de jeu : serveur privé local (backend Reboot : CoreV2, Retilted, Neonite, LawinServer — patchs "
@@ -1081,7 +1116,8 @@ a::Box* AlkuoneActivity::buildInfoPage() {
          "ou serveur officiel Epic Games (compte Epic, device auth et AUTH_TYPE=exchangecode, méthode FortniteSwitchLatestLauncher).");
     para("Le scan réseau détecte tous les backends et serveurs de jeu : ports HTTP 3551, 5595, 8080, 3000, 8000, 80, 443... "
          "et ports de jeu 7777, 7778, 5595, avec vérification Switch -> proxy TLS 443 -> HTTP / MCP / XMPP Matchmaking.");
-    para("Interface : Aurore · Cadran (GPLv3). Patchs : FortPatcher-NX (MIT), exefs_patches. Références : FortniteSwitchLatestLauncher et FortPatcher-NX.");
+    para("Thème Graphite : surfaces opaques, ombres portées et fond flouté inspirés du lanceur Epic Games ; titres en Burbank, la police de Fortnite. "
+         "Interface : Aurore · Cadran (GPLv3). Patchs : FortPatcher-NX (MIT), exefs_patches. Références : FortniteSwitchLatestLauncher et FortPatcher-NX.");
     page->addView(body);
 
     page->addView(growSpacer());
@@ -1098,20 +1134,20 @@ a::Box* AlkuoneActivity::buildSettingsPage() {
     auto makeRow = [page](const char* icon, NVGcolor accent, const std::string& title,
                           const std::string& subtitle, a::Label*& valueOut, const char* trailingText,
                           bool withChevron, std::function<void()> onClick) {
-        auto* card = new vk::GlassCard(16.0f, true);
-        card->setMinHeight(60.0f);
-        card->setPadding(8.0f, 18.0f, 8.0f, 16.0f);
-        card->setGap(14.0f);
-        card->setMarginTop(7.0f);
-        card->addView(vk::makeIconTile(icon, accent, 34.0f));
+        auto* card = new vk::Panel(8.0f, true);
+        card->setHeight(50.0f);
+        card->setPadding(0.0f, 16.0f, 0.0f, 14.0f);
+        card->setGap(12.0f);
+        card->setMarginTop(4.0f);
+        card->addView(vk::makeIconTile(icon, accent, 30.0f));
         auto* texts = new a::Box(a::Axis::COLUMN);
         texts->setGrow(1.0f);
-        texts->setGap(1.0f);
-        texts->addView(vk::makeTitle(title, 15.0f, vk::kInk));
-        texts->addView(vk::makeLabel(subtitle, 11.5f, vk::kInkSoft, true));
+        texts->setGap(0.0f);
+        texts->addView(vk::makeTitle(title, 14.5f, vk::kInk));
+        texts->addView(vk::makeLabel(subtitle, 11.0f, vk::kInkSoft, true));
         card->addView(texts);
         if (trailingText != nullptr) {
-            auto* lbl = vk::makeLabel(trailingText, 13.0f, vk::kInk, true);
+            auto* lbl = vk::makeLabel(trailingText, 12.5f, vk::kInk, true);
             card->addView(lbl);
             valueOut = lbl;
         }
@@ -1129,23 +1165,23 @@ a::Box* AlkuoneActivity::buildSettingsPage() {
     a::Label* dummyFiles = nullptr;
     a::Label* dummyDir   = nullptr;
 
-    makeRow("gamepad", vk::kTeal, "Mode de jeu", "Serveur Epic officiel ou serveur privé local", cfgMode_, "", true,
+    makeRow("gamepad", vk::kGold, "Mode de jeu", "Serveur Epic officiel ou serveur privé local", cfgMode_, "", true,
             [this]() { setPlayMode(isEpicMode(config_) ? "local" : "epic"); });
-    makeRow("globe", vk::kIris, "Compte Epic Games", "Connexion pour les serveurs officiels", cfgEpic_, "", true,
+    makeRow("globe", vk::kAccent, "Compte Epic Games", "Connexion pour les serveurs officiels", cfgEpic_, "", true,
             [this]() { showPage(PAGE_EPIC); });
-    makeRow("download", vk::kIce, "Version Fortnite (patchs)", "Patchs FortPatcher-NX commutables", cfgVersion_, "", true,
+    makeRow("download", vk::kAccent, "Version Fortnite (patchs)", "Patchs FortPatcher-NX commutables", cfgVersion_, "", true,
             [this]() { showPage(PAGE_VERSIONS); });
-    makeRow("globe", vk::kIce, "Langue", "Choisis la langue utilisée dans le lanceur", cfgLang_, "Français", true,
+    makeRow("globe", vk::kIris, "Langue", "Choisis la langue utilisée dans le lanceur", cfgLang_, "Français", true,
             [this]() { cycleLanguage(); });
-    makeRow("eye", vk::kIris, "Thème", "Système visuel du lanceur", dummyTheme, "Nuit boréale", false,
-            []() { cu::notify("Thème Nuit boréale (verre givré)", cu::Toast::Info); });
+    makeRow("eye", vk::kIris, "Thème", "Système visuel du lanceur", dummyTheme, "Graphite", false,
+            []() { cu::notify("Thème Graphite (style lanceur Epic Games)", cu::Toast::Info); });
     makeRow("package", vk::kTeal, "Fichiers internes", "Patchs FortPatcher-NX, SSL, NIFM, hosts et proxy", dummyFiles,
             nullptr, true, [this]() { showPage(PAGE_PATCHES); });
     makeRow("folder", vk::kAmber, "Dossier d'installation", "sdmc:/switch/Alkuone/config.ini", dummyDir,
             "Patchs & proxy", true, [this]() { if (isEpicMode(config_)) { showPage(PAGE_EPIC); } else { startInstall(true); } });
-    makeRow("server", vk::kTeal, "Adresse du serveur", "IPv4 du backend Reboot", cfgIp_, "", true,
+    makeRow("server", vk::kAccent, "Adresse du serveur", "IPv4 du backend Reboot", cfgIp_, "", true,
             [this]() { editServerIp(); });
-    makeRow("user", vk::kIce, "Profil Reboot", "Avatar, nom du compte et fond de lobby", cfgUser_, "", true,
+    makeRow("user", vk::kAccent, "Profil Reboot", "Avatar, nom du compte et fond de lobby", cfgUser_, "", true,
             [this]() { showPage(PAGE_PROFILE); });
     makeRow("lock", vk::kIris, "Mot de passe", "Vide = mot de passe par défaut", cfgPass_, "", true,
             [this]() { editPassword(false); });
@@ -1165,9 +1201,9 @@ a::Box* AlkuoneActivity::buildSettingsPage() {
 
 a::Box* AlkuoneActivity::buildPatchesPage() {
     auto* page = new a::Box(a::Axis::COLUMN);
-    auto* intro = vk::makeLabel("Patchs Atmosphère & proxy pour connecter Fortnite au backend Reboot.", 13.5f,
+    auto* intro = vk::makeLabel("Patchs Atmosphère & proxy pour connecter Fortnite au backend Reboot.", 13.0f,
                                 vk::kInkSoft, true);
-    intro->setMarginBottom(6.0f);
+    intro->setMarginBottom(4.0f);
     page->addView(intro);
 
     struct RowDef {
@@ -1177,18 +1213,18 @@ a::Box* AlkuoneActivity::buildPatchesPage() {
         const char* detail;
     };
     const RowDef rows[5] = {
-        { "download", vk::kTeal, "Patchs Fortnite (NSO)", "Fichiers IPS officiels FortPatcher-NX commutables" },
-        { "shield", vk::kIce, "Bypass SSL CA", "Sysmodule ssl · accepte le certificat du proxy 443" },
+        { "download", vk::kAccent, "Patchs Fortnite (NSO)", "Fichiers IPS officiels FortPatcher-NX commutables" },
+        { "shield", vk::kAccent, "Bypass SSL CA", "Sysmodule ssl · accepte le certificat du proxy 443" },
         { "bolt", vk::kAmber, "Patch NIFM", "Désactive le test de connexion de la console" },
         { "globe", vk::kIris, "Redirection hosts", "Redirige *.epicgames.com vers le serveur" },
         { "code", vk::kTeal, "Ligne de commande", "UECommandLine.txt · compte Reboot" },
     };
     for (int i = 0; i < 5; ++i) {
-        auto* row = new vk::GlassCard(14.0f, false);
-        row->setHeight(60.0f);
+        auto* row = new vk::Panel(8.0f, false);
+        row->setHeight(58.0f);
         row->setPadding(0.0f, 18.0f, 0.0f, 16.0f);
         row->setGap(14.0f);
-        row->setMarginTop(7.0f);
+        row->setMarginTop(6.0f);
         row->addView(vk::makeIconTile(rows[i].icon, rows[i].accent, 34.0f));
         auto* texts = new a::Box(a::Axis::COLUMN);
         texts->setGrow(1.0f);
@@ -1214,7 +1250,7 @@ a::Box* AlkuoneActivity::buildPatchesPage() {
     installInfo_->setMarginBottom(6.0f);
     page->addView(installInfo_);
 
-    installBtn_ = new vk::AuroraButton("Installer patchs & proxy", true, "shield", 54.0f);
+    installBtn_ = new vk::AuroraButton("INSTALLER PATCHS & PROXY", true, "shield", 54.0f);
     installBtn_->registerClickAction([this](a::View*) {
         startInstall(true);
         return true;
@@ -1222,7 +1258,7 @@ a::Box* AlkuoneActivity::buildPatchesPage() {
     page->addView(installBtn_);
 
     auto* note = vk::makeLabel("Redémarre la console après l'installation. Lance pc/reboot-lan-proxy.py sur le PC.",
-                               12.0f, vk::kInkMuted, true);
+                               11.5f, vk::kInkMuted, true);
     note->setMarginTop(8.0f);
     page->addView(note);
     return page;
@@ -1231,15 +1267,15 @@ a::Box* AlkuoneActivity::buildPatchesPage() {
 a::Box* AlkuoneActivity::buildOtaPage() {
     auto* page = new a::Box(a::Axis::COLUMN);
 
-    auto* card = new vk::GlassCard(16.0f, false);
+    auto* card = new vk::Panel(12.0f, false);
     card->setPadding(18.0f, 22.0f, 18.0f, 20.0f);
     card->setGap(16.0f);
-    card->addView(vk::makeIconTile("upload", vk::kTeal, 48.0f));
+    card->addView(vk::makeIconTile("upload", vk::kAccent, 46.0f));
     auto* texts = new a::Box(a::Axis::COLUMN);
     texts->setGrow(1.0f);
     texts->setGap(3.0f);
     otaCurrent_ = vk::makeTitle(std::string("Alkuone ") + kAppVersion, 24.0f, vk::kInk);
-    otaLatest_  = vk::makeLabel("Dernière version : non vérifiée", 13.5f, vk::kInkSoft, true);
+    otaLatest_  = vk::makeLabel("Dernière version : non vérifiée", 13.0f, vk::kInkSoft, true);
     texts->addView(otaCurrent_);
     texts->addView(otaLatest_);
     card->addView(texts);
@@ -1247,21 +1283,21 @@ a::Box* AlkuoneActivity::buildOtaPage() {
     card->addView(otaStatusPill_);
     page->addView(card);
 
-    otaRepoLine_ = vk::makeLabel("", 12.5f, vk::kInkMuted, true);
-    otaRepoLine_->setMarginTop(10.0f);
+    otaRepoLine_ = vk::makeLabel("", 12.0f, vk::kInkMuted, true);
+    otaRepoLine_->setMarginTop(8.0f);
     otaRepoLine_->setMarginLeft(4.0f);
     page->addView(otaRepoLine_);
 
-    auto* repoRow = new vk::GlassCard(14.0f, true);
-    repoRow->setHeight(62.0f);
-    repoRow->setPadding(0.0f, 18.0f, 0.0f, 16.0f);
+    auto* repoRow = new vk::Panel(8.0f, true);
+    repoRow->setHeight(60.0f);
+    repoRow->setPadding(0.0f, 16.0f, 0.0f, 14.0f);
     repoRow->setGap(12.0f);
-    repoRow->setMarginTop(10.0f);
-    repoRow->addView(vk::makeIconTile("upload", vk::kIce, 34.0f));
+    repoRow->setMarginTop(8.0f);
+    repoRow->addView(vk::makeIconTile("upload", vk::kIris, 34.0f));
     auto* rt = new a::Box(a::Axis::COLUMN);
     rt->setGrow(1.0f);
     rt->addView(vk::makeTitle("Dépôt OTA GitHub", 15.0f, vk::kInk));
-    rt->addView(vk::makeLabel("Format owner/repo", 12.0f, vk::kInkMuted, true));
+    rt->addView(vk::makeLabel("Format owner/repo", 11.5f, vk::kInkMuted, true));
     repoRow->addView(rt);
     repoRow->addView(chevron());
     repoRow->registerClickAction([this](a::View*) {
@@ -1270,22 +1306,22 @@ a::Box* AlkuoneActivity::buildOtaPage() {
     });
     page->addView(repoRow);
 
-    otaProgressCard_ = new vk::GlassCard(16.0f, false, a::Axis::COLUMN);
+    otaProgressCard_ = new vk::Panel(10.0f, false, a::Axis::COLUMN);
     otaProgressCard_->setAlignItems(a::AlignItems::STRETCH);
-    otaProgressCard_->setPadding(16.0f, 20.0f, 16.0f, 20.0f);
+    otaProgressCard_->setPadding(14.0f, 20.0f, 14.0f, 20.0f);
     otaProgressCard_->setGap(10.0f);
-    otaProgressCard_->setMarginTop(14.0f);
-    otaProgressLabel_ = vk::makeLabel("Téléchargement…", 13.5f, vk::kInkSoft, true);
+    otaProgressCard_->setMarginTop(12.0f);
+    otaProgressLabel_ = vk::makeLabel("Téléchargement…", 13.0f, vk::kInkSoft, true);
     otaProgressCard_->addView(otaProgressLabel_);
     otaBar_ = new ck::Bar();
-    otaBar_->setHeight(10.0f);
+    otaBar_->setHeight(8.0f);
     otaProgressCard_->addView(otaBar_);
     otaProgressCard_->setVisibility(a::Visibility::GONE);
     page->addView(otaProgressCard_);
 
     page->addView(growSpacer());
 
-    otaInstallBtn_ = new vk::AuroraButton("Installer la mise à jour", true, "download", 54.0f);
+    otaInstallBtn_ = new vk::AuroraButton("INSTALLER LA MISE À JOUR", true, "download", 54.0f);
     otaInstallBtn_->registerClickAction([this](a::View*) {
         startOtaInstall();
         return true;
@@ -1293,7 +1329,7 @@ a::Box* AlkuoneActivity::buildOtaPage() {
     otaInstallBtn_->setVisibility(a::Visibility::GONE);
     page->addView(otaInstallBtn_);
 
-    otaRestartBtn_ = new vk::AuroraButton("Redémarrer Alkuone", true, "refresh", 54.0f);
+    otaRestartBtn_ = new vk::AuroraButton("REDÉMARRER ALKUONE", true, "refresh", 54.0f);
     otaRestartBtn_->registerClickAction([this](a::View*) {
         restartApp();
         return true;
@@ -1315,7 +1351,7 @@ a::Box* AlkuoneActivity::buildOtaPage() {
 a::Box* AlkuoneActivity::buildProfilePage() {
     auto* page = new a::Box(a::Axis::COLUMN);
 
-    auto* head = new vk::GlassCard(16.0f, false, a::Axis::ROW, true);
+    auto* head = new vk::Panel(12.0f, false, a::Axis::ROW);
     head->setPadding(16.0f, 20.0f, 16.0f, 20.0f);
     head->setGap(16.0f);
 
@@ -1323,7 +1359,7 @@ a::Box* AlkuoneActivity::buildProfilePage() {
     profileAvatarImg_->setWidth(72.0f);
     profileAvatarImg_->setHeight(72.0f);
     profileAvatarImg_->setCornerRadius(36.0f);
-    profileAvatarImg_->setRing(vk::kTeal, vk::kIris, 3.0f);
+    profileAvatarImg_->setRing(vk::kAccent, vk::kAccent, 2.4f);
     profileAvatarImg_->setScalingType(a::ImageScalingType::FILL);
     profileAvatarImg_->setImageFromRes(std::string("img/avatars/") + config_.avatar);
     head->addView(profileAvatarImg_);
@@ -1337,7 +1373,7 @@ a::Box* AlkuoneActivity::buildProfilePage() {
     ht->addView(profileMail_);
     head->addView(ht);
 
-    auto* editUserBtn = new vk::AuroraButton("Nom", false, "user", 38.0f);
+    auto* editUserBtn = new vk::AuroraButton("Nom", false, "user", 40.0f);
     editUserBtn->setWidth(112.0f);
     editUserBtn->registerClickAction([this](a::View*) {
         editUsername(false);
@@ -1345,8 +1381,8 @@ a::Box* AlkuoneActivity::buildProfilePage() {
     });
     head->addView(editUserBtn);
 
-    auto* editPassBtn = new vk::AuroraButton("Mot de passe", false, "lock", 38.0f);
-    editPassBtn->setWidth(156.0f);
+    auto* editPassBtn = new vk::AuroraButton("Mot de passe", false, "lock", 40.0f);
+    editPassBtn->setWidth(174.0f);
     editPassBtn->registerClickAction([this](a::View*) {
         editPassword(false);
         return true;
@@ -1354,9 +1390,11 @@ a::Box* AlkuoneActivity::buildProfilePage() {
     head->addView(editPassBtn);
     page->addView(head);
 
-    auto* avLabel = vk::makeTitle("Avatars (23)", 16.0f, vk::kInk);
+    auto* avLabel = new a::Box(a::Axis::ROW);
+    avLabel->setAlignItems(a::AlignItems::CENTER);
     avLabel->setMarginTop(14.0f);
     avLabel->setMarginBottom(6.0f);
+    avLabel->addView(vk::makeKicker("AVATARS · 23"));
     page->addView(avLabel);
 
     auto* avScroll = new a::ScrollingFrame();
@@ -1373,7 +1411,7 @@ a::Box* AlkuoneActivity::buildProfilePage() {
             char name[16];
             std::snprintf(name, sizeof(name), "og%02d.png", i);
             std::string file(name);
-            auto* tile = new vk::GlassCard(12.0f, true);
+            auto* tile = new vk::Panel(8.0f, true);
             tile->setWidth(76.0f);
             tile->setHeight(76.0f);
             tile->setPadding(4.0f, 4.0f, 4.0f, 4.0f);
@@ -1381,7 +1419,7 @@ a::Box* AlkuoneActivity::buildProfilePage() {
             auto* img = new vk::RoundedImage();
             img->setWidth(66.0f);
             img->setHeight(66.0f);
-            img->setCornerRadius(10.0f);
+            img->setCornerRadius(8.0f);
             img->setScalingType(a::ImageScalingType::FILL);
             img->setImageFromRes("img/avatars/" + file);
             tile->addView(img);
@@ -1400,9 +1438,9 @@ a::Box* AlkuoneActivity::buildProfilePage() {
     lobbyHead->setAlignItems(a::AlignItems::CENTER);
     lobbyHead->setMarginTop(12.0f);
     lobbyHead->setMarginBottom(6.0f);
-    lobbyHead->addView(vk::makeTitle("Fond de lobby", 16.0f, vk::kInk));
+    lobbyHead->addView(vk::makeKicker("FOND DE LOBBY"));
     lobbyHead->addView(growSpacer());
-    profileLobbyVal_ = vk::makeLabel(config_.lobby, 12.5f, vk::kTeal, true);
+    profileLobbyVal_ = vk::makeLabel(config_.lobby, 12.5f, vk::kAccent, true);
     lobbyHead->addView(profileLobbyVal_);
     page->addView(lobbyHead);
 
@@ -1414,7 +1452,7 @@ a::Box* AlkuoneActivity::buildProfilePage() {
     for (const char* id : kLobbies) {
         std::string full  = std::string(id) + ".jpg";
         std::string thumb = std::string("img/lobby/") + id + "-thumb.jpg";
-        auto* card = new vk::GlassCard(10.0f, true);
+        auto* card = new vk::Panel(8.0f, true);
         card->setWidth(98.0f);
         card->setHeight(64.0f);
         card->setPadding(3.0f, 3.0f, 3.0f, 3.0f);
@@ -1422,7 +1460,7 @@ a::Box* AlkuoneActivity::buildProfilePage() {
         auto* img = new vk::RoundedImage();
         img->setWidth(92.0f);
         img->setHeight(58.0f);
-        img->setCornerRadius(8.0f);
+        img->setCornerRadius(6.0f);
         img->setScalingType(a::ImageScalingType::FILL);
         img->setImageFromRes(thumb);
         card->addView(img);
@@ -1445,7 +1483,7 @@ a::Box* AlkuoneActivity::buildProfilePage() {
 a::Box* AlkuoneActivity::buildEpicPage() {
     auto* page = new a::Box(a::Axis::COLUMN);
 
-    auto* card = new vk::GlassCard(18.0f, false, a::Axis::COLUMN, true);
+    auto* card = new vk::Panel(12.0f, false, a::Axis::COLUMN);
     card->setAlignItems(a::AlignItems::STRETCH);
     card->setPadding(22.0f, 26.0f, 22.0f, 26.0f);
     card->setGap(12.0f);
@@ -1453,7 +1491,7 @@ a::Box* AlkuoneActivity::buildEpicPage() {
     auto* top = new a::Box(a::Axis::ROW);
     top->setAlignItems(a::AlignItems::CENTER);
     top->setGap(14.0f);
-    top->addView(vk::makeIconTile("globe", vk::kIris, 46.0f));
+    top->addView(vk::makeIconTile("globe", vk::kAccent, 46.0f));
     auto* titles = new a::Box(a::Axis::COLUMN);
     titles->setGrow(1.0f);
     titles->setGap(2.0f);
@@ -1470,12 +1508,16 @@ a::Box* AlkuoneActivity::buildEpicPage() {
     epicHint_->setLineHeight(1.35f);
     card->addView(epicHint_);
 
-    auto* codeCard = new vk::GlassCard(14.0f, false, a::Axis::COLUMN);
+    auto* codeCard = new a::Box(a::Axis::COLUMN);
     codeCard->setAlignItems(a::AlignItems::STRETCH);
     codeCard->setPadding(14.0f, 18.0f, 14.0f, 18.0f);
     codeCard->setGap(6.0f);
-    codeCard->addView(vk::makeLabel("LIEN DE CONNEXION EPIC", 10.5f, vk::kInkMuted, true));
-    epicUrl_ = vk::makeLabel("—", 14.0f, vk::kIce);
+    codeCard->setCornerRadius(8.0f);
+    codeCard->setBackgroundColor(nvgRGB(0x0E, 0x15, 0x1E));
+    codeCard->setBorderThickness(1.0f);
+    codeCard->setBorderColor(vk::kLineSoft);
+    codeCard->addView(vk::makeKicker("LIEN DE CONNEXION EPIC"));
+    epicUrl_ = vk::makeLabel("—", 14.0f, vk::kAccent);
     epicUrl_->setLineHeight(1.25f);
     codeCard->addView(epicUrl_);
     epicCode_ = vk::makeLabel("", 13.0f, vk::kInkSoft, true);
@@ -1485,8 +1527,8 @@ a::Box* AlkuoneActivity::buildEpicPage() {
     auto* actions = new a::Box(a::Axis::ROW);
     actions->setGap(10.0f);
     actions->setMarginTop(2.0f);
-    epicLoginBtn_ = new vk::AuroraButton("Se connecter à Epic", true, "globe", 48.0f);
-    epicLoginBtn_->setWidth(260.0f);
+    epicLoginBtn_ = new vk::AuroraButton("SE CONNECTER À EPIC", true, "globe", 48.0f);
+    epicLoginBtn_->setWidth(280.0f);
     epicLoginBtn_->registerClickAction([this](a::View*) {
         startEpicLogin();
         return true;
@@ -1500,8 +1542,8 @@ a::Box* AlkuoneActivity::buildEpicPage() {
     });
     actions->addView(epicLogoutBtn_);
     actions->addView(growSpacer());
-    auto* backBtn = new vk::AuroraButton("Retour à Home", false, "chevron-left", 44.0f);
-    backBtn->setWidth(180.0f);
+    auto* backBtn = new vk::AuroraButton("Retour à Jouer", false, "chevron-left", 44.0f);
+    backBtn->setWidth(184.0f);
     backBtn->registerClickAction([this](a::View*) {
         showPage(PAGE_PLAY);
         return true;
@@ -1510,14 +1552,14 @@ a::Box* AlkuoneActivity::buildEpicPage() {
     card->addView(actions);
     page->addView(card);
 
-    auto* note = new vk::GlassCard(14.0f, false, a::Axis::COLUMN);
+    auto* note = new vk::Panel(10.0f, false, a::Axis::COLUMN);
     note->setAlignItems(a::AlignItems::STRETCH);
     note->setPadding(14.0f, 20.0f, 14.0f, 20.0f);
     note->setGap(6.0f);
     note->setMarginTop(12.0f);
-    note->addView(vk::makeTitle("Comment ça marche", 16.0f, vk::kInk));
+    note->addView(vk::makeKicker("COMMENT ÇA MARCHE"));
     auto addNote = [&](const char* t) {
-        auto* l = vk::makeLabel(t, 13.0f, vk::kInkSoft);
+        auto* l = vk::makeLabel(t, 12.5f, vk::kInkSoft);
         l->setLineHeight(1.35f);
         note->addView(l);
     };
@@ -1576,7 +1618,7 @@ a::Box* AlkuoneActivity::buildVersionsPage() {
     };
     auto* allRow = new a::Box(a::Axis::ROW);
     allRow->setGap(8.0f);
-    addVersionBtn(allRow, "Toutes versions (auto)", "all", 250.0f);
+    addVersionBtn(allRow, "Toutes versions (auto)", "all", 280.0f);
     versionsList_->addView(allRow);
 
     const auto& versions = availablePatchVersions();
@@ -1606,6 +1648,9 @@ void AlkuoneActivity::selectAvatar(const std::string& filename) {
 void AlkuoneActivity::selectLobby(const std::string& filename) {
     config_.lobby = filename;
     addLog(LogSource::LAUNCHER, "Fond de lobby sélectionné : " + filename);
+    if (root_ != nullptr) {
+        root_->setBackdrop(filename);
+    }
     saveConfig();
 }
 
@@ -1710,6 +1755,9 @@ void AlkuoneActivity::refreshProfile() {
         avatarImg_->setImageFromRes("img/avatars/" + config_.avatar);
         traceLog("refreshProfile: avatar loaded");
     }
+    if (root_ != nullptr) {
+        root_->setBackdrop(config_.lobby);
+    }
 }
 
 void AlkuoneActivity::refreshProfilePage() {
@@ -1749,7 +1797,7 @@ void AlkuoneActivity::refreshPlayPage() {
 
     if (heroKicker_ != nullptr) {
         heroKicker_->setText(epic ? "MODE DE JEU · SERVEUR ÉPIC OFFICIEL" : "MODE DE JEU · SERVEUR PRIVÉ LOCAL");
-        heroKicker_->setTextColor(epic ? vk::kIce : vk::kTeal);
+        heroKicker_->setTextColor(epic ? vk::kAccent : vk::kGold);
     }
     if (heroSub_ != nullptr) {
         if (epic) {
@@ -1964,6 +2012,8 @@ void AlkuoneActivity::refreshBackendPage() {
     }
     if (backendResultsList_ != nullptr) {
         backendResultsList_->clearViews(true);
+        // While scanning, keep the page short: the progress panel replaces the list.
+        backendResultsList_->setVisibility(scanBusy_ ? a::Visibility::GONE : a::Visibility::VISIBLE);
         const size_t limit = backends_.size() > 3 ? 3 : backends_.size();
         for (size_t i = 0; i < limit; ++i) {
             backendResultsList_->addView(makeServerCard(backends_[i], true));
@@ -1972,6 +2022,12 @@ void AlkuoneActivity::refreshBackendPage() {
 }
 
 void AlkuoneActivity::refreshLogsPage() {
+    for (int i = 0; i < 4; ++i) {
+        if (logTabBtn_[i] != nullptr) {
+            const int f = i == 0 ? -1 : (i - 1);
+            logTabBtn_[i]->setPrimary(logSourceFilter_ == f);
+        }
+    }
     if (logFilterVal_ != nullptr) {
         std::string f = trim(logTextFilter_);
         logFilterVal_->setText(f.empty() ? "Filtrer les lignes…" : "Filtre : " + f);
@@ -2767,7 +2823,7 @@ void AlkuoneActivity::launchFortniteNow() {
             return;
         }
         if (launchBtn_ != nullptr) {
-            launchBtn_->setText("PLAY");
+            launchBtn_->setText("JOUER");
         }
         Result rc = launchFortnite();
         if (R_FAILED(rc)) {
@@ -2829,7 +2885,7 @@ void AlkuoneActivity::startLaunch() {
                     // Atmosphère only unloads hosts / exefs patches on reboot.
                     refreshAll();
                     cu::notice("globe", cu::Check::Warn, "Redémarrage requis",
-                               "Redirections locales retirées et compte Epic prêt.\nRedémarre la console, puis relance Alkuone et PLAY pour jouer sur les serveurs officiels Epic.");
+                               "Redirections locales retirées et compte Epic prêt.\nRedémarre la console, puis relance Alkuone et JOUER pour jouer sur les serveurs officiels Epic.");
                     return;
                 }
                 launchFortniteNow();

@@ -6,9 +6,10 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.2.2:
-libnx + libcurl NRO, **Aurore / Cadran** graphical interface (frosted glass on an
-aurora background, navigation rail, cards, logo and name in the header).
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.2.3:
+libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the new **Graphite**
+style (solid dark panels with drop shadows, blurred lobby backdrop, Fortnite
+titles in Burbank, gold PLAY button, Alkuone emblem).
 
 Alkuone has two core play modes, switchable from the Home page:
 
@@ -116,7 +117,7 @@ The GitHub repository must contain:
 
 - the `main` branch, file `version`:
   ```
-  0.2.2
+  0.2.3
   <sha256 of the release Alkuone.nro, 64 hex characters>
   ```
 - a release with the asset `Alkuone.nro` (the most recent one is downloaded from
@@ -134,20 +135,24 @@ To publish a version: run `./build.sh`, publish `Alkuone.nro` in the release
 (tag `vX.Y.Z` for example), then update `version` on `main` with the number
 and the hash (`sha256sum Alkuone.nro` in Git Bash).
 
-## Interface (Aurore / Cadran)
+## Interface (Aurore / Cadran — Graphite)
 
-The interface reproduces the home menu of the Reboot launcher: left rail
-("A" logo + Alkuone name in the header, account, search, Play / Patches /
-Server / OTA update / Info sections, network status), page title and cards on
-the right, big "Launch Fortnite" button at the bottom. All screens share the
-same animated polar night background (turquoise / glacier / iris aurora veils)
-and frosted glass translucent surfaces; focus has a turquoise-to-iris gradient
-ring.
+Pro launcher look inspired by the Epic Games Launcher. Left rail with the
+Alkuone emblem + wordmark, profile card, search and six sections (Jouer,
+Serveurs, Backend, Logs, Info, Paramètres). Right side: page title in Burbank
+Big Condensed Bold (the Fortnite font), hairline rule, then opaque graphite
+panels with real drop shadows. Behind every screen, the blurred key art of the
+selected lobby ("Fond de lobby" in Profil) with directional scrims and the
+Alkuone emblem as a watermark. Fortnite gold is used only for primary actions
+(JOUER, installer, se connecter) and the active mode / tab / version; blue
+marks selection and focus. No glassmorphism, no translucent panels, no neon
+gradients, no emoji.
 
 - Aurore is vendored in `third_party/aurore` (borealis fork + Cadran look).
 - Visual system and tokens: `DESIGN.md`. Product context: `PRODUCT.md`.
-- Home-made views: `source/views.cpp` (`paintAurora`, `paintGlass`, `GlassCard`,
-  `AuroraButton`, `NavItem`, `StatusPill`). Screens: `source/screen.cpp`.
+- Home-made views: `source/views.cpp` (`paintBackdrop`, `paintPanel`, `Shell`,
+  `Sidebar`, `Panel`, `RoundedImage`, `AuroraButton`, `NavItem`, `StatusPill`).
+  Screens: `source/screen.cpp`. Blurred backdrops: `resources/img/backdrops/`.
 - Text input: on-screen Aurore keyboard (no system keyboard).
 
 ## Build
