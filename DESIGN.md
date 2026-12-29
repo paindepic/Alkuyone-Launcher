@@ -120,8 +120,23 @@ handheld mode, reduce motion).
 ## Files
 
 - `source/views.hpp` / `views.cpp`: palette, `paintAurora`, `paintGlass`,
-  `paintFocusRing`, `Shell`, `GlassSidebar`, `GlassCard`, `AuroraButton`, `NavItem`, `Dot`,
+  `paintFocusRing`, `Shell`, `GlassSidebar`, `GlassCard`, `RoundedImage`, `AuroraButton`, `NavItem`, `Dot`,
   `StatusPill`.
-- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and the five pages.
+- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its pages (Home with the
+  Epic/local mode switch, Serveurs, Backend, Logs, Info, Paramètres, Play > Options,
+  Version Fortnite, Fichiers internes, OTA, Profil, Compte Epic).
 - `source/main.cpp`: Aurore startup.
-- `resources/img/alkuone_mark.png`, `resources/img/alcyone_wordmark.png`, `icon.jpg`: white transparent "A" mark and "ALCYONE" wordmark derived from the provided visuals, NRO icon on a night + aurora background.
+- `resources/img/alkuone_mark.png`, `resources/img/alkuone_wordmark.png`, `icon.jpg`: rounded "A" mark from the provided blue-green logo, white "ALKUONE" wordmark, NRO icon.
+
+## 0.2.2 UI refresh
+
+- Images with rounded corners (avatars, thumbnails, lobby covers) use `RoundedImage`,
+  which paints a clean rounded path with a thin inner edge / aurora ring. The old
+  square gradient frames behind avatars are gone, so no square/white corners remain.
+- All touchable controls are at least 44 px tall (Home mode switch, backend picker,
+  scan button, version picker grid, Epic login/logout).
+- Home shows the core play mode as a two-button segmented switch (primary = active
+  mode), with a mode-specific kicker and subtitle, then backend/Epic account picker.
+- Version picker: "Toutes versions (auto)" + grid of 123 versions, selected version
+  highlighted with the primary gradient and a check icon.
+- Reduced motion: aurora veils keep freezing through `effects::motion()`.

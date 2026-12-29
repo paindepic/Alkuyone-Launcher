@@ -9,9 +9,11 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cstdio>
 #include <initializer_list>
 #include <memory>
+#include <thread>
 #include <vector>
 
 namespace alkuone {
@@ -102,6 +104,8 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     addLog(LogSource::LAUNCHER, std::string("romfs: fortnite_ips=") + (dirExists(kRomfsFortniteDir) ? "ok" : "missing") +
                                      " ca=" + (dirExists(kRomfsCaDir) ? "ok" : "missing") +
                                      " nifm=" + (dirExists(kRomfsNifmDir) ? "ok" : "missing"));
+    epicAuth_ = loadEpicAuth();
+    addLog(LogSource::LAUNCHER, std::string("Compte Epic : ") + (epicAuth_.valid() ? "connecte" : "non connecte"));
     addLog(LogSource::LAUNCHER, std::string("Alkuone ") + kAppVersion + " initialisé");
     addLog(LogSource::BACKEND, "Backend configuré : " + config_.serverIp + ":" + std::to_string(config_.backendPort));
 
@@ -115,6 +119,8 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     pageTitles_[PAGE_PATCHES]      = "Fichiers internes";
     pageTitles_[PAGE_OTA]          = "Mise à jour OTA";
     pageTitles_[PAGE_PROFILE]      = "Profil";
+    pageTitles_[PAGE_EPIC]         = "Compte Epic";
+    pageTitles_[PAGE_VERSIONS]     = "Version Fortnite";
 
     addLog(LogSource::LAUNCHER, "Building root shell");
     root_          = new vk::Shell();
@@ -139,7 +145,11 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
         if (!config_.profileCreated) {
             return false;
         }
-        if (page_ == PAGE_PLAY_OPTIONS) {
+        if (page_ == PAGE_VERSIONS) {
+            showPage(PAGE_PLAY_OPTIONS);
+            return true;
+        }
+        if (page_ == PAGE_PLAY_OPTIONS || page_ == PAGE_EPIC) {
             showPage(PAGE_PLAY);
             return true;
         }
@@ -223,12 +233,12 @@ a::Box* AlkuoneActivity::buildOnboarding() {
     auto* titleCol = new a::Box(a::Axis::COLUMN);
     titleCol->setGap(3.0f);
     auto* wm = new a::Image();
-    wm->setImageFromRes("img/alcyone_wordmark.png");
+    wm->setImageFromRes("img/alkuone_wordmark.png");
     wm->setWidth(144.0f);
     wm->setHeight(38.0f);
     wm->setScalingType(a::ImageScalingType::FIT);
     titleCol->addView(wm);
-    titleCol->addView(vk::makeLabel("Crée ton profil Reboot pour commencer", 13.5f, vk::kInkSoft, true));
+    titleCol->addView(vk::makeLabel("Crée ton profil pour commencer", 13.5f, vk::kInkSoft, true));
     head->addView(titleCol);
     card->addView(head);
 
@@ -333,7 +343,7 @@ a::Box* AlkuoneActivity::buildSidebar() {
     auto* names = new a::Box(a::Axis::COLUMN);
     names->setGap(2.0f);
     auto* wordmark = new a::Image();
-    wordmark->setImageFromRes("img/alcyone_wordmark.png");
+    wordmark->setImageFromRes("img/alkuone_wordmark.png");
     wordmark->setWidth(110.0f);
     wordmark->setHeight(28.0f);
     wordmark->setScalingType(a::ImageScalingType::FIT);
@@ -350,21 +360,14 @@ a::Box* AlkuoneActivity::buildSidebar() {
     profile->setMarginBottom(14.0f);
     profile->setAccessibilityRole(a::AccessibilityRole::BUTTON);
 
-    auto* avatar = new a::Box(a::Axis::ROW);
-    avatar->setWidth(40.0f);
-    avatar->setHeight(40.0f);
-    avatar->setCornerRadius(20.0f);
-    avatar->setBackgroundLinearGradient(vk::kIce, vk::kIris, a::ViewBackground::HORIZONTAL_LINEAR);
-    avatar->setAlignItems(a::AlignItems::CENTER);
-    avatar->setJustifyContent(a::JustifyContent::CENTER);
-    avatarImg_ = new a::Image();
-    avatarImg_->setWidth(36.0f);
-    avatarImg_->setHeight(36.0f);
-    avatarImg_->setCornerRadius(18.0f);
+    avatarImg_ = new vk::RoundedImage();
+    avatarImg_->setWidth(40.0f);
+    avatarImg_->setHeight(40.0f);
+    avatarImg_->setCornerRadius(20.0f);
+    avatarImg_->setRing(vk::kIce, vk::kIris, 2.0f);
     avatarImg_->setScalingType(a::ImageScalingType::FILL);
     avatarImg_->setImageFromRes(std::string("img/avatars/") + config_.avatar);
-    avatar->addView(avatarImg_);
-    profile->addView(avatar);
+    profile->addView(avatarImg_);
 
     auto* ptext = new a::Box(a::Axis::COLUMN);
     ptext->setGrow(1.0f);
@@ -463,6 +466,10 @@ a::Box* AlkuoneActivity::buildContent() {
     pageBox_[PAGE_OTA]          = buildOtaPage();
     addLog(LogSource::LAUNCHER, "buildContent: Profile page");
     pageBox_[PAGE_PROFILE]      = buildProfilePage();
+    addLog(LogSource::LAUNCHER, "buildContent: Epic page");
+    pageBox_[PAGE_EPIC]         = buildEpicPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Versions page");
+    pageBox_[PAGE_VERSIONS]     = buildVersionsPage();
     addLog(LogSource::LAUNCHER, "buildContent: all pages built");
     for (int i = 0; i < kPageCount; ++i) {
         pageBox_[i]->setGrow(1.0f);
@@ -495,29 +502,54 @@ a::Box* AlkuoneActivity::buildPlayPage() {
     auto* leftCol = new a::Box(a::Axis::COLUMN);
     leftCol->setGrow(1.0f);
     leftCol->setGap(8.0f);
-    leftCol->addView(vk::makeLabel("ALKUONE  |  FORTNITE PRIVATE SERVER", 11.0f, vk::kTeal, true));
+    heroKicker_ = vk::makeLabel("MODE DE JEU · SERVEUR PRIVÉ LOCAL", 11.0f, vk::kTeal, true);
+    leftCol->addView(heroKicker_);
     leftCol->addView(vk::makeTitle("Fortnite Switch", 28.0f, vk::kInk));
-    leftCol->addView(vk::makeLabel("FortPatcher-NX · 4.30 à 40.40 · 120 patchs", 12.0f, vk::kInkSoft, true));
+    heroSub_ = vk::makeLabel("FortPatcher-NX · Toutes versions", 12.0f, vk::kInkSoft, true);
+    leftCol->addView(heroSub_);
 
-    leftCol->addView(vk::makeLabel("PLAY ON (SÉLECTION BACKEND)", 10.5f, vk::kInkMuted, true));
+    // Core option: official Epic servers or private local server.
+    auto* modeRow = new a::Box(a::Axis::ROW);
+    modeRow->setGap(8.0f);
+    modeEpicBtn_ = new vk::AuroraButton("Serveur Epic officiel", false, "globe", 44.0f);
+    modeEpicBtn_->setGrow(1.0f);
+    modeEpicBtn_->registerClickAction([this](a::View*) {
+        setPlayMode("epic");
+        return true;
+    });
+    modeRow->addView(modeEpicBtn_);
+    modeLocalBtn_ = new vk::AuroraButton("Serveur privé local", true, "server", 44.0f);
+    modeLocalBtn_->setGrow(1.0f);
+    modeLocalBtn_->registerClickAction([this](a::View*) {
+        setPlayMode("local");
+        return true;
+    });
+    modeRow->addView(modeLocalBtn_);
+    leftCol->addView(modeRow);
+
+    leftCol->addView(vk::makeLabel("BACKEND LOCAL / COMPTE EPIC", 10.5f, vk::kInkMuted, true));
     auto* pickRow = new a::Box(a::Axis::ROW);
     pickRow->setGap(8.0f);
-    playBackendBtn_ = new vk::AuroraButton("Backend actif", false, "server", 40.0f);
+    playBackendBtn_ = new vk::AuroraButton("Backend actif", false, "server", 44.0f);
     playBackendBtn_->setGrow(1.0f);
     playBackendBtn_->registerClickAction([this](a::View*) {
+        if (isEpicMode(config_)) {
+            showPage(PAGE_EPIC);
+            return true;
+        }
         cycleBackend();
         return true;
     });
     pickRow->addView(playBackendBtn_);
 
-    auto* scanMini = new vk::AuroraButton("", false, "search", 40.0f);
-    scanMini->setWidth(44.0f);
-    scanMini->registerClickAction([this](a::View*) {
+    playScanMini_ = new vk::AuroraButton("", false, "search", 44.0f);
+    playScanMini_->setWidth(44.0f);
+    playScanMini_->registerClickAction([this](a::View*) {
         showPage(PAGE_BACKEND);
         startScanBackends();
         return true;
     });
-    pickRow->addView(scanMini);
+    pickRow->addView(playScanMini_);
     leftCol->addView(pickRow);
     upper->addView(leftCol);
 
@@ -554,10 +586,11 @@ a::Box* AlkuoneActivity::buildPlayPage() {
     acct->setHeight(54.0f);
     acct->setPadding(0.0f, 14.0f, 0.0f, 12.0f);
     acct->setGap(12.0f);
-    playAvatarImg_ = new a::Image();
+    playAvatarImg_ = new vk::RoundedImage();
     playAvatarImg_->setWidth(34.0f);
     playAvatarImg_->setHeight(34.0f);
     playAvatarImg_->setCornerRadius(17.0f);
+    playAvatarImg_->setRing(vk::kTeal, vk::kIce, 1.6f);
     playAvatarImg_->setScalingType(a::ImageScalingType::FILL);
     playAvatarImg_->setImageFromRes(std::string("img/avatars/") + config_.avatar);
     acct->addView(playAvatarImg_);
@@ -654,7 +687,28 @@ void AlkuoneActivity::cycleBackend() {
 a::Box* AlkuoneActivity::buildPlayOptionsPage() {
     auto* page = new a::Box(a::Axis::COLUMN);
 
+    auto* verRow = new vk::GlassCard(16.0f, true);
+    verRow->setHeight(78.0f);
+    verRow->setPadding(0.0f, 22.0f, 0.0f, 20.0f);
+    verRow->setGap(16.0f);
+    verRow->addView(vk::makeIconTile("download", vk::kTeal, 42.0f));
+    auto* vt = new a::Box(a::Axis::COLUMN);
+    vt->setGrow(1.0f);
+    vt->setGap(3.0f);
+    vt->addView(vk::makeTitle("Version Fortnite / patchs", 16.5f, vk::kInk));
+    vt->addView(vk::makeLabel("Patchs FortPatcher-NX commutables (mode serveur privé)", 12.5f, vk::kInkSoft, true));
+    verRow->addView(vt);
+    optionsVersionVal_ = vk::makeLabel(selectedPatchLabel(config_), 13.5f, vk::kTeal, true);
+    verRow->addView(optionsVersionVal_);
+    verRow->addView(chevron());
+    verRow->registerClickAction([this](a::View*) {
+        showPage(PAGE_VERSIONS);
+        return true;
+    });
+    page->addView(verRow);
+
     auto* row = new vk::GlassCard(16.0f, true);
+    row->setMarginTop(10.0f);
     row->setMinHeight(86.0f);
     row->setPadding(16.0f, 22.0f, 16.0f, 20.0f);
     row->setGap(16.0f);
@@ -730,8 +784,15 @@ a::Box* AlkuoneActivity::makeServerCard(const BackendInfo& info, bool forBackend
         launcherTag = "Retilted";
     } else if (info.kind == "neonite") {
         launcherTag = "Neonite";
+    } else if (info.kind == "game") {
+        launcherTag = "Jeu";
+    } else if (info.kind == "unknown") {
+        launcherTag = "LAN";
     }
     top->addView(new vk::StatusPill(launcherTag, vk::kIce));
+    if (info.hasGameServer && info.gamePort > 0) {
+        top->addView(new vk::StatusPill("Jeu :" + std::to_string(info.gamePort), vk::kTeal));
+    }
     top->addView(growSpacer());
     top->addView(new vk::StatusPill(info.statusText, accent));
     card->addView(top);
@@ -752,7 +813,8 @@ a::Box* AlkuoneActivity::makeServerCard(const BackendInfo& info, bool forBackend
     auto* testBtn = new vk::AuroraButton("Tester XMPP/MCP", false, "bolt", 38.0f);
     testBtn->setWidth(182.0f);
     testBtn->registerClickAction([this, info](a::View*) {
-        testBackendConnection(info.ip, info.httpPort > 0 ? info.httpPort : 3551, info.wsPort > 0 ? info.wsPort : 80);
+        testBackendConnection(info.ip, info.httpPort > 0 ? info.httpPort : (info.gamePort > 0 ? info.gamePort : 3551),
+                              info.wsPort > 0 ? info.wsPort : 80);
         return true;
     });
     actions->addView(testBtn);
@@ -992,7 +1054,7 @@ a::Box* AlkuoneActivity::buildInfoPage() {
     texts->setGrow(1.0f);
     texts->setGap(4.0f);
     auto* infoWordmark = new a::Image();
-    infoWordmark->setImageFromRes("img/alcyone_wordmark.png");
+    infoWordmark->setImageFromRes("img/alkuone_wordmark.png");
     infoWordmark->setWidth(164.0f);
     infoWordmark->setHeight(44.0f);
     infoWordmark->setScalingType(a::ImageScalingType::FIT);
@@ -1014,10 +1076,12 @@ a::Box* AlkuoneActivity::buildInfoPage() {
         l->setLineHeight(1.35f);
         body->addView(l);
     };
-    para("Alkuone prépare Fortnite Switch pour un backend Reboot local (CoreV2, Retilted, Neonite, LawinServer) : "
-         "patchs NSO FortPatcher-NX (120 fichiers IPS), bypass SSL CA, patch NIFM, redirection hosts Atmosphère et UECommandLine.txt.");
-    para("La connexion Switch -> proxy TLS 443 -> HTTP / MCP / XMPP Matchmaking peut être vérifiée depuis l'onglet Backend.");
-    para("Interface : Aurore · Cadran (GPLv3). Patchs : FortPatcher-NX (MIT), exefs_patches. Référence : FortniteSwitchLatestLauncher.");
+    para("Alkuone propose deux modes de jeu : serveur privé local (backend Reboot : CoreV2, Retilted, Neonite, LawinServer — patchs "
+         "NSO FortPatcher-NX commutables par version, bypass SSL CA, patch NIFM, redirection hosts Atmosphère et UECommandLine.txt) "
+         "ou serveur officiel Epic Games (compte Epic, device auth et AUTH_TYPE=exchangecode, méthode FortniteSwitchLatestLauncher).");
+    para("Le scan réseau détecte tous les backends et serveurs de jeu : ports HTTP 3551, 5595, 8080, 3000, 8000, 80, 443... "
+         "et ports de jeu 7777, 7778, 5595, avec vérification Switch -> proxy TLS 443 -> HTTP / MCP / XMPP Matchmaking.");
+    para("Interface : Aurore · Cadran (GPLv3). Patchs : FortPatcher-NX (MIT), exefs_patches. Références : FortniteSwitchLatestLauncher et FortPatcher-NX.");
     page->addView(body);
 
     page->addView(growSpacer());
@@ -1065,6 +1129,12 @@ a::Box* AlkuoneActivity::buildSettingsPage() {
     a::Label* dummyFiles = nullptr;
     a::Label* dummyDir   = nullptr;
 
+    makeRow("gamepad", vk::kTeal, "Mode de jeu", "Serveur Epic officiel ou serveur privé local", cfgMode_, "", true,
+            [this]() { setPlayMode(isEpicMode(config_) ? "local" : "epic"); });
+    makeRow("globe", vk::kIris, "Compte Epic Games", "Connexion pour les serveurs officiels", cfgEpic_, "", true,
+            [this]() { showPage(PAGE_EPIC); });
+    makeRow("download", vk::kIce, "Version Fortnite (patchs)", "Patchs FortPatcher-NX commutables", cfgVersion_, "", true,
+            [this]() { showPage(PAGE_VERSIONS); });
     makeRow("globe", vk::kIce, "Langue", "Choisis la langue utilisée dans le lanceur", cfgLang_, "Français", true,
             [this]() { cycleLanguage(); });
     makeRow("eye", vk::kIris, "Thème", "Système visuel du lanceur", dummyTheme, "Nuit boréale", false,
@@ -1072,7 +1142,7 @@ a::Box* AlkuoneActivity::buildSettingsPage() {
     makeRow("package", vk::kTeal, "Fichiers internes", "Patchs FortPatcher-NX, SSL, NIFM, hosts et proxy", dummyFiles,
             nullptr, true, [this]() { showPage(PAGE_PATCHES); });
     makeRow("folder", vk::kAmber, "Dossier d'installation", "sdmc:/switch/Alkuone/config.ini", dummyDir,
-            "Patchs & proxy", true, [this]() { startInstall(true); });
+            "Patchs & proxy", true, [this]() { if (isEpicMode(config_)) { showPage(PAGE_EPIC); } else { startInstall(true); } });
     makeRow("server", vk::kTeal, "Adresse du serveur", "IPv4 du backend Reboot", cfgIp_, "", true,
             [this]() { editServerIp(); });
     makeRow("user", vk::kIce, "Profil Reboot", "Avatar, nom du compte et fond de lobby", cfgUser_, "", true,
@@ -1107,7 +1177,7 @@ a::Box* AlkuoneActivity::buildPatchesPage() {
         const char* detail;
     };
     const RowDef rows[5] = {
-        { "download", vk::kTeal, "Patchs Fortnite (NSO)", "Fichiers IPS officiels FortPatcher-NX · 120 versions" },
+        { "download", vk::kTeal, "Patchs Fortnite (NSO)", "Fichiers IPS officiels FortPatcher-NX commutables" },
         { "shield", vk::kIce, "Bypass SSL CA", "Sysmodule ssl · accepte le certificat du proxy 443" },
         { "bolt", vk::kAmber, "Patch NIFM", "Désactive le test de connexion de la console" },
         { "globe", vk::kIris, "Redirection hosts", "Redirige *.epicgames.com vers le serveur" },
@@ -1126,7 +1196,9 @@ a::Box* AlkuoneActivity::buildPatchesPage() {
         texts->addView(vk::makeTitle(rows[i].title, 15.0f, vk::kInk));
         a::Label* detail = vk::makeLabel(rows[i].detail, 12.0f, vk::kInkSoft, true);
         texts->addView(detail);
-        if (i == 3) {
+        if (i == 0) {
+            patchFortniteDetail_ = detail;
+        } else if (i == 3) {
             hostsDetail_ = detail;
         } else if (i == 4) {
             cmdDetail_ = detail;
@@ -1247,21 +1319,14 @@ a::Box* AlkuoneActivity::buildProfilePage() {
     head->setPadding(16.0f, 20.0f, 16.0f, 20.0f);
     head->setGap(16.0f);
 
-    auto* avFrame = new a::Box(a::Axis::ROW);
-    avFrame->setWidth(72.0f);
-    avFrame->setHeight(72.0f);
-    avFrame->setCornerRadius(36.0f);
-    avFrame->setBackgroundLinearGradient(vk::kTeal, vk::kIris, a::ViewBackground::HORIZONTAL_LINEAR);
-    avFrame->setAlignItems(a::AlignItems::CENTER);
-    avFrame->setJustifyContent(a::JustifyContent::CENTER);
-    profileAvatarImg_ = new a::Image();
-    profileAvatarImg_->setWidth(66.0f);
-    profileAvatarImg_->setHeight(66.0f);
-    profileAvatarImg_->setCornerRadius(33.0f);
+    profileAvatarImg_ = new vk::RoundedImage();
+    profileAvatarImg_->setWidth(72.0f);
+    profileAvatarImg_->setHeight(72.0f);
+    profileAvatarImg_->setCornerRadius(36.0f);
+    profileAvatarImg_->setRing(vk::kTeal, vk::kIris, 3.0f);
     profileAvatarImg_->setScalingType(a::ImageScalingType::FILL);
     profileAvatarImg_->setImageFromRes(std::string("img/avatars/") + config_.avatar);
-    avFrame->addView(profileAvatarImg_);
-    head->addView(avFrame);
+    head->addView(profileAvatarImg_);
 
     auto* ht = new a::Box(a::Axis::COLUMN);
     ht->setGrow(1.0f);
@@ -1313,7 +1378,7 @@ a::Box* AlkuoneActivity::buildProfilePage() {
             tile->setHeight(76.0f);
             tile->setPadding(4.0f, 4.0f, 4.0f, 4.0f);
             tile->setJustifyContent(a::JustifyContent::CENTER);
-            auto* img = new a::Image();
+            auto* img = new vk::RoundedImage();
             img->setWidth(66.0f);
             img->setHeight(66.0f);
             img->setCornerRadius(10.0f);
@@ -1344,7 +1409,7 @@ a::Box* AlkuoneActivity::buildProfilePage() {
     auto* lobbyRow = new a::Box(a::Axis::ROW);
     lobbyRow->setGap(8.0f);
     static const char* kLobbies[] = {
-        "alcyone", "classic", "season2", "season4", "season5", "season6", "winterfest",
+        "alkuone", "classic", "season2", "season4", "season5", "season6", "winterfest",
     };
     for (const char* id : kLobbies) {
         std::string full  = std::string(id) + ".jpg";
@@ -1354,7 +1419,7 @@ a::Box* AlkuoneActivity::buildProfilePage() {
         card->setHeight(64.0f);
         card->setPadding(3.0f, 3.0f, 3.0f, 3.0f);
         card->setJustifyContent(a::JustifyContent::CENTER);
-        auto* img = new a::Image();
+        auto* img = new vk::RoundedImage();
         img->setWidth(92.0f);
         img->setHeight(58.0f);
         img->setCornerRadius(8.0f);
@@ -1370,6 +1435,165 @@ a::Box* AlkuoneActivity::buildProfilePage() {
     page->addView(lobbyRow);
 
     page->addView(growSpacer());
+    return page;
+}
+
+// ---------------------------------------------------------------------------
+// Epic account (official Epic Games servers)
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildEpicPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+
+    auto* card = new vk::GlassCard(18.0f, false, a::Axis::COLUMN, true);
+    card->setAlignItems(a::AlignItems::STRETCH);
+    card->setPadding(22.0f, 26.0f, 22.0f, 26.0f);
+    card->setGap(12.0f);
+
+    auto* top = new a::Box(a::Axis::ROW);
+    top->setAlignItems(a::AlignItems::CENTER);
+    top->setGap(14.0f);
+    top->addView(vk::makeIconTile("globe", vk::kIris, 46.0f));
+    auto* titles = new a::Box(a::Axis::COLUMN);
+    titles->setGrow(1.0f);
+    titles->setGap(2.0f);
+    titles->addView(vk::makeTitle("Compte Epic Games", 22.0f, vk::kInk));
+    titles->addView(vk::makeLabel("Fortnite actuel sur les serveurs officiels Epic", 12.5f, vk::kInkSoft, true));
+    top->addView(titles);
+    epicStatusPill_ = new vk::StatusPill("Non connecté", vk::kAmber);
+    top->addView(epicStatusPill_);
+    card->addView(top);
+
+    epicAccount_ = vk::makeTitle("Aucun compte connecté", 17.0f, vk::kInk);
+    card->addView(epicAccount_);
+    epicHint_ = vk::makeLabel("Connecte ton compte Epic depuis un téléphone ou un PC : Alkuone te donne un lien et un code à valider.", 13.0f, vk::kInkSoft);
+    epicHint_->setLineHeight(1.35f);
+    card->addView(epicHint_);
+
+    auto* codeCard = new vk::GlassCard(14.0f, false, a::Axis::COLUMN);
+    codeCard->setAlignItems(a::AlignItems::STRETCH);
+    codeCard->setPadding(14.0f, 18.0f, 14.0f, 18.0f);
+    codeCard->setGap(6.0f);
+    codeCard->addView(vk::makeLabel("LIEN DE CONNEXION EPIC", 10.5f, vk::kInkMuted, true));
+    epicUrl_ = vk::makeLabel("—", 14.0f, vk::kIce);
+    epicUrl_->setLineHeight(1.25f);
+    codeCard->addView(epicUrl_);
+    epicCode_ = vk::makeLabel("", 13.0f, vk::kInkSoft, true);
+    codeCard->addView(epicCode_);
+    card->addView(codeCard);
+
+    auto* actions = new a::Box(a::Axis::ROW);
+    actions->setGap(10.0f);
+    actions->setMarginTop(2.0f);
+    epicLoginBtn_ = new vk::AuroraButton("Se connecter à Epic", true, "globe", 48.0f);
+    epicLoginBtn_->setWidth(260.0f);
+    epicLoginBtn_->registerClickAction([this](a::View*) {
+        startEpicLogin();
+        return true;
+    });
+    actions->addView(epicLoginBtn_);
+    epicLogoutBtn_ = new vk::AuroraButton("Déconnecter", false, "restore", 48.0f);
+    epicLogoutBtn_->setWidth(174.0f);
+    epicLogoutBtn_->registerClickAction([this](a::View*) {
+        startEpicLogout();
+        return true;
+    });
+    actions->addView(epicLogoutBtn_);
+    actions->addView(growSpacer());
+    auto* backBtn = new vk::AuroraButton("Retour à Home", false, "chevron-left", 44.0f);
+    backBtn->setWidth(180.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_PLAY);
+        return true;
+    });
+    actions->addView(backBtn);
+    card->addView(actions);
+    page->addView(card);
+
+    auto* note = new vk::GlassCard(14.0f, false, a::Axis::COLUMN);
+    note->setAlignItems(a::AlignItems::STRETCH);
+    note->setPadding(14.0f, 20.0f, 14.0f, 20.0f);
+    note->setGap(6.0f);
+    note->setMarginTop(12.0f);
+    note->addView(vk::makeTitle("Comment ça marche", 16.0f, vk::kInk));
+    auto addNote = [&](const char* t) {
+        auto* l = vk::makeLabel(t, 13.0f, vk::kInkSoft);
+        l->setLineHeight(1.35f);
+        note->addView(l);
+    };
+    addNote("1. Alkuone ouvre la page de connexion Epic : valide le code depuis ton téléphone ou ton PC.");
+    addNote("2. Alkuone enregistre une authentification d'appareil (device auth) sur la carte SD.");
+    addNote("3. Au lancement, il échange ce jeton contre un code de connexion et écrit UECommandLine.txt avec AUTH_TYPE=exchangecode (méthode FortniteSwitchLatestLauncher).");
+    addNote("Le mode Epic retire la redirection hosts, le bypass SSL et le patch NIFM. Seuls les patchs Fortnite FortPatcher-NX restent installés.");
+    page->addView(note);
+    page->addView(growSpacer());
+    return page;
+}
+
+// ---------------------------------------------------------------------------
+// Version picker (switchable FortPatcher-NX patches)
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildVersionsPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+
+    auto* head = new a::Box(a::Axis::ROW);
+    head->setAlignItems(a::AlignItems::CENTER);
+    head->setGap(10.0f);
+    head->setMarginBottom(10.0f);
+    versionsCurrent_ = vk::makeLabel("", 13.0f, vk::kInkSoft, true);
+    versionsCurrent_->setGrow(1.0f);
+    head->addView(versionsCurrent_);
+    auto* backBtn = new vk::AuroraButton("Retour", false, "chevron-left", 44.0f);
+    backBtn->setWidth(132.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_PLAY_OPTIONS);
+        return true;
+    });
+    head->addView(backBtn);
+    page->addView(head);
+
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    versionsList_ = new a::Box(a::Axis::COLUMN);
+    versionsList_->setGap(8.0f);
+    scroll->setContentView(versionsList_);
+    page->addView(scroll);
+
+    versionButtons_.clear();
+    auto addVersionBtn = [this](a::Box* target, const std::string& label, const std::string& value, float width) {
+        auto* btn = new vk::AuroraButton(label, false, nullptr, 44.0f);
+        btn->setWidth(width);
+        btn->registerClickAction([this, value](a::View*) {
+            config_.patchVersion = value;
+            addLog(LogSource::PATCHES, "Version Fortnite (patchs) : " +
+                                            (value == "all" ? std::string("toutes versions") : value));
+            saveConfig();
+            return true;
+        });
+        target->addView(btn);
+        versionButtons_.emplace_back(value, btn);
+    };
+    auto* allRow = new a::Box(a::Axis::ROW);
+    allRow->setGap(8.0f);
+    addVersionBtn(allRow, "Toutes versions (auto)", "all", 250.0f);
+    versionsList_->addView(allRow);
+
+    const auto& versions = availablePatchVersions();
+    const int perRow = 6;
+    const float btnW = 136.0f;
+    for (size_t base = 0; base < versions.size(); base += static_cast<size_t>(perRow)) {
+        auto* row = new a::Box(a::Axis::ROW);
+        row->setGap(8.0f);
+        for (size_t i = base; i < base + static_cast<size_t>(perRow) && i < versions.size(); ++i) {
+            addVersionBtn(row, versions[i].version, versions[i].version, btnW);
+        }
+        versionsList_->addView(row);
+    }
+    if (versions.empty()) {
+        versionsList_->addView(vk::makeLabel("Liste des versions indisponible (romfs:/patches_versions.txt).", 13.0f,
+                                             vk::kInkMuted, true));
+    }
     return page;
 }
 
@@ -1400,7 +1624,10 @@ void AlkuoneActivity::showPage(int page) {
             pageBox_[i]->setVisibility(i == page ? a::Visibility::VISIBLE : a::Visibility::GONE);
         }
     }
-    int navIdx = page < kNavCount ? page : (page == PAGE_PLAY_OPTIONS ? PAGE_PLAY : PAGE_SETTINGS);
+    int navIdx = page < kNavCount ? page
+                                   : ((page == PAGE_PLAY_OPTIONS || page == PAGE_EPIC || page == PAGE_VERSIONS)
+                                          ? PAGE_PLAY
+                                          : PAGE_SETTINGS);
     for (int i = 0; i < kNavCount; ++i) {
         if (nav_[i] != nullptr) {
             nav_[i]->setSelected(i == navIdx);
@@ -1414,8 +1641,13 @@ void AlkuoneActivity::showPage(int page) {
 }
 
 void AlkuoneActivity::refreshAll() {
-    status_       = checkStatus(config_);
-    allInstalled_ = status_.fortnite && status_.ca && status_.nifm && status_.hosts && status_.cmdline;
+    status_ = checkStatus(config_);
+    if (isEpicMode(config_)) {
+        // Official servers: Fortnite NSO patches installed, local redirections removed.
+        allInstalled_ = status_.fortnite && !status_.ca && !status_.nifm && !status_.hosts;
+    } else {
+        allInstalled_ = status_.fortnite && status_.ca && status_.nifm && status_.hosts && status_.cmdline;
+    }
     addLog(LogSource::LAUNCHER, std::string("Patch status: fortnite=") + (status_.fortnite ? "yes" : "no") +
                                      " ca=" + (status_.ca ? "yes" : "no") +
                                      " nifm=" + (status_.nifm ? "yes" : "no") +
@@ -1445,6 +1677,10 @@ void AlkuoneActivity::refreshAll() {
     refreshOtaPage();
     traceLog("refreshAll: profile page");
     refreshProfilePage();
+    traceLog("refreshAll: epic page");
+    refreshEpicPage();
+    traceLog("refreshAll: versions page");
+    refreshVersionsPage();
     traceLog("refreshAll: done");
 }
 
@@ -1507,58 +1743,122 @@ void AlkuoneActivity::refreshNetwork() {
 
 void AlkuoneActivity::refreshPlayPage() {
     traceLog("refreshPlayPage: start");
+    const bool epic = isEpicMode(config_);
+    const bool epicLogged = epicAuth_.valid();
+    const std::string epicName = epicAuth_.displayName.empty() ? std::string("Epic") : epicAuth_.displayName;
+
+    if (heroKicker_ != nullptr) {
+        heroKicker_->setText(epic ? "MODE DE JEU · SERVEUR ÉPIC OFFICIEL" : "MODE DE JEU · SERVEUR PRIVÉ LOCAL");
+        heroKicker_->setTextColor(epic ? vk::kIce : vk::kTeal);
+    }
+    if (heroSub_ != nullptr) {
+        if (epic) {
+            heroSub_->setText("Fortnite actuel · serveur officiel Epic Games");
+        } else {
+            heroSub_->setText("FortPatcher-NX · " + selectedPatchLabel(config_) + " · " +
+                              std::to_string(availablePatchVersions().size()) + " versions");
+        }
+    }
+    if (modeEpicBtn_ != nullptr) {
+        modeEpicBtn_->setPrimary(epic);
+    }
+    if (modeLocalBtn_ != nullptr) {
+        modeLocalBtn_->setPrimary(!epic);
+    }
+    if (playScanMini_ != nullptr) {
+        playScanMini_->setVisibility(epic ? a::Visibility::GONE : a::Visibility::VISIBLE);
+    }
+
     const std::string bLabel = config_.backendName.empty() ? config_.serverIp : (config_.backendName + " · " + config_.serverIp);
     if (playBackendBtn_ != nullptr) {
-        if (backends_.size() > 1) {
+        if (epic) {
+            playBackendBtn_->setText(epicLogged ? ("Compte Epic : " + epicName) : "Compte Epic : se connecter");
+        } else if (backends_.size() > 1) {
             playBackendBtn_->setText(bLabel + " (" + std::to_string(backends_.size()) + ")");
         } else {
             playBackendBtn_->setText(bLabel);
         }
     }
     if (playStatusPill_ != nullptr) {
-        playStatusPill_->set(allInstalled_ ? "Prêt à jouer" : "Patchs requis",
-                             allInstalled_ ? vk::kTeal : vk::kAmber);
+        if (epic) {
+            if (!allInstalled_) {
+                playStatusPill_->set("Préparation requise", vk::kAmber);
+            } else if (!epicLogged) {
+                playStatusPill_->set("Compte Epic requis", vk::kAmber);
+            } else {
+                playStatusPill_->set("Prêt à jouer (Epic)", vk::kTeal);
+            }
+        } else {
+            playStatusPill_->set(allInstalled_ ? "Prêt à jouer" : "Patchs requis",
+                                 allInstalled_ ? vk::kTeal : vk::kAmber);
+        }
     }
     if (playStatusSub_ != nullptr) {
-        playStatusSub_->setText(allInstalled_ ? "Redirection active vers " + config_.serverIp
-                                              : "Clique Installer patchs & proxy");
+        if (epic) {
+            if (!allInstalled_) {
+                playStatusSub_->setText("Prépare le mode Epic : patchs Fortnite, sans redirection");
+            } else if (!epicLogged) {
+                playStatusSub_->setText("Connecte ton compte Epic Games pour jouer en ligne");
+            } else if (status_.cmdline) {
+                playStatusSub_->setText("Serveur officiel Epic · " + epicName);
+            } else {
+                playStatusSub_->setText("Serveur officiel Epic · jeton renouvelé au lancement");
+            }
+        } else {
+            playStatusSub_->setText(allInstalled_ ? "Redirection active vers " + config_.serverIp
+                                                  : "Clique Installer patchs & proxy");
+        }
     }
     if (playInstallBtn_ != nullptr) {
-        playInstallBtn_->setText(installBusy_ ? "Installation en cours…" : "Installer patchs & proxy");
+        playInstallBtn_->setText(installBusy_ ? "Préparation en cours…"
+                                              : (epic ? "Préparer le mode Epic" : "Installer patchs & proxy"));
     }
     if (playAvatarImg_ != nullptr && !config_.avatar.empty()) {
         playAvatarImg_->setImageFromRes("img/avatars/" + config_.avatar);
     }
     if (playUserVal_ != nullptr) {
-        playUserVal_->setText(effectiveUsername(config_));
+        playUserVal_->setText(epic ? (epicLogged ? epicName : std::string("Non connecté")) : effectiveUsername(config_));
     }
     if (playPassVal_ != nullptr) {
-        playPassVal_->setText(config_.password.empty() ? "(défaut)" : "••••••••");
+        playPassVal_->setText(epic ? (epicLogged ? std::string("Compte Epic") : std::string("—"))
+                                   : (config_.password.empty() ? std::string("(défaut)") : std::string("••••••••")));
     }
 
     if (stripServersVal_ != nullptr) {
-        stripServersVal_->setText(backends_.empty() ? "Off" : std::to_string(backends_.size()) + " actif(s)");
+        stripServersVal_->setText(epic ? "Epic"
+                                       : (backends_.empty() ? "Off" : std::to_string(backends_.size()) + " actif(s)"));
     }
     if (stripServersSub_ != nullptr) {
-        stripServersSub_->setText(backends_.empty() ? "Scanner dans Serveurs" : "LAN détecté");
+        stripServersSub_->setText(epic ? "Serveur officiel"
+                                       : (backends_.empty() ? "Scanner dans Serveurs" : "LAN détecté"));
     }
     if (stripBackendVal_ != nullptr) {
-        stripBackendVal_->setText(config_.backendName.empty() ? "Configuré" : config_.backendName);
+        stripBackendVal_->setText(epic ? "Compte Epic"
+                                       : (config_.backendName.empty() ? "Configuré" : config_.backendName));
     }
     if (stripBackendSub_ != nullptr) {
-        stripBackendSub_->setText(config_.serverIp + ":" + std::to_string(config_.backendPort));
+        stripBackendSub_->setText(epic ? (epicLogged ? epicName : std::string("Non connecté"))
+                                       : (config_.serverIp + ":" + std::to_string(config_.backendPort)));
     }
     if (stripPatchesVal_ != nullptr) {
-        stripPatchesVal_->setText(allInstalled_ ? "Installés" : "Incomplets");
+        stripPatchesVal_->setText(allInstalled_ ? "Prêts" : "Incomplets");
     }
     if (stripPatchesSub_ != nullptr) {
-        stripPatchesSub_->setText(allInstalled_ ? "120 IPS + SSL + NIFM" : "Requis avant Play");
+        if (epic) {
+            stripPatchesSub_->setText(allInstalled_ ? "NSO FortPatcher · sans redirection" : "Prépare le mode Epic");
+        } else {
+            stripPatchesSub_->setText(allInstalled_ ? (std::to_string(status_.fortniteExpected) + " IPS + SSL + NIFM")
+                                                    : "Requis avant Play");
+        }
     }
     if (stripXmppVal_ != nullptr) {
-        stripXmppVal_->setText(hasReport_ ? ((lastReport_.xmppOk && lastReport_.mcpOk) ? "OK" : "Partiel") : "—");
+        stripXmppVal_->setText(epic ? "Officiel"
+                                    : (hasReport_ ? ((lastReport_.xmppOk && lastReport_.mcpOk) ? "OK" : "Partiel") : "—"));
     }
     if (stripXmppSub_ != nullptr) {
-        stripXmppSub_->setText(hasReport_ ? (lastReport_.proxyReachable ? "Proxy TLS 443 OK" : "Proxy 443 absent") : "Non testé");
+        stripXmppSub_->setText(epic ? "Epic Games"
+                                    : (hasReport_ ? (lastReport_.proxyReachable ? "Proxy TLS 443 OK" : "Proxy 443 absent")
+                                                  : "Non testé"));
     }
 
     if (recentLogsBox_ != nullptr) {
@@ -1582,6 +1882,9 @@ void AlkuoneActivity::refreshPlayOptionsPage() {
     if (optionsArgsVal_ != nullptr) {
         std::string extra = trim(config_.customArgs);
         optionsArgsVal_->setText(extra.empty() ? "Aucun" : extra);
+    }
+    if (optionsVersionVal_ != nullptr) {
+        optionsVersionVal_->setText(selectedPatchLabel(config_));
     }
 }
 
@@ -1651,7 +1954,7 @@ void AlkuoneActivity::refreshBackendPage() {
         backendProgressCard_->setVisibility(scanBusy_ ? a::Visibility::VISIBLE : a::Visibility::GONE);
         if (scanBusy_) {
             if (backendProgressLabel_ != nullptr) {
-                backendProgressLabel_->setText("Recherche Retilted / CoreV2 / Neonite / Reboot · " +
+                backendProgressLabel_->setText("Recherche de tous les backends & serveurs de jeu · " +
                                                std::to_string(scanPercent_) + " %");
             }
             if (backendBar_ != nullptr) {
@@ -1697,6 +2000,16 @@ void AlkuoneActivity::refreshLogsPage() {
 }
 
 void AlkuoneActivity::refreshSettingsPage() {
+    if (cfgMode_ != nullptr) {
+        cfgMode_->setText(isEpicMode(config_) ? "Serveur Epic officiel" : "Serveur privé local");
+    }
+    if (cfgVersion_ != nullptr) {
+        cfgVersion_->setText(selectedPatchLabel(config_));
+    }
+    if (cfgEpic_ != nullptr) {
+        cfgEpic_->setText(epicAuth_.valid() ? (epicAuth_.displayName.empty() ? std::string("Connecté") : epicAuth_.displayName)
+                                            : std::string("Non connecté"));
+    }
     if (cfgLang_ != nullptr) {
         cfgLang_->setText(config_.language == "en" ? "English" : "Français");
     }
@@ -1715,40 +2028,130 @@ void AlkuoneActivity::refreshSettingsPage() {
 }
 
 void AlkuoneActivity::refreshPatchesPage() {
+    const bool epic = isEpicMode(config_);
     if (patchPill_[0] != nullptr) {
         patchPill_[0]->set(status_.fortnite ? "Installés" : "Absents", status_.fortnite ? vk::kTeal : vk::kAmber);
     }
     if (patchPill_[1] != nullptr) {
-        patchPill_[1]->set(status_.ca ? "Installé" : "Absent", status_.ca ? vk::kTeal : vk::kAmber);
+        if (epic) {
+            patchPill_[1]->set(status_.ca ? "Présent" : "Retiré", status_.ca ? vk::kAmber : vk::kTeal);
+        } else {
+            patchPill_[1]->set(status_.ca ? "Installé" : "Absent", status_.ca ? vk::kTeal : vk::kAmber);
+        }
     }
     if (patchPill_[2] != nullptr) {
-        patchPill_[2]->set(status_.nifm ? "Installé" : "Absent", status_.nifm ? vk::kTeal : vk::kAmber);
+        if (epic) {
+            patchPill_[2]->set(status_.nifm ? "Présent" : "Retiré", status_.nifm ? vk::kAmber : vk::kTeal);
+        } else {
+            patchPill_[2]->set(status_.nifm ? "Installé" : "Absent", status_.nifm ? vk::kTeal : vk::kAmber);
+        }
     }
     if (patchPill_[3] != nullptr) {
-        patchPill_[3]->set(status_.hosts ? "Active" : "Inactive", status_.hosts ? vk::kTeal : vk::kAmber);
+        if (epic) {
+            patchPill_[3]->set(status_.hosts ? "Active" : "Retirée", status_.hosts ? vk::kAmber : vk::kTeal);
+        } else {
+            patchPill_[3]->set(status_.hosts ? "Active" : "Inactive", status_.hosts ? vk::kTeal : vk::kAmber);
+        }
     }
     if (patchPill_[4] != nullptr) {
-        patchPill_[4]->set(status_.cmdline ? "Configurée" : "Absente", status_.cmdline ? vk::kTeal : vk::kAmber);
+        if (epic) {
+            patchPill_[4]->set(status_.cmdline ? "Épic" : "Au lancement", status_.cmdline ? vk::kTeal : vk::kInkMuted);
+        } else {
+            patchPill_[4]->set(status_.cmdline ? "Configurée" : "Absente", status_.cmdline ? vk::kTeal : vk::kAmber);
+        }
+    }
+    if (patchFortniteDetail_ != nullptr) {
+        patchFortniteDetail_->setText("Fichiers IPS officiels FortPatcher-NX · " + selectedPatchLabel(config_));
     }
     if (hostsDetail_ != nullptr) {
-        hostsDetail_->setText("Redirige *.epicgames.com vers " + config_.serverIp);
+        hostsDetail_->setText(epic ? "Retirée : Fortnite joint les serveurs officiels"
+                                   : "Redirige *.epicgames.com vers " + config_.serverIp);
     }
     if (cmdDetail_ != nullptr) {
-        cmdDetail_->setText("UECommandLine.txt · compte " + effectiveUsername(config_));
+        cmdDetail_->setText(epic ? "UECommandLine.txt · AUTH_TYPE=exchangecode (compte Epic)"
+                                 : "UECommandLine.txt · compte " + effectiveUsername(config_));
     }
     if (installBtn_ != nullptr) {
-        installBtn_->setText(installBusy_ ? "Installation en cours…" : "Installer patchs & proxy");
+        installBtn_->setText(installBusy_ ? "Installation en cours…"
+                                          : (epic ? "Préparer le mode Epic" : "Installer patchs & proxy"));
     }
     if (installInfo_ != nullptr) {
         if (installBusy_) {
             installInfo_->setText("Ne quitte pas Alkuone pendant l'installation.");
             installInfo_->setTextColor(vk::kIce);
         } else if (allInstalled_) {
-            installInfo_->setText("Tous les patchs sont installés.");
+            installInfo_->setText(epic ? "Mode Epic prêt : patchs Fortnite installés, redirections retirées."
+                                       : "Tous les patchs sont installés.");
             installInfo_->setTextColor(vk::kInkMuted);
         } else {
-            installInfo_->setText("Des patchs manquent : appuie sur Installer patchs & proxy.");
+            installInfo_->setText(epic ? "Appuie sur Préparer le mode Epic pour retirer les redirections locales."
+                                       : "Des patchs manquent : appuie sur Installer patchs & proxy.");
             installInfo_->setTextColor(vk::kInkMuted);
+        }
+    }
+}
+
+void AlkuoneActivity::refreshEpicPage() {
+    const bool valid = epicAuth_.valid();
+    if (epicStatusPill_ != nullptr) {
+        if (epicBusy_) {
+            epicStatusPill_->set(epicDeviceCode_.empty() ? "Connexion…" : "En attente", vk::kIce);
+        } else if (valid) {
+            epicStatusPill_->set("Connecté", vk::kTeal);
+        } else {
+            epicStatusPill_->set("Non connecté", vk::kAmber);
+        }
+    }
+    if (epicAccount_ != nullptr) {
+        if (valid) {
+            epicAccount_->setText("Connecté : " + (epicAuth_.displayName.empty() ? std::string("Epic") : epicAuth_.displayName));
+        } else {
+            epicAccount_->setText(epicBusy_ ? "Connexion en cours…" : "Aucun compte connecté");
+        }
+    }
+    if (epicUrl_ != nullptr) {
+        if (!epicUrlText_.empty()) {
+            epicUrl_->setText(epicUrlText_);
+        } else if (valid) {
+            epicUrl_->setText("Compte déjà connecté — relance la connexion pour changer de compte.");
+        } else {
+            epicUrl_->setText("—");
+        }
+    }
+    if (epicCode_ != nullptr) {
+        epicCode_->setText(epicUserCode_.empty() ? "" : ("Code à valider : " + epicUserCode_));
+    }
+    if (epicHint_ != nullptr) {
+        if (!epicError_.empty()) {
+            epicHint_->setText("Erreur : " + epicError_);
+            epicHint_->setTextColor(vk::kCoral);
+        } else if (epicBusy_ && !epicDeviceCode_.empty()) {
+            epicHint_->setText("En attente de validation sur epicgames.com… La page se met à jour automatiquement.");
+            epicHint_->setTextColor(vk::kIce);
+        } else {
+            epicHint_->setText("Connecte ton compte Epic depuis un téléphone ou un PC : Alkuone te donne un lien et un code à valider.");
+            epicHint_->setTextColor(vk::kInkSoft);
+        }
+    }
+    if (epicLoginBtn_ != nullptr) {
+        epicLoginBtn_->setVisibility(epicBusy_ ? a::Visibility::GONE : a::Visibility::VISIBLE);
+        epicLoginBtn_->setText(valid ? "Reconnecter un compte Epic" : "Se connecter à Epic");
+    }
+    if (epicLogoutBtn_ != nullptr) {
+        epicLogoutBtn_->setVisibility((!epicBusy_ && valid) ? a::Visibility::VISIBLE : a::Visibility::GONE);
+    }
+}
+
+void AlkuoneActivity::refreshVersionsPage() {
+    if (versionsCurrent_ != nullptr) {
+        versionsCurrent_->setText("Version active : " + selectedPatchLabel(config_) + " · " +
+                                  std::to_string(availablePatchVersions().size()) + " versions FortPatcher-NX");
+    }
+    const std::string current = toLower(trim(config_.patchVersion)).empty() ? std::string("all")
+                                                                            : toLower(trim(config_.patchVersion));
+    for (const auto& entry : versionButtons_) {
+        if (entry.second != nullptr) {
+            entry.second->setPrimary(entry.first == current);
         }
     }
 }
@@ -1852,6 +2255,43 @@ void AlkuoneActivity::saveConfig() {
     cu::notify("Configuration enregistrée", cu::Toast::Done);
 }
 
+void AlkuoneActivity::setPlayMode(const std::string& mode) {
+    if (mode != "local" && mode != "epic") {
+        return;
+    }
+    if (toLower(trim(config_.playMode)) == mode) {
+        return;
+    }
+    config_.playMode = mode;
+    addLog(LogSource::LAUNCHER, mode == "epic" ? "Mode de jeu : serveur Epic officiel"
+                                                 : "Mode de jeu : serveur prive local");
+    bool needReboot = false;
+    if (mode == "epic") {
+        // Switch to the official servers right away: install Fortnite NSO patches and
+        // remove the hosts redirection, the SSL CA bypass and the NIFM patch.
+        needReboot = status_.ca || status_.nifm || status_.hosts;
+        InstallOutcome out = installEpic(config_, "");
+        for (const auto& l : out.log) {
+            addLog(LogSource::PATCHES, l);
+        }
+        if (!out.ok) {
+            saveConfig();
+            cu::error("Mode Epic", joinLines(out.log));
+            return;
+        }
+    } else {
+        // Back to local: if local patches were already present, point them to the current server.
+        syncInstalled();
+    }
+    saveConfig();
+    if (mode == "epic" && needReboot) {
+        cu::notice("globe", cu::Check::Warn, "Serveur Epic officiel activé",
+                   "Redirections locales retirées (hosts, SSL CA, NIFM).\nRedémarre la console pour que Fortnite joigne les serveurs officiels Epic.");
+    } else {
+        cu::notify(mode == "epic" ? "Serveur Epic officiel active" : "Serveur prive local active", cu::Toast::Done);
+    }
+}
+
 void AlkuoneActivity::syncInstalled() {
     bool hadHosts = false;
     for (const auto& name : listDir(kHostsDir)) {
@@ -1865,13 +2305,15 @@ void AlkuoneActivity::syncInstalled() {
         }
     }
     std::string cmdText;
-    bool hadCmd = readFile(kUeCommandLinePath, cmdText) && cmdText.find("-AUTH_TYPE=epic") != std::string::npos;
+    bool hadCmd = readFile(kUeCommandLinePath, cmdText) &&
+                  (cmdText.find("-AUTH_TYPE=epic") != std::string::npos ||
+                   cmdText.find("-AUTH_TYPE=exchangecode") != std::string::npos);
     std::string err;
-    if (hadHosts && !installHosts(config_.serverIp, err)) {
+    if (hadHosts && !isEpicMode(config_) && !installHosts(config_.serverIp, err)) {
         addLog(LogSource::PATCHES, "Erreur MAJ hosts : " + err);
         cu::error("Redirection", "Mise à jour des hosts impossible :\n" + err);
     }
-    if (hadCmd && !installCommandLine(config_, err)) {
+    if (hadCmd && !isEpicMode(config_) && !installCommandLine(config_, err)) {
         addLog(LogSource::PATCHES, "Erreur MAJ UECommandLine : " + err);
         cu::error("Ligne de commande", "Mise à jour de UECommandLine.txt impossible :\n" + err);
     }
@@ -2003,7 +2445,13 @@ void AlkuoneActivity::search() {
         };
         if (has({ "log", "activ", "console", "journal" })) {
             showPage(PAGE_LOGS);
-        } else if (has({ "backend", "retilted", "corev2", "neonite", "lawin", "xmpp", "mcp" })) {
+        } else if (has({ "epic", "compte epic", "device", "exchange" })) {
+            showPage(PAGE_EPIC);
+        } else if (has({ "version", "patchs", "fortpatcher" })) {
+            showPage(PAGE_VERSIONS);
+        } else if (has({ "mode", "officiel", "prive", "privé" })) {
+            showPage(PAGE_PLAY);
+        } else if (has({ "backend", "retilted", "corev2", "neonite", "lawin", "xmpp", "mcp", "game", "jeu" })) {
             showPage(PAGE_BACKEND);
         } else if (has({ "profil", "profile", "avatar", "lobby" })) {
             showPage(PAGE_PROFILE);
@@ -2042,13 +2490,14 @@ void AlkuoneActivity::startScanBackends() {
     }
     scanBusy_    = true;
     scanPercent_ = 0;
-    addLog(LogSource::BACKEND, "Scan LAN démarré (Retilted / CoreV2 / Neonite / Reboot)");
+    addLog(LogSource::BACKEND, "Scan LAN démarré (tous backends et serveurs de jeu)");
     refreshServersPage();
     refreshBackendPage();
 
     const std::string hint = config_.serverIp;
+    const int preferredPort = config_.backendPort;
     auto alive = root_->aliveToken();
-    a::async([this, alive, hint]() {
+    a::async([this, alive, hint, preferredPort]() {
         auto lastPct = std::make_shared<int>(-1);
         std::vector<BackendInfo> found = scanLocalBackends(hint, [this, alive, lastPct](double frac) {
             int pct = static_cast<int>(frac * 100.0 + 0.5);
@@ -2064,7 +2513,7 @@ void AlkuoneActivity::startScanBackends() {
                 refreshServersPage();
                 refreshBackendPage();
             });
-        });
+        }, preferredPort);
         a::sync([this, alive, found]() {
             if (alive.expired()) {
                 return;
@@ -2072,15 +2521,52 @@ void AlkuoneActivity::startScanBackends() {
             scanBusy_ = false;
             scanDone_ = true;
             backends_ = found;
-            addLog(LogSource::BACKEND, "Scan terminé : " + std::to_string(found.size()) + " backend(s) trouvé(s)");
+            addLog(LogSource::BACKEND, "Scan terminé : " + std::to_string(found.size()) + " serveur(s) trouvé(s)");
             for (const auto& b : found) {
                 addLog(LogSource::BACKEND, b.name + " · " + b.detail);
             }
+            std::string autoNote;
+            if (!found.empty()) {
+                // Auto-select the best detected backend when the configured one was not found
+                // (for example a backend listeniing on a non-standard port like 5595).
+                bool currentFound = false;
+                const BackendInfo* best = nullptr;
+                for (const auto& b : found) {
+                    if (b.ip == config_.serverIp && (b.httpPort == 0 || b.httpPort == config_.backendPort)) {
+                        currentFound = true;
+                    }
+                    if (b.httpPort > 0 && best == nullptr) {
+                        best = &b;
+                    }
+                }
+                if (best == nullptr) {
+                    best = &found[0];
+                }
+                if (!currentFound) {
+                    config_.serverIp    = best->ip;
+                    config_.backendName = best->name;
+                    if (best->httpPort > 0) {
+                        config_.backendPort = best->httpPort;
+                    }
+                    if (best->wsPort > 0) {
+                        config_.wsPort = best->wsPort;
+                    }
+                    config_.save();
+                    syncInstalled();
+                    autoNote = " · selection auto : " + best->name + " " + best->ip + ":" +
+                               std::to_string(config_.backendPort);
+                    addLog(LogSource::BACKEND, "Backend auto-selectionne : " + best->name + " (" + best->ip +
+                                                    ":" + std::to_string(config_.backendPort) + ")");
+                }
+            }
             refreshAll();
             if (found.empty()) {
-                cu::notify("Aucun backend trouvé sur le réseau local", cu::Toast::Refused);
+                cu::notify("Aucun backend ni serveur de jeu trouvé", cu::Toast::Refused);
+            } else if (!autoNote.empty()) {
+                cu::notify(std::to_string(found.size()) + " serveur(s) détecté(s) — " + config_.backendName + " sélectionné",
+                           cu::Toast::Done);
             } else {
-                cu::notify(std::to_string(found.size()) + " backend(s) accessible(s)", cu::Toast::Done);
+                cu::notify(std::to_string(found.size()) + " serveur(s) détecté(s)", cu::Toast::Done);
             }
         });
     });
@@ -2089,8 +2575,14 @@ void AlkuoneActivity::startScanBackends() {
 void AlkuoneActivity::selectBackend(const BackendInfo& info) {
     config_.serverIp    = info.ip;
     config_.backendName = info.name;
-    config_.backendPort = info.httpPort > 0 ? info.httpPort : 3551;
-    config_.wsPort      = info.wsPort > 0 ? info.wsPort : 80;
+    if (info.httpPort > 0) {
+        config_.backendPort = info.httpPort;
+    } else if (config_.backendPort <= 0) {
+        config_.backendPort = 3551;
+    }
+    if (info.wsPort > 0) {
+        config_.wsPort = info.wsPort;
+    }
     if (!config_.save()) {
         cu::error("Configuration", "Impossible de sauvegarder le backend sélectionné.");
         return;
@@ -2101,11 +2593,17 @@ void AlkuoneActivity::selectBackend(const BackendInfo& info) {
     lastReport_.proxyReachable   = info.hasTlsProxy;
     lastReport_.mcpOk            = info.hasMcp;
     lastReport_.xmppOk           = info.hasXmpp;
+    lastReport_.gameServerOk     = info.hasGameServer;
+    lastReport_.httpPort         = config_.backendPort;
+    lastReport_.wsPort           = config_.wsPort;
+    lastReport_.gamePort         = info.gamePort;
     lastReport_.backendName      = info.name;
     hasReport_                   = true;
-    addLog(LogSource::BACKEND, "Backend sélectionné : " + info.name + " (" + info.ip + ")");
+    addLog(LogSource::BACKEND, "Backend sélectionné : " + info.name + " (" + info.ip + ":" +
+                                   std::to_string(config_.backendPort) + ")");
     refreshAll();
-    cu::notify(info.name + " sélectionné (" + info.ip + ")", cu::Toast::Done);
+    cu::notify(info.name + " sélectionné (" + info.ip + ":" + std::to_string(config_.backendPort) + ")",
+               cu::Toast::Done);
 }
 
 void AlkuoneActivity::testBackendConnection(const std::string& ip, int httpPort, int wsPort) {
@@ -2142,6 +2640,59 @@ void AlkuoneActivity::startInstall(bool verifyAfter) {
         return;
     }
     installBusy_ = true;
+
+    if (isEpicMode(config_)) {
+        // Official Epic mode: install Fortnite NSO patches, remove hosts / CA / NIFM redirections
+        // and prepare UECommandLine.txt for the official servers.
+        addLog(LogSource::PATCHES, "Preparation mode Epic (patchs Fortnite, sans redirection locale)");
+        const bool needReboot = status_.ca || status_.nifm || status_.hosts;
+        refreshAll();
+        const Config cfg = config_;
+        const EpicAuth auth = epicAuth_;
+        auto alive = root_->aliveToken();
+        a::async([this, alive, cfg, auth, needReboot]() {
+            std::string err;
+            std::string code;
+            if (auth.valid()) {
+                code = getEpicExchangeCode(auth, err);
+            }
+            InstallOutcome out = installEpic(cfg, code);
+            a::sync([this, alive, out, err, code, needReboot]() {
+                if (alive.expired()) {
+                    return;
+                }
+                installBusy_ = false;
+                for (const auto& l : out.log) {
+                    addLog(LogSource::PATCHES, l);
+                }
+                if (code.empty() && !err.empty()) {
+                    addLog(LogSource::BACKEND, "Epic : " + err);
+                }
+                refreshAll();
+                if (!out.ok) {
+                    cu::error("Échec de la préparation", joinLines(out.log));
+                    return;
+                }
+                std::string rebootNote = needReboot
+                                             ? "\nRedémarre la console pour décharger les redirections locales."
+                                             : "";
+                if (code.empty()) {
+                    cu::notice("globe", cu::Check::Warn, "Mode Epic préparé",
+                               "Redirections locales retirées et patchs Fortnite installés." + rebootNote +
+                                   "\nConnecte ton compte Epic pour jouer sur les serveurs officiels.");
+                    showPage(PAGE_EPIC);
+                } else if (needReboot) {
+                    cu::notice("globe", cu::Check::Warn, "Mode Epic préparé",
+                               "Patchs Fortnite installés et redirections retirées." + rebootNote);
+                } else {
+                    cu::notice("check", cu::Check::Ok, "Mode Epic prêt",
+                               "Fortnite se connectera aux serveurs officiels Epic.");
+                }
+            });
+        });
+        return;
+    }
+
     addLog(LogSource::PATCHES, "Installation des patchs FortPatcher-NX, SSL CA, NIFM, hosts & UECommandLine");
     refreshPlayPage();
     refreshPatchesPage();
@@ -2201,24 +2752,7 @@ void AlkuoneActivity::startRestore() {
         });
 }
 
-void AlkuoneActivity::startLaunch() {
-    if (installBusy_) {
-        return;
-    }
-    if (!isValidIPv4(config_.serverIp)) {
-        cu::error("Lancement impossible", "L'adresse du serveur est invalide.\nOuvre Backend ou Paramètres.");
-        return;
-    }
-
-    InstallOutcome out = installAll(config_);
-    for (const auto& l : out.log) {
-        addLog(LogSource::PATCHES, l);
-    }
-    if (!out.ok) {
-        refreshAll();
-        cu::error("Lancement impossible", joinLines(out.log));
-        return;
-    }
+void AlkuoneActivity::launchFortniteNow() {
     addLog(LogSource::LAUNCHER, "Lancement de Fortnite (010025400AECE000)");
     refreshAll();
 
@@ -2246,6 +2780,200 @@ void AlkuoneActivity::startLaunch() {
             cu::error("Erreur de lancement", buf);
         }
     });
+}
+
+void AlkuoneActivity::startLaunch() {
+    if (installBusy_) {
+        return;
+    }
+
+    if (isEpicMode(config_)) {
+        // Official Epic servers: get a fresh exchange code from the device auth, write
+        // UECommandLine.txt (AUTH_TYPE=exchangecode) and launch Fortnite.
+        if (!epicAuth_.valid()) {
+            cu::error("Lancement impossible",
+                      "Aucun compte Epic connecté.\nOuvre Compte Epic et connecte-toi pour jouer sur les serveurs officiels.");
+            showPage(PAGE_EPIC);
+            return;
+        }
+        installBusy_ = true;
+        addLog(LogSource::LAUNCHER, "Lancement mode Epic : demande du code d'échange");
+        const bool needReboot = status_.ca || status_.nifm || status_.hosts;
+        refreshAll();
+        const Config cfg = config_;
+        const EpicAuth auth = epicAuth_;
+        auto alive = root_->aliveToken();
+        a::async([this, alive, cfg, auth, needReboot]() {
+            std::string err;
+            std::string code = getEpicExchangeCode(auth, err);
+            InstallOutcome out;
+            if (code.empty()) {
+                out.log.push_back("Connexion Epic: ECHEC - " + (err.empty() ? std::string("code indisponible") : err));
+            } else {
+                out = installEpic(cfg, code);
+            }
+            a::sync([this, alive, out, needReboot]() {
+                if (alive.expired()) {
+                    return;
+                }
+                installBusy_ = false;
+                for (const auto& l : out.log) {
+                    addLog(LogSource::PATCHES, l);
+                }
+                if (!out.ok) {
+                    refreshAll();
+                    cu::error("Lancement impossible", joinLines(out.log));
+                    return;
+                }
+                if (needReboot) {
+                    // Atmosphère only unloads hosts / exefs patches on reboot.
+                    refreshAll();
+                    cu::notice("globe", cu::Check::Warn, "Redémarrage requis",
+                               "Redirections locales retirées et compte Epic prêt.\nRedémarre la console, puis relance Alkuone et PLAY pour jouer sur les serveurs officiels Epic.");
+                    return;
+                }
+                launchFortniteNow();
+            });
+        });
+        return;
+    }
+
+    if (!isValidIPv4(config_.serverIp)) {
+        cu::error("Lancement impossible", "L'adresse du serveur est invalide.\nOuvre Backend ou Paramètres.");
+        return;
+    }
+
+    addLog(LogSource::LAUNCHER, "Lancement mode serveur prive local vers " + config_.serverIp + ":" +
+                                     std::to_string(config_.backendPort));
+    InstallOutcome out = installAll(config_);
+    for (const auto& l : out.log) {
+        addLog(LogSource::PATCHES, l);
+    }
+    if (!out.ok) {
+        refreshAll();
+        cu::error("Lancement impossible", joinLines(out.log));
+        return;
+    }
+    launchFortniteNow();
+}
+
+void AlkuoneActivity::startEpicLogin() {
+    if (epicBusy_) {
+        return;
+    }
+    if (!netConnected()) {
+        cu::error("Connexion Epic", "Connecte la Switch à Internet puis réessaie.");
+        return;
+    }
+    epicBusy_ = true;
+    epicError_.clear();
+    epicDeviceCode_.clear();
+    epicUrlText_.clear();
+    epicUserCode_.clear();
+    addLog(LogSource::BACKEND, "Connexion Epic : demande du code d'appareil");
+    refreshAll();
+
+    auto alive = root_->aliveToken();
+    a::async([this, alive]() {
+        EpicDeviceCode dc = startEpicDeviceAuth();
+        a::sync([this, alive, dc]() {
+            if (alive.expired()) {
+                return;
+            }
+            if (!dc.ok) {
+                epicBusy_ = false;
+                epicDeviceCode_.clear();
+                epicUrlText_.clear();
+                epicUserCode_.clear();
+                epicError_ = dc.error.empty() ? std::string("connexion Epic impossible") : dc.error;
+                addLog(LogSource::BACKEND, "Epic : " + epicError_);
+                refreshAll();
+                cu::error("Connexion Epic", epicError_);
+                return;
+            }
+            epicDeviceCode_ = dc.deviceCode;
+            epicUrlText_ = dc.verificationUri;
+            epicUserCode_ = dc.userCode;
+            refreshAll();
+            cu::notice("globe", cu::Check::Info, "Connexion Epic Games",
+                       "Ouvre ce lien sur ton téléphone ou ton PC :\n" + dc.verificationUri +
+                           (dc.userCode.empty() ? "" : "\nCode : " + dc.userCode));
+        });
+        if (!dc.ok) {
+            return;
+        }
+        EpicAuth auth;
+        bool done = false;
+        bool failed = false;
+        std::string failMsg;
+        for (int i = 0; i < 150 && !done; ++i) {
+            bool pending = false;
+            std::string err;
+            if (pollEpicDeviceAuth(dc.deviceCode, auth, pending, err)) {
+                done = true;
+                break;
+            }
+            if (!pending) {
+                failed = true;
+                failMsg = err.empty() ? std::string("connexion Epic impossible") : err;
+                break;
+            }
+            std::this_thread::sleep_for(std::chrono::seconds(2));
+        }
+        if (done) {
+            a::sync([this, alive, auth]() {
+                if (alive.expired()) {
+                    return;
+                }
+                epicBusy_ = false;
+                epicDeviceCode_.clear();
+                epicUrlText_.clear();
+                epicUserCode_.clear();
+                epicError_.clear();
+                epicAuth_ = auth;
+                saveEpicAuth(auth);
+                const std::string name = auth.displayName.empty() ? std::string("Epic") : auth.displayName;
+                addLog(LogSource::BACKEND, "Compte Epic connecté : " + name);
+                refreshAll();
+                cu::notify("Compte Epic connecté : " + name, cu::Toast::Done);
+            });
+        } else {
+            const std::string msg = failed ? failMsg : std::string("délai dépassé — relance la connexion");
+            a::sync([this, alive, msg]() {
+                if (alive.expired()) {
+                    return;
+                }
+                epicBusy_ = false;
+                epicDeviceCode_.clear();
+                epicUrlText_.clear();
+                epicUserCode_.clear();
+                epicError_ = msg;
+                addLog(LogSource::BACKEND, "Epic : " + msg);
+                refreshAll();
+                cu::error("Connexion Epic", msg);
+            });
+        }
+    });
+}
+
+void AlkuoneActivity::startEpicLogout() {
+    auto alive = root_->aliveToken();
+    cu::confirm_danger(
+        "Déconnecter le compte Epic Games ?\n\nTu devras valider un nouveau code pour rejouer sur les serveurs officiels.",
+        "Déconnecter", [this, alive]() {
+            if (alive.expired()) {
+                return;
+            }
+            clearEpicAuth();
+            epicAuth_ = EpicAuth{};
+            epicDeviceCode_.clear();
+            epicUrlText_.clear();
+            epicUserCode_.clear();
+            epicError_.clear();
+            addLog(LogSource::BACKEND, "Compte Epic déconnecté");
+            refreshAll();
+            cu::notify("Compte Epic déconnecté", cu::Toast::Done);
+        });
 }
 
 void AlkuoneActivity::startOtaCheck(bool manual) {

@@ -2,6 +2,7 @@
 
 #include "config.hpp"
 #include "fsutil.hpp"
+#include "version.hpp"
 
 #include <switch.h>
 
@@ -28,13 +29,15 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-bool tcpOpen(const std::string& ip, int port, int timeoutMs, int* outLatencyMs = nullptr) {
+enum class TcpState { Timeout, Open, Refused };
+
+TcpState tcpProbe(const std::string& ip, int port, int timeoutMs, int* outLatencyMs = nullptr) {
     if (port <= 0 || port > 65535) {
-        return false;
+        return TcpState::Timeout;
     }
     int fd = socket(AF_INET, SOCK_STREAM, 0);
     if (fd < 0) {
-        return false;
+        return TcpState::Timeout;
     }
     int flags = fcntl(fd, F_GETFL, 0);
     if (flags >= 0) {
@@ -46,14 +49,14 @@ bool tcpOpen(const std::string& ip, int port, int timeoutMs, int* outLatencyMs =
     addr.sin_port = htons(static_cast<uint16_t>(port));
     if (inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1) {
         close(fd);
-        return false;
+        return TcpState::Timeout;
     }
 
     auto t0 = Clock::now();
     int rc = connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr));
-    bool ok = false;
+    TcpState state = TcpState::Timeout;
     if (rc == 0) {
-        ok = true;
+        state = TcpState::Open;
     } else if (errno == EINPROGRESS) {
         fd_set wfds;
         FD_ZERO(&wfds);
@@ -64,17 +67,27 @@ bool tcpOpen(const std::string& ip, int port, int timeoutMs, int* outLatencyMs =
         if (select(fd + 1, nullptr, &wfds, nullptr, &tv) > 0) {
             int err = 0;
             socklen_t len = sizeof(err);
-            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0 && err == 0) {
-                ok = true;
+            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0) {
+                if (err == 0) {
+                    state = TcpState::Open;
+                } else if (err == ECONNREFUSED) {
+                    state = TcpState::Refused;
+                }
             }
         }
+    } else if (errno == ECONNREFUSED) {
+        state = TcpState::Refused;
     }
-    if (ok && outLatencyMs != nullptr) {
+    if (state == TcpState::Open && outLatencyMs != nullptr && *outLatencyMs == 0) {
         auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
         *outLatencyMs = static_cast<int>(ms < 1 ? 1 : ms);
     }
     close(fd);
-    return ok;
+    return state;
+}
+
+bool tcpOpen(const std::string& ip, int port, int timeoutMs, int* outLatencyMs = nullptr) {
+    return tcpProbe(ip, port, timeoutMs, outLatencyMs) == TcpState::Open;
 }
 
 size_t writeCapture(char* ptr, size_t size, size_t nmemb, void* userdata) {
@@ -90,7 +103,7 @@ size_t writeCapture(char* ptr, size_t size, size_t nmemb, void* userdata) {
 }
 
 struct LanHttpResult {
-    bool ok = false;
+    bool ok = false; // HTTP response received (any status)
     long status = 0;
     std::string body;
     std::string headers;
@@ -110,7 +123,7 @@ LanHttpResult lanHttpGet(const std::string& url, bool allowSelfSigned, long time
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT_MS, timeoutMs);
     curl_easy_setopt(c, CURLOPT_TIMEOUT_MS, timeoutMs + 700);
     curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(c, CURLOPT_USERAGENT, "Alcyone/0.2.0");
+    curl_easy_setopt(c, CURLOPT_USERAGENT, "Alkuone/" ALKUONE_VERSION);
     if (allowSelfSigned) {
         curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 0L);
         curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 0L);
@@ -211,6 +224,47 @@ bool looksLikeMcpResponse(const LanHttpResult& r) {
     return false;
 }
 
+bool hasBackendMarker(const std::string& lower) {
+    static const char* kMarkers[] = { "alkuone", "retilted", "corev2", "core v2", "neonite", "lawin",
+                                      "reboot",  "fortnite", "epic",   "lightswitch", "xmpp",
+                                      "matchmak", "gameserver", "game server" };
+    for (const char* m : kMarkers) {
+        if (lower.find(m) != std::string::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Ports commonly used by Fortnite private-server backends (HTTP/MCP and XMPP/matchmaking).
+bool isKnownBackendPort(int p) {
+    switch (p) {
+        case 3551:
+        case 5595:
+        case 8080:
+        case 3000:
+        case 8000:
+        case 5000:
+        case 8081:
+        case 8443:
+        case 8888:
+        case 9000:
+        case 9001:
+        case 4000:
+        case 4567:
+        case 5050:
+        case 50000:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// Ports commonly used by Unreal / Fortnite game servers (UDP 7777 in Unreal, TCP probes here).
+bool isGamePort(int p) {
+    return p == 7777 || p == 7778 || p == 7779 || p == 7770 || p == 7000;
+}
+
 } // namespace
 
 std::string getLocalIpAddress() {
@@ -238,122 +292,237 @@ std::string subnetPrefix(const std::string& ipv4) {
     return ipv4.substr(0, lastDot);
 }
 
-bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs) {
+bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs, int preferredPort,
+                      bool thorough) {
     if (!isValidIPv4(ip)) {
         return false;
     }
     out = BackendInfo{};
     out.ip = ip;
-
     int lat = 0;
-    const bool p443  = tcpOpen(ip, 443, tcpTimeoutMs, lat == 0 ? &lat : nullptr);
-    const bool p3551 = tcpOpen(ip, 3551, tcpTimeoutMs, lat == 0 ? &lat : nullptr);
-    const bool p80   = tcpOpen(ip, 80, tcpTimeoutMs, lat == 0 ? &lat : nullptr);
-    const bool p8080 = !p3551 && tcpOpen(ip, 8080, tcpTimeoutMs, lat == 0 ? &lat : nullptr);
-    const bool p3000 = !p3551 && !p8080 && tcpOpen(ip, 3000, tcpTimeoutMs, lat == 0 ? &lat : nullptr);
 
-    if (!p443 && !p3551 && !p8080 && !p3000 && !p80) {
+    // Cache port states so discovery ports are not probed twice.
+    std::vector<int> testedPorts;
+    std::vector<TcpState> testedStates;
+    auto getState = [&](int port, int timeout) -> TcpState {
+        for (size_t i = 0; i < testedPorts.size(); ++i) {
+            if (testedPorts[i] == port) {
+                return testedStates[i];
+            }
+        }
+        TcpState s = tcpProbe(ip, port, timeout, &lat);
+        testedPorts.push_back(port);
+        testedStates.push_back(s);
+        return s;
+    };
+
+    // Quick discovery: on a live LAN host closed ports answer with RST (Refused).
+    const int discovery[] = { 80, 3551, 5595, 443 };
+    bool alive = false;
+    for (int p : discovery) {
+        if (getState(p, tcpTimeoutMs) != TcpState::Timeout) {
+            alive = true;
+            break;
+        }
+    }
+    if (!alive && preferredPort > 0 && !(preferredPort == 80 || preferredPort == 443 || preferredPort == 3551 ||
+                                         preferredPort == 5595)) {
+        if (getState(preferredPort, tcpTimeoutMs) != TcpState::Timeout) {
+            alive = true;
+        }
+    }
+    if (!alive) {
+        if (!thorough) {
+            return false;
+        }
+        // The configured host may drop the discovery ports (firewall): test every candidate.
+        alive = true;
+    }
+
+    std::vector<int> candidates;
+    auto addCand = [&candidates](int p) {
+        if (p > 0 && p <= 65535 && std::find(candidates.begin(), candidates.end(), p) == candidates.end()) {
+            candidates.push_back(p);
+        }
+    };
+    addCand(preferredPort);
+    for (int p : { 3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 9001, 4000, 4567, 5050, 50000, 80,
+                   443 }) {
+        addCand(p);
+    }
+    for (int p : { 7777, 7778, 7779, 7770, 7000, 5595 }) {
+        addCand(p);
+    }
+
+    const int probeTimeout = thorough ? std::max(tcpTimeoutMs, 160) : 120;
+    std::vector<int> openPorts;
+    for (int p : candidates) {
+        if (getState(p, probeTimeout) == TcpState::Open) {
+            openPorts.push_back(p);
+        }
+    }
+    if (openPorts.empty()) {
         return false;
     }
 
-    out.latencyMs = lat;
-    out.hasTlsProxy = p443;
-    if (p3551) {
-        out.httpPort = 3551;
-    } else if (p8080) {
-        out.httpPort = 8080;
-    } else if (p3000) {
-        out.httpPort = 3000;
-    } else if (p80) {
-        out.httpPort = 80;
-    }
+    // Prefer the configured port, then common backend ports, then the rest.
+    std::stable_sort(openPorts.begin(), openPorts.end(), [preferredPort](int a, int b) {
+        auto rank = [preferredPort](int p) {
+            if (p == preferredPort) return 0;
+            if (p == 3551) return 1;
+            if (p == 5595) return 2;
+            if (isKnownBackendPort(p)) return 3;
+            if (p == 7777) return 4;
+            if (isGamePort(p)) return 5;
+            if (p == 80) return 6;
+            if (p == 443) return 7;
+            return 8;
+        };
+        return rank(a) < rank(b);
+    });
 
     std::string combined;
-    bool apiResponded = false;
+    bool anyHttp = false;
+    bool gameOnly = false;
 
-    if (p443) {
+    for (int p : openPorts) {
+        if (p == 443) {
+            continue; // TLS checked below
+        }
+        std::string base = "http://" + ip + ":" + std::to_string(p);
+        LanHttpResult root = lanHttpGet(base + "/", false, 900);
+        if (!root.ok) {
+            // Open TCP port that does not speak HTTP: probable game server.
+            if (isGamePort(p) || p == 5595) {
+                out.hasGameServer = true;
+                if (out.gamePort == 0) {
+                    out.gamePort = p;
+                }
+            }
+            continue;
+        }
+        // Any other open server that is not a Fortnite backend is ignored on random ports.
+        std::string portCombined = toLower(root.headers + "\n" + root.body) + "\n";
+        LanHttpResult ver = lanHttpGet(base + "/fortnite/api/v2/versioncheck/Windows", false, 900);
+        bool mcp = false;
+        if (ver.ok) {
+            portCombined += toLower(ver.headers + "\n" + ver.body) + "\n";
+            mcp = looksLikeMcpResponse(ver);
+        }
+        if (!mcp) {
+            LanHttpResult ls = lanHttpGet(base + "/lightswitch/api/service/Fortnite/status", false, 900);
+            if (looksLikeMcpResponse(ls)) {
+                mcp = true;
+                portCombined += toLower(ls.headers + "\n" + ls.body) + "\n";
+            }
+        }
+        const bool marker = hasBackendMarker(portCombined);
+        const bool accepted = mcp || marker || (isKnownBackendPort(p) && (root.status > 0));
+        if (accepted) {
+            anyHttp = true;
+            if (out.httpPort == 0) {
+                out.httpPort = p;
+                out.hasHttp = true;
+                out.hasMcp = mcp;
+                combined += portCombined;
+            } else if (mcp && !out.hasMcp) {
+                out.hasMcp = true;
+                combined += portCombined;
+            }
+        } else if (isGamePort(p)) {
+            out.hasGameServer = true;
+            if (out.gamePort == 0) {
+                out.gamePort = p;
+            }
+        }
+    }
+
+    // TLS proxy on 443 (pc/reboot-lan-proxy.py or HTTPS backend).
+    bool p443Open = false;
+    for (size_t i = 0; i < testedPorts.size(); ++i) {
+        if (testedPorts[i] == 443 && testedStates[i] == TcpState::Open) {
+            p443Open = true;
+        }
+    }
+    if (p443Open) {
         LanHttpResult health = lanHttpGet("https://" + ip + "/__alkuone_health", true, 900);
-        if (health.ok && health.status == 200 && health.body.find("alkuone") != std::string::npos) {
+        if (health.ok && health.status > 0) {
             out.hasTlsProxy = true;
-            combined += toLower(health.body) + "\n";
-            apiResponded = true;
+        } else {
+            LanHttpResult hv = lanHttpGet("https://" + ip + "/fortnite/api/v2/versioncheck/Windows", true, 900);
+            if (hv.ok && (hv.status > 0 || looksLikeMcpResponse(hv))) {
+                out.hasTlsProxy = true;
+            }
+        }
+        if (out.httpPort == 0) {
+            LanHttpResult ver = lanHttpGet("https://" + ip + "/fortnite/api/v2/versioncheck/Windows", true, 900);
+            std::string tlsCombined = toLower(ver.headers + "\n" + ver.body) + "\n";
+            if (looksLikeMcpResponse(ver) || hasBackendMarker(tlsCombined)) {
+                out.hasHttp = true;
+                out.hasMcp = looksLikeMcpResponse(ver);
+                out.httpPort = 443;
+                combined += tlsCombined;
+            }
+        }
+    }
+
+    if (!anyHttp && out.httpPort == 0 && !out.hasGameServer) {
+        return false;
+    }
+
+    // XMPP / matchmaking WebSocket: check the usual ports (80, backend port, then other HTTP-ish ports).
+    out.hasXmpp = false;
+    out.wsPort = out.httpPort > 0 ? out.httpPort : 80;
+    const int wsCandidates[] = { 80, out.httpPort, 8080, 3000, 5000, 8000, 5595, 8081, 9000 };
+    for (int wp : wsCandidates) {
+        if (wp <= 0) {
+            continue;
+        }
+        if (tcpProbe(ip, wp, 250) != TcpState::Open) {
+            continue;
+        }
+        if (probeXmppWebSocket(ip, wp, 450)) {
+            out.hasXmpp = true;
+            out.wsPort = wp;
+            break;
         }
     }
 
     if (out.httpPort > 0) {
-        std::string base = "http://" + ip + ":" + std::to_string(out.httpPort);
-        LanHttpResult root = lanHttpGet(base + "/", false, 900);
-        if (root.ok) {
-            out.hasHttp = true;
-            combined += toLower(root.headers + "\n" + root.body) + "\n";
-            apiResponded = true;
-        }
-        LanHttpResult ver = lanHttpGet(base + "/fortnite/api/v2/versioncheck/Windows", false, 900);
-        if (ver.ok) {
-            out.hasHttp = true;
-            combined += toLower(ver.headers + "\n" + ver.body) + "\n";
-            if (looksLikeMcpResponse(ver)) {
-                out.hasMcp = true;
-                apiResponded = true;
+        classifyBackend(combined, out.kind, out.name);
+        if (out.kind == "lawin" || out.kind == "unknown") {
+            // A backend that answered on a known port without a brand marker is still a Reboot backend.
+            if (out.httpPort == 3551 || out.httpPort == 5595) {
+                out.kind = "lawin";
+                out.name = "LawinServer / Reboot";
             }
         }
-        if (!out.hasMcp) {
-            LanHttpResult ls = lanHttpGet(base + "/lightswitch/api/service/Fortnite/status", false, 900);
-            if (looksLikeMcpResponse(ls)) {
-                out.hasMcp = true;
-                out.hasHttp = true;
-                combined += toLower(ls.headers + "\n" + ls.body) + "\n";
-                apiResponded = true;
-            }
+        if (out.hasHttp && out.hasMcp) {
+            out.statusText = "Accessible";
+        } else if (out.hasHttp || out.hasMcp) {
+            out.statusText = "Partiel";
+        } else {
+            out.statusText = "En attente";
         }
-    } else if (p443) {
-        LanHttpResult ver = lanHttpGet("https://" + ip + "/fortnite/api/v2/versioncheck/Windows", true, 900);
-        if (looksLikeMcpResponse(ver)) {
-            out.hasMcp = true;
-            out.hasHttp = true;
-            out.httpPort = 443;
-            combined += toLower(ver.headers + "\n" + ver.body) + "\n";
-            apiResponded = true;
-        }
-    }
-
-    // Avoid listing random routers/printers that only expose port 80/443 with no Reboot/Fortnite API.
-    if (!p3551 && !out.hasMcp && !apiResponded) {
-        return false;
-    }
-    if (!p3551 && !out.hasMcp && combined.find("alkuone") == std::string::npos &&
-        combined.find("retilted") == std::string::npos && combined.find("corev2") == std::string::npos &&
-        combined.find("neonite") == std::string::npos && combined.find("lawin") == std::string::npos &&
-        combined.find("reboot") == std::string::npos && combined.find("fortnite") == std::string::npos) {
-        return false;
-    }
-
-    if (p80) {
-        out.wsPort = 80;
-        out.hasXmpp = probeXmppWebSocket(ip, 80, 500);
-    } else if (out.httpPort > 0) {
-        out.wsPort = out.httpPort;
-        out.hasXmpp = probeXmppWebSocket(ip, out.httpPort, 500);
-    }
-
-    classifyBackend(combined, out.kind, out.name);
-
-    if (out.hasHttp && out.hasTlsProxy && out.hasXmpp && out.hasMcp) {
-        out.statusText = "Accessible";
-    } else if (out.hasHttp || out.hasMcp) {
-        out.statusText = "Partiel";
     } else {
-        out.statusText = "En attente";
+        gameOnly = true;
+        out.kind = "game";
+        out.name = "Serveur de jeu";
+        out.statusText = "Jeu détecté";
     }
 
-    std::string d;
-    d += ip;
+    std::string d = ip;
     if (out.httpPort > 0) {
         d += ":" + std::to_string(out.httpPort);
     }
-    d += out.hasTlsProxy ? " · TLS OK" : " · TLS manquant";
-    d += out.hasXmpp ? " · XMPP OK" : " · XMPP ?";
-    d += out.hasMcp ? " · MCP OK" : " · MCP ?";
+    if (out.hasGameServer && out.gamePort > 0) {
+        d += " · jeu:" + std::to_string(out.gamePort);
+    }
+    if (!gameOnly) {
+        d += out.hasTlsProxy ? " · TLS OK" : " · TLS manquant";
+        d += out.hasXmpp ? " · XMPP OK" : " · XMPP ?";
+        d += out.hasMcp ? " · MCP OK" : " · MCP ?";
+    }
     if (out.latencyMs > 0) {
         d += " · " + std::to_string(out.latencyMs) + " ms";
     }
@@ -362,7 +531,7 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs)
 }
 
 std::vector<BackendInfo> scanLocalBackends(const std::string& hintIp,
-                                           const std::function<void(double)>& onProgress) {
+                                           const std::function<void(double)>& onProgress, int preferredPort) {
     std::string localIp = getLocalIpAddress();
     std::string prefix = subnetPrefix(localIp);
     if (prefix.empty()) {
@@ -379,6 +548,7 @@ std::vector<BackendInfo> scanLocalBackends(const std::string& hintIp,
         }
     };
 
+    addUnique("127.0.0.1");
     if (isValidIPv4(hintIp)) {
         addUnique(hintIp);
     }
@@ -400,7 +570,7 @@ std::vector<BackendInfo> scanLocalBackends(const std::string& hintIp,
     std::atomic<size_t> done{0};
     std::mutex mu;
     const size_t total = targets.size();
-    const unsigned int workerCount = std::min<unsigned int>(6, static_cast<unsigned int>(total));
+    const unsigned int workerCount = std::min<unsigned int>(8, static_cast<unsigned int>(total));
 
     std::vector<std::thread> workers;
     workers.reserve(workerCount);
@@ -412,13 +582,14 @@ std::vector<BackendInfo> scanLocalBackends(const std::string& hintIp,
                     break;
                 }
                 const std::string& ip = targets[i];
+                const bool thorough = (ip == hintIp || ip == "127.0.0.1");
                 BackendInfo info;
-                if (probeBackendHost(ip, info, 160)) {
+                if (probeBackendHost(ip, info, thorough ? 200 : 140, preferredPort, thorough)) {
                     std::lock_guard<std::mutex> lock(mu);
                     found.push_back(info);
                 }
                 size_t d = done.fetch_add(1) + 1;
-                if (onProgress && (d % 4 == 0 || d == total)) {
+                if (onProgress && (d % 2 == 0 || d == total)) {
                     onProgress(static_cast<double>(d) / static_cast<double>(total));
                 }
             }
@@ -429,8 +600,10 @@ std::vector<BackendInfo> scanLocalBackends(const std::string& hintIp,
     }
 
     std::sort(found.begin(), found.end(), [](const BackendInfo& a, const BackendInfo& b) {
-        int scoreA = (a.hasMcp ? 4 : 0) + (a.hasXmpp ? 2 : 0) + (a.hasTlsProxy ? 2 : 0) + (a.hasHttp ? 1 : 0);
-        int scoreB = (b.hasMcp ? 4 : 0) + (b.hasXmpp ? 2 : 0) + (b.hasTlsProxy ? 2 : 0) + (b.hasHttp ? 1 : 0);
+        int scoreA = (a.hasMcp ? 6 : 0) + (a.hasXmpp ? 2 : 0) + (a.hasTlsProxy ? 2 : 0) + (a.hasHttp ? 2 : 0) +
+                     (a.hasGameServer ? 1 : 0) + (a.httpPort > 0 ? 1 : 0);
+        int scoreB = (b.hasMcp ? 6 : 0) + (b.hasXmpp ? 2 : 0) + (b.hasTlsProxy ? 2 : 0) + (b.hasHttp ? 2 : 0) +
+                     (b.hasGameServer ? 1 : 0) + (b.httpPort > 0 ? 1 : 0);
         if (scoreA != scoreB) {
             return scoreA > scoreB;
         }
@@ -447,48 +620,132 @@ ConnectionReport verifyBackendConnection(const std::string& ip, int backendPort,
         return rep;
     }
 
-    const int httpPort = backendPort > 0 ? backendPort : 3551;
-    const int xmppPort = wsPort > 0 ? wsPort : 80;
+    int httpPort = backendPort > 0 ? backendPort : 3551;
+    int xmppPort = wsPort > 0 ? wsPort : 80;
+    int gamePort = 0;
+    std::string combined;
 
-    // 1. Direct backend HTTP check
-    BackendInfo info;
-    if (probeBackendHost(ip, info, 450)) {
-        rep.backendReachable = info.hasHttp || info.hasMcp;
-        rep.proxyReachable = info.hasTlsProxy;
-        rep.mcpOk = info.hasMcp;
-        rep.xmppOk = info.hasXmpp;
-        rep.backendName = info.name;
-    }
-
-    // Explicit checks for custom ports
-    if (!rep.backendReachable) {
-        LanHttpResult r = lanHttpGet("http://" + ip + ":" + std::to_string(httpPort) + "/fortnite/api/v2/versioncheck/Windows", false, 1200);
-        if (r.ok) {
+    // 1. Explicit HTTP check on the configured backend port.
+    {
+        std::string base = "http://" + ip + ":" + std::to_string(httpPort);
+        LanHttpResult root = lanHttpGet(base + "/", false, 1200);
+        if (root.ok) {
             rep.backendReachable = true;
-            rep.mcpOk = looksLikeMcpResponse(r);
+            combined += toLower(root.headers + "\n" + root.body) + "\n";
+            LanHttpResult ver = lanHttpGet(base + "/fortnite/api/v2/versioncheck/Windows", false, 1200);
+            rep.mcpOk = looksLikeMcpResponse(ver);
+            if (ver.ok) {
+                combined += toLower(ver.headers + "\n" + ver.body) + "\n";
+            }
+            if (!rep.mcpOk) {
+                LanHttpResult ls = lanHttpGet(base + "/lightswitch/api/service/Fortnite/status", false, 1200);
+                rep.mcpOk = looksLikeMcpResponse(ls);
+            }
         }
     }
+
+    // 2. Deep probe of the host: finds the real backend port (e.g. 5595), game server, TLS, XMPP.
+    BackendInfo info;
+    if (probeBackendHost(ip, info, 400, backendPort > 0 ? backendPort : 0, true)) {
+        if (info.hasHttp || info.hasMcp) {
+            if (!rep.backendReachable && info.httpPort > 0) {
+                rep.backendReachable = true;
+                httpPort = info.httpPort;
+            }
+            if (info.hasMcp) {
+                rep.mcpOk = true;
+            }
+            combined += toLower(info.detail) + "\n";
+        }
+        if (info.hasTlsProxy) {
+            rep.proxyReachable = true;
+        }
+        if (info.hasGameServer) {
+            rep.gameServerOk = true;
+            gamePort = info.gamePort;
+        }
+        if (info.hasXmpp) {
+            rep.xmppOk = true;
+            xmppPort = info.wsPort;
+        }
+        if (rep.backendName.empty() && info.kind != "game" && !info.name.empty()) {
+            rep.backendName = info.name;
+        }
+    }
+    if (rep.backendName.empty()) {
+        std::string kind;
+        std::string name;
+        classifyBackend(combined, kind, name);
+        rep.backendName = name;
+    }
+
+    // 3. TLS 443 proxy.
     if (!rep.proxyReachable) {
         LanHttpResult h = lanHttpGet("https://" + ip + "/__alkuone_health", true, 1200);
-        rep.proxyReachable = h.ok && (h.status == 200 || h.status == 404);
+        if (h.ok) {
+            rep.proxyReachable = true;
+        } else {
+            LanHttpResult hv = lanHttpGet("https://" + ip + "/fortnite/api/v2/versioncheck/Windows", true, 1200);
+            rep.proxyReachable = hv.ok;
+        }
     }
+
+    // 4. XMPP / matchmaking WebSocket: configured port then common ones.
     if (!rep.xmppOk) {
-        rep.xmppOk = probeXmppWebSocket(ip, xmppPort, 700);
+        const int xmppCandidates[] = { xmppPort, httpPort, 80, 8080, 3000, 8000, 5000, 5595 };
+        for (int p : xmppCandidates) {
+            if (p <= 0) {
+                continue;
+            }
+            if (!tcpOpen(ip, p, 350)) {
+                continue;
+            }
+            if (probeXmppWebSocket(ip, p, 700)) {
+                rep.xmppOk = true;
+                xmppPort = p;
+                break;
+            }
+        }
     }
+
+    // 5. Game server port (7777 / 7778 / 7779 / 5595 when not the HTTP port).
+    if (!rep.gameServerOk) {
+        const int gameCandidates[] = { 7777, 7778, 7779, 7770, 5595 };
+        for (int p : gameCandidates) {
+            if (p == httpPort && rep.backendReachable) {
+                continue;
+            }
+            if (tcpOpen(ip, p, 350)) {
+                rep.gameServerOk = true;
+                gamePort = p;
+                break;
+            }
+        }
+    }
+
+    rep.httpPort = httpPort;
+    rep.wsPort = xmppPort;
+    rep.gamePort = gamePort;
 
     rep.lines.push_back(std::string("Backend (HTTP :") + std::to_string(httpPort) + ") : " +
                         (rep.backendReachable ? "OK" : "Inaccessible"));
+    rep.lines.push_back(std::string("Serveur de jeu (:") +
+                        std::to_string(gamePort > 0 ? gamePort : 7777) + ") : " +
+                        (rep.gameServerOk ? "OK" : "Absent"));
     rep.lines.push_back(std::string("Proxy TLS (:443) : ") +
                         (rep.proxyReachable ? "OK" : "Absent — lance pc/reboot-lan-proxy.py"));
-    rep.lines.push_back(std::string("MCP API (/fortnite/api) : ") +
-                        (rep.mcpOk ? "OK" : "Non confirmé"));
+    rep.lines.push_back(std::string("MCP API (/fortnite/api) : ") + (rep.mcpOk ? "OK" : "Non confirmé"));
     rep.lines.push_back(std::string("XMPP / Matchmaking (WS :") + std::to_string(xmppPort) + ") : " +
                         (rep.xmppOk ? "OK" : "Inaccessible"));
 
     if (rep.backendReachable && rep.proxyReachable && rep.mcpOk && rep.xmppOk) {
         rep.summary = (rep.backendName.empty() ? "Backend" : rep.backendName) + " prêt (HTTP + TLS + MCP + XMPP)";
+    } else if (rep.backendReachable && rep.gameServerOk) {
+        rep.summary = "Backend et serveur de jeu joints";
     } else if (rep.backendReachable) {
         rep.summary = "Backend joint, vérifie proxy 443 / XMPP";
+    } else if (rep.gameServerOk) {
+        rep.summary = "Serveur de jeu détecté (backend HTTP introuvable)";
     } else {
         rep.summary = "Backend inaccessible sur " + ip;
     }

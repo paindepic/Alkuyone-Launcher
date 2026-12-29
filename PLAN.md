@@ -1,10 +1,13 @@
 # Alkuone — plan (Nintendo Switch version of Reboot Launcher)
 
-Status: **v0.2.0** = Switch NRO (libnx + curl, Aurore / Cadran UI), patch
-installation (Fortnite NSO, SSL CA bypass, NIFM, Atmosphère hosts,
-UECommandLine.txt), OTA.
+Status: **v0.2.2** = Switch NRO (libnx + curl, Aurore / Cadran UI), two core
+play modes (official Epic Games servers with Epic device auth + exchange code,
+or private local Reboot server with switchable FortPatcher-NX patches per
+version), patch installation (Fortnite NSO, SSL CA bypass, NIFM, Atmosphère
+hosts, UECommandLine.txt), LAN detection of every backend and game server
+(any common port, e.g. 3551, 5595, 8080, 3000, 7777...), OTA.
 The backend and the game server still run on the PC for now (relay
-`pc/reboot-lan-proxy.py` for port 443 -> 3551).
+`pc/reboot-lan-proxy.py` for port 443 -> backend port, e.g. `--backend-port 5595`).
 
 ## 1. What Reboot does today (Windows)
 
@@ -48,7 +51,8 @@ Four components to port to Switch (ARM64, Horizon OS, Atmosphère):
 1. Target Fortnite Switch version for porting the game server (e.g. 10.40).
 2. Solo only, or LAN multi-console too?
 3. C++ backend: written from scratch or based on LawinServer / the Syndicate backend?
-4. Real Epic auth (Device Auth) or local accounts only (for now: local Reboot accounts)?
+4. Real Epic auth (Device Auth) or local accounts only? *(v0.2.2: both — Epic device auth
+exchange code for the official servers, local Reboot account for the private server.)*
 
 ## 5. Phases
 

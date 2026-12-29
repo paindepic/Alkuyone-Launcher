@@ -12,7 +12,7 @@ struct PatchStatus {
     bool ca = false;       // ssl sysmodule CA verification bypass installed
     bool nifm = false;     // nifm connection test bypass installed
     bool hosts = false;    // Atmosphere hosts redirection active for serverIp
-    bool cmdline = false;  // UECommandLine.txt configured for serverIp/account
+    bool cmdline = false;  // UECommandLine.txt configured for the active mode
     int fortniteExpected = 0;
     int caExpected = 0;
     int nifmExpected = 0;
@@ -26,21 +26,38 @@ struct InstallOutcome {
     std::vector<std::string> log;
 };
 
+// One FortPatcher-NX version and the IPS files (build IDs) that go with it.
+struct PatchVersion {
+    std::string version;
+    std::vector<std::string> files;
+};
+
+// True when the core option is set to the official Epic Games servers.
+bool isEpicMode(const Config& cfg);
+
+// FortPatcher-NX versions bundled in romfs (from romfs:/patches_versions.txt).
+const std::vector<PatchVersion>& availablePatchVersions();
+
+// "Toutes versions" when patchVersion is "all"/empty, else the version string.
+std::string selectedPatchLabel(const Config& cfg);
+
 std::string effectiveUsername(const Config& cfg);
 std::string effectivePassword(const Config& cfg);
 std::string buildCommandLine(const Config& cfg);
+std::string buildEpicCommandLine(const Config& cfg, const std::string& exchangeCode);
 
-// Install every patch needed to redirect Fortnite to the local Reboot server:
-//  - Fortnite NSO patches for every bundled version (NIFM + PC save name)
-//  - ssl sysmodule CA verification bypass (Atmosphere exefs patch)
-//  - nifm connection test bypass (Atmosphere exefs patch)
-//  - Atmosphere hosts redirection to cfg.serverIp
-//  - UECommandLine.txt with the Reboot auth arguments
+// Local private-server mode: every patch needed to redirect Fortnite to the Reboot backend.
 InstallOutcome installAll(const Config& cfg);
+
+// Official Epic mode: Fortnite NSO patches only, hosts / CA / NIFM redirections removed,
+// UECommandLine.txt set for the official servers. exchangeCode may be empty (prepared, not ready).
+InstallOutcome installEpic(const Config& cfg, const std::string& exchangeCode);
 
 // Install only the hosts redirection (used when the server IP changes).
 bool installHosts(const std::string& serverIp, std::string& error);
-// Install only UECommandLine.txt (used when the account changes).
+// Remove the Alkuone redirection block from every hosts file.
+bool removeHosts(std::string& error);
+// Install only UECommandLine.txt (used when the account changes) in local mode.
 bool installCommandLine(const Config& cfg, std::string& error);
 
 PatchStatus checkStatus(const Config& cfg);

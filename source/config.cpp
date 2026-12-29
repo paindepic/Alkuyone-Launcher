@@ -91,7 +91,16 @@ bool Config::load() {
         }
         std::string key = toLower(trim(line.substr(0, eq)));
         std::string value = trim(line.substr(eq + 1));
-        if (key == "server_ip") {
+        if (key == "play_mode") {
+            std::string m = toLower(value);
+            if (m == "epic" || m == "local") {
+                playMode = m;
+            }
+        } else if (key == "patch_version") {
+            if (!value.empty()) {
+                patchVersion = value;
+            }
+        } else if (key == "server_ip") {
             if (isValidIPv4(value)) {
                 serverIp = value;
             }
@@ -132,7 +141,8 @@ bool Config::load() {
             }
         } else if (key == "lobby") {
             if (!value.empty()) {
-                lobby = value;
+                // Migrate the old Alcyone file name to Alkuone.
+                lobby = (value == "alcyone.jpg") ? "alkuone.jpg" : value;
             }
         }
     }
@@ -146,6 +156,11 @@ bool Config::save() const {
     std::string text;
     text += "# Alkuone - configuration\n";
     text += "# Fichier modifiable depuis la console (page Serveur) ou sur PC.\n";
+    text += "\n";
+    text += "# Mode de jeu : local (serveur prive Reboot) ou epic (serveurs officiels Epic Games).\n";
+    text += "play_mode=" + playMode + "\n";
+    text += "# Patchs FortPatcher-NX : all (toutes versions) ou une version precise (ex: 40.40).\n";
+    text += "patch_version=" + patchVersion + "\n";
     text += "\n";
     text += "# Adresse IPv4 de la machine qui heberge le serveur Reboot local\n";
     text += "# (PC du serveur, ou 127.0.0.1 quand le backend tournera sur la console).\n";

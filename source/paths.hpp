@@ -6,11 +6,13 @@ namespace alkuone {
 
 inline constexpr const char* kAppDir = "sdmc:/switch/Alkuone";
 inline constexpr const char* kConfigPath = "sdmc:/switch/Alkuone/config.ini";
+inline constexpr const char* kEpicAuthPath = "sdmc:/switch/Alkuone/epic_auth.txt";
 inline constexpr const char* kSelfPathDefault = "sdmc:/switch/Alkuone/Alkuone.nro";
 inline constexpr const char* kBackupSuffix = ".bak";
 
 inline constexpr const char* kRomfsRoot = "romfs:";
 inline constexpr const char* kRomfsFortniteDir = "romfs:/fortnite_ips";
+inline constexpr const char* kRomfsVersionsPath = "romfs:/patches_versions.txt";
 inline constexpr const char* kRomfsCaDir = "romfs:/exefs/disable_ca_verification";
 inline constexpr const char* kRomfsNifmDir = "romfs:/exefs/nfim_ctest";
 

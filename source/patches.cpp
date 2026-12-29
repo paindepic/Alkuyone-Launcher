@@ -4,6 +4,7 @@
 #include "paths.hpp"
 
 #include <cstdio>
+#include <sstream>
 
 namespace alkuone {
 namespace {
@@ -170,7 +171,7 @@ bool hasToken(const std::string& text, const std::string& token) {
     return false;
 }
 
-bool commandLineInstalled(const Config& cfg) {
+bool commandLineInstalledLocal(const Config& cfg) {
     std::string text;
     if (!readFile(kUeCommandLinePath, text)) {
         return false;
@@ -180,7 +181,138 @@ bool commandLineInstalled(const Config& cfg) {
            hasToken(text, "-AUTH_PASSWORD=" + effectivePassword(cfg));
 }
 
+bool commandLineInstalledEpic() {
+    std::string text;
+    if (!readFile(kUeCommandLinePath, text)) {
+        return false;
+    }
+    return hasToken(text, "-AUTH_TYPE=exchangecode") &&
+           hasToken(text, "-AUTH_LOGIN=unused") &&
+           hasToken(text, "-AuthClient=3f69e56c7649492c8cc29f1af08a8a12") &&
+           hasToken(text, "-AuthSecret=b51ee9cb12234f50a69efa67ef53812e");
+}
+
+bool selectedVersionFiles(const Config& cfg, std::vector<std::string>& files) {
+    files.clear();
+    if (trim(cfg.patchVersion).empty() || toLower(trim(cfg.patchVersion)) == "all") {
+        return false;
+    }
+    for (const auto& v : availablePatchVersions()) {
+        if (v.version == trim(cfg.patchVersion)) {
+            files = v.files;
+            return !files.empty();
+        }
+    }
+    return false;
+}
+
+bool fortnitePatchesInstalled(const Config& cfg, int& expected) {
+    std::vector<std::string> files;
+    if (selectedVersionFiles(cfg, files)) {
+        expected = static_cast<int>(files.size());
+        for (const auto& f : files) {
+            if (!fileExists(joinPath(kFortnitePatchDir, f))) {
+                return false;
+            }
+        }
+        return true;
+    }
+    expected = expectedExefsCount(kRomfsFortniteDir);
+    return dirHasRomfsFiles(kRomfsFortniteDir, kFortnitePatchDir);
+}
+
+bool installFortniteForConfig(const Config& cfg, int& installed, std::string& err) {
+    std::vector<std::string> files;
+    if (selectedVersionFiles(cfg, files)) {
+        installed = 0;
+        if (!ensureDir(kFortnitePatchDir)) {
+            err = std::string("impossible de creer ") + kFortnitePatchDir;
+            return false;
+        }
+        for (const auto& name : listDir(kFortnitePatchDir)) {
+            removeFile(joinPath(kFortnitePatchDir, name));
+        }
+        for (const auto& f : files) {
+            if (!copyFile(joinPath(kRomfsFortniteDir, f), joinPath(kFortnitePatchDir, f))) {
+                err = "copie impossible: " + f;
+                return false;
+            }
+            ++installed;
+        }
+        return installed > 0;
+    }
+    return installExefsFolder(kRomfsFortniteDir, kFortnitePatchDir, installed, err);
+}
+
+bool writeCommandLineLine(const std::string& line, std::string& error) {
+    if (!ensureDir(kUeCommandLineDir)) {
+        error = std::string("impossible de creer ") + kUeCommandLineDir;
+        return false;
+    }
+    // Keep the original command line once, so Restore can bring it back.
+    if (!fileExists(kCmdLineBackupPath)) {
+        if (fileExists(kUeCommandLinePath)) {
+            if (!copyFile(kUeCommandLinePath, kCmdLineBackupPath)) {
+                error = "sauvegarde de UECommandLine.txt impossible";
+                return false;
+            }
+        } else if (!writeFile(kCmdLineBackupPath, kDefaultCommandLine)) {
+            error = "ecriture de la sauvegarde UECommandLine impossible";
+            return false;
+        }
+    }
+    if (!writeFile(kUeCommandLinePath, line)) {
+        error = "ecriture de UECommandLine.txt impossible";
+        return false;
+    }
+    return true;
+}
+
 } // namespace
+
+bool isEpicMode(const Config& cfg) {
+    return toLower(trim(cfg.playMode)) == "epic";
+}
+
+const std::vector<PatchVersion>& availablePatchVersions() {
+    static std::vector<PatchVersion> versions = []() {
+        std::vector<PatchVersion> list;
+        std::string text;
+        if (!readFile(kRomfsVersionsPath, text)) {
+            return list;
+        }
+        std::istringstream in(text);
+        std::string line;
+        while (std::getline(in, line)) {
+            line = trim(line);
+            if (line.empty() || line[0] == '#') {
+                continue;
+            }
+            std::istringstream ls(line);
+            PatchVersion pv;
+            if (!(ls >> pv.version)) {
+                continue;
+            }
+            std::string file;
+            while (ls >> file) {
+                pv.files.push_back(file);
+            }
+            if (!pv.files.empty()) {
+                list.push_back(pv);
+            }
+        }
+        return list;
+    }();
+    return versions;
+}
+
+std::string selectedPatchLabel(const Config& cfg) {
+    std::string v = trim(cfg.patchVersion);
+    if (v.empty() || toLower(v) == "all") {
+        return "Toutes versions";
+    }
+    return v;
+}
 
 std::string effectiveUsername(const Config& cfg) {
     std::string user = trim(cfg.username);
@@ -205,6 +337,25 @@ std::string buildCommandLine(const Config& cfg) {
     line += " -AUTH_LOGIN=" + effectiveUsername(cfg);
     line += " -AUTH_PASSWORD=" + effectivePassword(cfg);
     line += " -AUTH_TYPE=epic";
+    std::string extra = trim(cfg.customArgs);
+    if (!extra.empty()) {
+        line += " " + extra;
+    }
+    return line;
+}
+
+std::string buildEpicCommandLine(const Config& cfg, const std::string& exchangeCode) {
+    // Same arguments as FortniteSwitchLatestLauncher 1.0.3 when playing on the
+    // official Epic Games servers with an Epic account (exchange code auth).
+    std::string line = "../../../FortniteGame/FortniteGame.uproject -skippatchcheck";
+    line += " -epicapp=Fortnite -epicenv=Prod -epiclocale=en-us -epicportal -nobe";
+    if (!exchangeCode.empty()) {
+        line += " -AUTH_PASSWORD=" + exchangeCode;
+        line += " -AUTH_LOGIN=unused";
+        line += " -AUTH_TYPE=exchangecode";
+        line += " -AuthClient=3f69e56c7649492c8cc29f1af08a8a12";
+        line += " -AuthSecret=b51ee9cb12234f50a69efa67ef53812e";
+    }
     std::string extra = trim(cfg.customArgs);
     if (!extra.empty()) {
         line += " " + extra;
@@ -252,28 +403,36 @@ bool installHosts(const std::string& serverIp, std::string& error) {
     return true;
 }
 
-bool installCommandLine(const Config& cfg, std::string& error) {
-    if (!ensureDir(kUeCommandLineDir)) {
-        error = std::string("impossible de creer ") + kUeCommandLineDir;
-        return false;
+bool removeHosts(std::string& error) {
+    if (!dirExists(kHostsDir)) {
+        return true;
     }
-    // Keep the original command line once, so Restore can bring it back.
-    if (!fileExists(kCmdLineBackupPath)) {
-        if (fileExists(kUeCommandLinePath)) {
-            if (!copyFile(kUeCommandLinePath, kCmdLineBackupPath)) {
-                error = "sauvegarde de UECommandLine.txt impossible";
-                return false;
-            }
-        } else if (!writeFile(kCmdLineBackupPath, kDefaultCommandLine)) {
-            error = "ecriture de la sauvegarde UECommandLine impossible";
+    for (const auto& name : listDir(kHostsDir)) {
+        if (!isHostsFile(name)) {
+            continue;
+        }
+        std::string path = joinPath(kHostsDir, name);
+        std::string text;
+        if (!readFile(path, text) || text.find(kHostsBegin) == std::string::npos) {
+            continue;
+        }
+        std::string out = stripHostsBlock(text);
+        while (!out.empty() && (out.back() == '\n' || out.back() == '\r' || out.back() == ' ')) {
+            out.pop_back();
+        }
+        if (!out.empty()) {
+            out += "\n";
+        }
+        if (!writeFile(path, out)) {
+            error = "ecriture impossible: " + path;
             return false;
         }
     }
-    if (!writeFile(kUeCommandLinePath, buildCommandLine(cfg))) {
-        error = "ecriture de UECommandLine.txt impossible";
-        return false;
-    }
     return true;
+}
+
+bool installCommandLine(const Config& cfg, std::string& error) {
+    return writeCommandLineLine(buildCommandLine(cfg), error);
 }
 
 InstallOutcome installAll(const Config& cfg) {
@@ -283,12 +442,14 @@ InstallOutcome installAll(const Config& cfg) {
         out.log.push_back("Adresse serveur invalide: " + cfg.serverIp);
         return out;
     }
-    // Official FortPatcher-NX IPS files (from their all_patches.zip release), copied as-is.
-    if (!installExefsFolder(kRomfsFortniteDir, kFortnitePatchDir, out.fortniteIps, err)) {
+    // Official FortPatcher-NX IPS files (from their all_patches.zip release), copied as-is
+    // or filtered to the selected Fortnite version.
+    if (!installFortniteForConfig(cfg, out.fortniteIps, err)) {
         out.log.push_back("Patchs Fortnite: ECHEC - " + err);
         return out;
     }
-    out.log.push_back("Patchs Fortnite (NSO): " + std::to_string(out.fortniteIps) + " fichiers IPS");
+    out.log.push_back("Patchs Fortnite (NSO): " + std::to_string(out.fortniteIps) + " fichiers IPS · " +
+                      selectedPatchLabel(cfg));
 
     if (!installExefsFolder(kRomfsCaDir, kCaPatchDir, out.caIps, err)) {
         out.log.push_back("Bypass SSL CA: ECHEC - " + err);
@@ -317,16 +478,63 @@ InstallOutcome installAll(const Config& cfg) {
     return out;
 }
 
+InstallOutcome installEpic(const Config& cfg, const std::string& exchangeCode) {
+    InstallOutcome out;
+    std::string err;
+    if (!installFortniteForConfig(cfg, out.fortniteIps, err)) {
+        out.log.push_back("Patchs Fortnite: ECHEC - " + err);
+        return out;
+    }
+    out.log.push_back("Patchs Fortnite (NSO): " + std::to_string(out.fortniteIps) + " fichiers IPS · " +
+                      selectedPatchLabel(cfg));
+
+    if (dirExists(kCaPatchDir)) {
+        if (!removeDirRecursive(kCaPatchDir)) {
+            out.log.push_back("Bypass SSL CA: suppression impossible");
+            return out;
+        }
+        out.log.push_back("Bypass SSL CA: retire (serveur officiel)");
+    } else {
+        out.log.push_back("Bypass SSL CA: absent (serveur officiel)");
+    }
+    if (dirExists(kNifmPatchDir)) {
+        if (!removeDirRecursive(kNifmPatchDir)) {
+            out.log.push_back("Patch NIFM: suppression impossible");
+            return out;
+        }
+        out.log.push_back("Patch NIFM: retire (serveur officiel)");
+    } else {
+        out.log.push_back("Patch NIFM: absent (serveur officiel)");
+    }
+    if (!removeHosts(err)) {
+        out.log.push_back("Fichier hosts: ECHEC - " + err);
+        return out;
+    }
+    out.log.push_back("Hosts: redirection locale retiree");
+
+    if (!writeCommandLineLine(buildEpicCommandLine(cfg, exchangeCode), err)) {
+        out.log.push_back("Ligne de commande: ECHEC - " + err);
+        return out;
+    }
+    out.log.push_back(exchangeCode.empty() ? "Ligne de commande: mode officiel (compte Epic requis)"
+                                           : "Ligne de commande: jeton de connexion Epic");
+    out.ok = true;
+    return out;
+}
+
 PatchStatus checkStatus(const Config& cfg) {
     PatchStatus st;
-    st.fortniteExpected = expectedExefsCount(kRomfsFortniteDir);
     st.caExpected = expectedExefsCount(kRomfsCaDir);
     st.nifmExpected = expectedExefsCount(kRomfsNifmDir);
-    st.fortnite = dirHasRomfsFiles(kRomfsFortniteDir, kFortnitePatchDir);
+    st.fortnite = fortnitePatchesInstalled(cfg, st.fortniteExpected);
     st.ca = dirHasRomfsFiles(kRomfsCaDir, kCaPatchDir);
     st.nifm = dirHasRomfsFiles(kRomfsNifmDir, kNifmPatchDir);
     st.hosts = isValidIPv4(cfg.serverIp) && hostsInstalled(cfg.serverIp);
-    st.cmdline = isValidIPv4(cfg.serverIp) && commandLineInstalled(cfg);
+    if (isEpicMode(cfg)) {
+        st.cmdline = commandLineInstalledEpic();
+    } else {
+        st.cmdline = isValidIPv4(cfg.serverIp) && commandLineInstalledLocal(cfg);
+    }
     return st;
 }
 
@@ -346,28 +554,12 @@ std::vector<std::string> restoreAll() {
         }
     }
 
-    bool hostsTouched = false;
-    for (const auto& name : listDir(kHostsDir)) {
-        if (!isHostsFile(name)) {
-            continue;
-        }
-        std::string path = joinPath(kHostsDir, name);
-        std::string text;
-        if (!readFile(path, text) || text.find(kHostsBegin) == std::string::npos) {
-            continue;
-        }
-        std::string out = stripHostsBlock(text);
-        while (!out.empty() && (out.back() == '\n' || out.back() == '\r' || out.back() == ' ')) {
-            out.pop_back();
-        }
-        if (!out.empty()) {
-            out += "\n";
-        }
-        if (writeFile(path, out)) {
-            hostsTouched = true;
-        }
+    std::string err;
+    if (!removeHosts(err)) {
+        log.push_back("Hosts: " + err);
+    } else {
+        log.push_back("Hosts: redirection retiree");
     }
-    log.push_back(hostsTouched ? "Hosts: redirection retiree" : "Hosts: aucune redirection Alkuone");
 
     if (fileExists(kCmdLineBackupPath)) {
         if (copyFile(kCmdLineBackupPath, kUeCommandLinePath)) {

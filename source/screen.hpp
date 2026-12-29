@@ -1,12 +1,15 @@
 #pragma once
 
 // Alkuone's main screen: unified frosted-glass UI (Aurore / Cadran) with
-// Core-style Home (Play, backend selector, 4-column status strip, Recent
-// Activity), Serveurs, Backend scanner, Logs console, Info (by static270),
-// Paramètres, Play > Options, Fichiers internes / Patchs, OTA, and Profil.
+// Core-style Home (Play, core server mode switch Epic/local, backend selector,
+// 4-column status strip, Recent Activity), Serveurs, Backend scanner, Logs
+// console, Info (by static270), Paramètres, Play > Options, Version Fortnite
+// (switchable FortPatcher-NX patches), Fichiers internes / Patchs, OTA,
+// Profil and Compte Epic (official servers device auth).
 
 #include "backend.hpp"
 #include "config.hpp"
+#include "epic.hpp"
 #include "logger.hpp"
 #include "ota.hpp"
 #include "patches.hpp"
@@ -14,6 +17,7 @@
 
 #include <aurore.hpp>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace alkuone {
@@ -26,7 +30,7 @@ class AlkuoneActivity : public aurore::Activity {
 
   private:
     static constexpr int kNavCount  = 6;
-    static constexpr int kPageCount = 10;
+    static constexpr int kPageCount = 12;
     enum Page {
         PAGE_PLAY = 0,
         PAGE_SERVERS,
@@ -38,6 +42,8 @@ class AlkuoneActivity : public aurore::Activity {
         PAGE_PATCHES,
         PAGE_OTA,
         PAGE_PROFILE,
+        PAGE_EPIC,
+        PAGE_VERSIONS,
     };
 
     aurore::Box* buildMainLayout();
@@ -55,6 +61,8 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* buildPatchesPage();
     aurore::Box* buildOtaPage();
     aurore::Box* buildProfilePage();
+    aurore::Box* buildEpicPage();
+    aurore::Box* buildVersionsPage();
 
     aurore::Box* makeServerCard(const BackendInfo& info, bool forBackendPage);
     void selectAvatar(const std::string& filename);
@@ -76,6 +84,8 @@ class AlkuoneActivity : public aurore::Activity {
     void refreshPatchesPage();
     void refreshOtaPage();
     void refreshProfilePage();
+    void refreshEpicPage();
+    void refreshVersionsPage();
 
     void search();
     void editServerIp();
@@ -88,6 +98,7 @@ class AlkuoneActivity : public aurore::Activity {
     void cycleLanguage();
     void syncInstalled();
     void saveConfig();
+    void setPlayMode(const std::string& mode);
 
     void startScanBackends();
     void selectBackend(const BackendInfo& info);
@@ -95,6 +106,9 @@ class AlkuoneActivity : public aurore::Activity {
     void startInstall(bool verifyAfter = false);
     void startRestore();
     void startLaunch();
+    void launchFortniteNow();
+    void startEpicLogin();
+    void startEpicLogout();
     void startOtaCheck(bool manual);
     void startOtaInstall();
     void restartApp();
@@ -103,6 +117,7 @@ class AlkuoneActivity : public aurore::Activity {
     Config config_;
     PatchStatus status_;
     bool allInstalled_ = false;
+    EpicAuth epicAuth_;
 
     std::vector<BackendInfo> backends_;
     bool scanBusy_ = false;
@@ -127,6 +142,13 @@ class AlkuoneActivity : public aurore::Activity {
     bool bootChecked_ = false;
     int page_ = PAGE_PLAY;
 
+    // Epic account (official servers)
+    bool epicBusy_ = false;
+    std::string epicDeviceCode_;
+    std::string epicUrlText_;
+    std::string epicUserCode_;
+    std::string epicError_;
+
     vk::Shell* root_ = nullptr;
     aurore::Box* mainLayout_ = nullptr;
     aurore::Box* onboardingBox_ = nullptr;
@@ -142,14 +164,19 @@ class AlkuoneActivity : public aurore::Activity {
     // Sidebar
     aurore::Label* userName_ = nullptr;
     aurore::Label* userMail_ = nullptr;
-    aurore::Image* avatarImg_ = nullptr;
+    vk::RoundedImage* avatarImg_ = nullptr;
     vk::StatusPill* netPill_ = nullptr;
 
     // Home / Play page (Core-style hero + status strip + recent activity)
+    aurore::Label* heroKicker_ = nullptr;
+    aurore::Label* heroSub_ = nullptr;
+    vk::AuroraButton* modeEpicBtn_ = nullptr;
+    vk::AuroraButton* modeLocalBtn_ = nullptr;
     vk::StatusPill* playStatusPill_ = nullptr;
     aurore::Label* playStatusSub_ = nullptr;
     vk::AuroraButton* playBackendBtn_ = nullptr;
-    aurore::Image* playAvatarImg_ = nullptr;
+    vk::AuroraButton* playScanMini_ = nullptr;
+    vk::RoundedImage* playAvatarImg_ = nullptr;
     aurore::Label* playUserVal_ = nullptr;
     aurore::Label* playPassVal_ = nullptr;
     vk::AuroraButton* playInstallBtn_ = nullptr;
@@ -166,6 +193,7 @@ class AlkuoneActivity : public aurore::Activity {
 
     // Play > Options
     aurore::Label* optionsArgsVal_ = nullptr;
+    aurore::Label* optionsVersionVal_ = nullptr;
 
     // Servers page (CoreV2-style browser)
     aurore::Box* serversList_ = nullptr;
@@ -193,12 +221,15 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* logLinesBox_ = nullptr;
 
     // Profile page
-    aurore::Image* profileAvatarImg_ = nullptr;
+    vk::RoundedImage* profileAvatarImg_ = nullptr;
     aurore::Label* profileName_ = nullptr;
     aurore::Label* profileMail_ = nullptr;
     aurore::Label* profileLobbyVal_ = nullptr;
 
     // Settings page
+    aurore::Label* cfgMode_ = nullptr;
+    aurore::Label* cfgVersion_ = nullptr;
+    aurore::Label* cfgEpic_ = nullptr;
     aurore::Label* cfgLang_ = nullptr;
     aurore::Label* cfgIp_ = nullptr;
     aurore::Label* cfgUser_ = nullptr;
@@ -207,10 +238,25 @@ class AlkuoneActivity : public aurore::Activity {
 
     // Patches / Internal files page
     vk::StatusPill* patchPill_[5] = {};
+    aurore::Label* patchFortniteDetail_ = nullptr;
     aurore::Label* hostsDetail_ = nullptr;
     aurore::Label* cmdDetail_ = nullptr;
     vk::AuroraButton* installBtn_ = nullptr;
     aurore::Label* installInfo_ = nullptr;
+
+    // Epic account page
+    vk::StatusPill* epicStatusPill_ = nullptr;
+    aurore::Label* epicAccount_ = nullptr;
+    aurore::Label* epicUrl_ = nullptr;
+    aurore::Label* epicCode_ = nullptr;
+    aurore::Label* epicHint_ = nullptr;
+    vk::AuroraButton* epicLoginBtn_ = nullptr;
+    vk::AuroraButton* epicLogoutBtn_ = nullptr;
+
+    // Version picker page
+    aurore::Box* versionsList_ = nullptr;
+    aurore::Label* versionsCurrent_ = nullptr;
+    std::vector<std::pair<std::string, vk::AuroraButton*>> versionButtons_;
 
     // OTA page
     aurore::Label* otaCurrent_ = nullptr;

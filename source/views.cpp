@@ -318,6 +318,42 @@ void GlassCard::draw(NVGcontext* vg, float x, float y, float width, float height
     paintFocusRing(vg, x, y, width, height, this->radius, f);
 }
 
+void RoundedImage::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
+                        aurore::FrameContext* ctx) {
+    (void)style;
+    (void)ctx;
+    if (this->texture == 0 || width <= 1.0f || height <= 1.0f) {
+        return;
+    }
+    const float coordX = x + this->imageX;
+    const float coordY = y + this->imageY;
+    this->paint.xform[4] = coordX;
+    this->paint.xform[5] = coordY;
+    const float r = std::min(this->getCornerRadius(), std::min(width, height) * 0.5f);
+
+    nvgSave(vg);
+    nvgShapeAntiAlias(vg, 1);
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, width, height, r);
+    nvgFillPaint(vg, this->a(this->paint));
+    nvgFill(vg);
+
+    // Thin edge over the texture fringe so corners stay clean on every backdrop.
+    const float inset = 0.5f;
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x + inset, y + inset, width - inset * 2.0f, height - inset * 2.0f,
+                   std::max(0.0f, r - inset));
+    if (this->ringEnabled) {
+        nvgStrokeWidth(vg, this->ringThickness);
+        nvgStrokePaint(vg, nvgLinearGradient(vg, x, y, x + width, y + height, this->ringStart, this->ringEnd));
+    } else {
+        nvgStrokeWidth(vg, 1.0f);
+        nvgStrokeColor(vg, nvgRGBA(238, 244, 255, 46));
+    }
+    nvgStroke(vg);
+    nvgRestore(vg);
+}
+
 AuroraButton::AuroraButton(const std::string& text, bool primary, const char* iconName, float height)
     : aurore::Box(aurore::Axis::ROW), primary(primary), radius(primary ? 14.0f : 12.0f) {
     this->setFocusable(true);
@@ -342,6 +378,24 @@ void AuroraButton::setText(const std::string& text) {
     if (this->label != nullptr) {
         this->label->setText(text);
     }
+}
+
+void AuroraButton::setPrimary(bool value) {
+    if (this->primary == value) {
+        return;
+    }
+    this->primary = value;
+    this->radius = value ? 14.0f : 12.0f;
+    this->setCornerRadius(this->radius);
+    this->setGap(value ? 10.0f : 8.0f);
+    this->setPadding(0.0f, value ? 22.0f : 16.0f, 0.0f, value ? 22.0f : 16.0f);
+    if (this->label != nullptr) {
+        this->label->setTextColor(value ? kOnAccent : kInk);
+    }
+    if (this->icon != nullptr) {
+        this->icon->setColor(value ? kOnAccent : kInk);
+    }
+    aurore::Application::requestRedraw();
 }
 
 std::string AuroraButton::text() {

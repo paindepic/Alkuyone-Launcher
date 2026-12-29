@@ -5,6 +5,11 @@
 namespace alkuone {
 
 struct Config {
+    // Core play mode: "local" (private Reboot server, any Fortnite version)
+    // or "epic" (current Fortnite on the official Epic Games servers).
+    std::string playMode = "local";
+    // FortPatcher-NX IPS set to install: "all" or a version from romfs/patches_versions.txt (e.g. "40.40").
+    std::string patchVersion = "all";
     // IPv4 address of the machine that runs the local Reboot server.
     // 127.0.0.1 is kept for a future on-console backend.
     std::string serverIp = "127.0.0.1";
@@ -28,8 +33,8 @@ struct Config {
     std::string language = "fr";
     // Selected profile avatar filename in resources/img/avatars/ (e.g. og01.png).
     std::string avatar = "og01.png";
-    // Selected lobby background filename in resources/img/lobby/ (e.g. alcyone.jpg).
-    std::string lobby = "alcyone.jpg";
+    // Selected lobby background filename in resources/img/lobby/ (e.g. alkuone.jpg).
+    std::string lobby = "alkuone.jpg";
 
     // Load config.ini. Returns false if the file was missing or unreadable
     // (fields keep their defaults).

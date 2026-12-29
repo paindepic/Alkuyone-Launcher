@@ -6,11 +6,21 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.2.1:
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.2.2:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface (frosted glass on an
-aurora background, navigation rail, cards, logo and name in the header), installation
-of patches that redirect Fortnite Switch to a local Reboot server, and over-the-air
-updates.
+aurora background, navigation rail, cards, logo and name in the header).
+
+Alkuone has two core play modes, switchable from the Home page:
+
+- **Official Epic servers** — play current Fortnite online with your Epic Games account
+  (device auth login, one-time exchange code written to `UECommandLine.txt`, local
+  redirections removed — same method as FortniteSwitchLatestLauncher 1.0.3).
+- **Private local server** — play any supported Fortnite version on a local Reboot
+  backend (CoreV2, Retilted, Neonite, LawinServer, Reboot), with **switchable
+  FortPatcher-NX patches** per version (4.3.0 to 40.40, 123 versions / 120 IPS files).
+
+It also detects every backend and game server on the LAN (any known backend port,
+not only 3551), and updates itself over the air from GitHub.
 
 The backend and the game server still run on the PC (see below). Porting the backend
 and the game server into the console is the next step of the plan (`PLAN.md`).
@@ -19,11 +29,16 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 
 | Feature | Detail |
 |---|---|
-| Fortnite NSO patches | Copies as-is the 120 official `.ips` files from the FortPatcher-NX release (`all_patches.zip`, tag `v20260515-2daa5a5`), for every version from 4.3.0 to 40.40. Enables NIFM and the PC save name. |
+| Core play mode | Home page switch: **Serveur Epic officiel** (current Fortnite, Epic online) or **Serveur privé local** (local Reboot backend, any version). Also available in Settings. |
+| Epic account | Device code login (link + code validated on epicgames.com), persistent device auth in `epic_auth.txt`, fresh exchange code at each launch, `AUTH_TYPE=exchangecode` + `AuthClient`/`AuthSecret` in `UECommandLine.txt`. The Epic mode removes the hosts redirection, SSL CA bypass and NIFM patch. |
+| Fortnite version / patches | Version picker in Play > Options: "Toutes versions (auto)" or one precise version (4.3.0 ... 40.40, 123 entries mapped to the official IPS build IDs). Selected version installs only its IPS files; all versions installs all 120 IPS files. |
+| Backend & game server detection | Scans the /24 LAN, 127.0.0.1 and the configured IP on all common backend ports (3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 4000, 4567, 5050, 50000, 80, 443...) and game server ports (7777, 7778, 7779, 5595...). The configured IP is always probed on every candidate port even behind a firewall. The best backend is auto-selected and its real HTTP port/WS port saved. |
+| Connection test | HTTP backend, MCP API (`/fortnite/api`, lightswitch), TLS 443 proxy (`/__alkuone_health`), XMPP/WebSocket upgrade, game server port. |
+| Fortnite NSO patches | Copies the official `.ips` files from the FortPatcher-NX release (`all_patches.zip`, tag `v20260515-2daa5a5`), for every version from 4.3.0 to 40.40. Enables NIFM and the PC save name. |
 | SSL CA bypass | Installs the exefs patches of the `ssl` sysmodule (`disable_ca_verification`) that turn off certificate verification. |
 | NIFM patch | Installs `nfim_ctest` (skips the network connection test). |
 | Redirection | Adds a block to `/atmosphere/hosts/*.txt`: `*.epicgames.com`, `*.epicgames.dev`, `*.fortnite.com`, `*.unrealengine.com` -> server IP. |
-| Command line | Writes `sdmc:/atmosphere/contents/010025400AECE000/romfs/UECommandLine.txt` with the Reboot auth arguments (`AUTH_TYPE=epic`, `AUTH_LOGIN`, `AUTH_PASSWORD`). Backs up the original. |
+| Command line | Writes `sdmc:/atmosphere/contents/010025400AECE000/romfs/UECommandLine.txt`: local mode uses the Reboot auth arguments (`AUTH_TYPE=epic`, `AUTH_LOGIN`, `AUTH_PASSWORD`), Epic mode uses the exchange code arguments (`AUTH_TYPE=exchangecode`, `AUTH_LOGIN=unused`, `AuthClient`, `AuthSecret`). Backs up the original. |
 | Launch | `appletRequestLaunchApplication(010025400AECE000)`. |
 | OTA | At startup, checks `version` on GitHub, shows a notification when a new version is available, downloads `Alkuone.nro` from the latest release, verifies the SHA-256, replaces the NRO and restarts via `envSetNextLoad`. |
 | Restore | Removes the patches, removes the hosts block and puts the original `UECommandLine.txt` back. |
@@ -33,6 +48,7 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 ```
 /switch/Alkuone/Alkuone.nro          the application (NRO)
 /switch/Alkuone/config.ini           configuration (created on first launch)
+/switch/Alkuone/epic_auth.txt        Epic Games device auth account (created by the Epic login)
 /switch/Alkuone/UECommandLine.orig   backup of the original command line
 /atmosphere/hosts/default.txt        "# >>> Alkuone" block added by the application
 /atmosphere/exefs_patches/alkuone_fortnite/                    Fortnite NSO patches
@@ -46,11 +62,14 @@ Everything can be regenerated: the "Restore original state" menu removes the pat
 ## Configuration (`config.ini`)
 
 ```ini
+play_mode=local            # local (private Reboot server) or epic (official Epic Games servers)
+patch_version=all          # all (every FortPatcher-NX version) or one version, e.g. 40.40
 server_ip=192.168.1.50     # IPv4 of the PC that hosts the Reboot server (or 127.0.0.1 later)
 username=Player            # AUTH_LOGIN (if password is empty -> Player@projectreboot.dev)
 password=Rebooted          # AUTH_PASSWORD (empty -> Rebooted)
 ota_repo=paindepic/Alkuyone-Launcher  # GitHub repository of the Alkuone releases (default)
 auto_update_check=true     # automatic OTA check and update at startup
+lobby=alkuone.jpg          # lobby background
 ```
 
 Can be edited on the console (Server page) or on a PC.
@@ -60,26 +79,33 @@ Can be edited on the console (Server page) or on a PC.
 1. Copy `Alkuone.nro` to `sdcard:/switch/Alkuone/Alkuone.nro`.
 2. Atmosphère must have its `loader` (normal case with hekate/Atmosphère).
 3. Launch Alkuone (preferably in full memory mode: hold `R` while starting hbmenu).
-4. Server page: set the PC IP and the OTA repository if needed.
-5. Patches page (or the "Fortnite version" card on the Play page): "Install / update patches".
-6. Restart the console (Atmosphère reads the NSO patches and the hosts file at startup).
-7. Play page: "Launch Fortnite".
-
-The game then connects to the Reboot server on the PC.
+4. **Private local server** (any version): open Serveurs or Backend and scan; the detected
+   backend (for example on port 5595) is selected automatically, with its real HTTP port.
+   Choose the Fortnite version in Play > Options > Version Fortnite / patchs
+   (or keep "Toutes versions"), then press "Installer patchs & proxy" and restart the console.
+   Press PLAY: the game connects to the Reboot server on the PC.
+5. **Official Epic servers** (current Fortnite): switch the Home page mode to
+   "Serveur Epic officiel". Open Compte Epic and press "Se connecter à Epic": open the
+   shown link on a phone or PC and validate the code. Then "Préparer le mode Epic",
+   restart the console if the Fortnite patches were just installed, and press PLAY.
+   Alkuone refreshes the exchange code and writes `UECommandLine.txt` at each launch.
 
 ## PC side: local Reboot server
 
 Epic domains are redirected to the PC IP, but Fortnite uses HTTPS (port 443) while
-LawinServer listens on HTTP on 3551. `pc/reboot-lan-proxy.py` bridges the two
-(TLS 443 -> 3551, WebSocket -> port 80):
+the backend listens on plain HTTP. `pc/reboot-lan-proxy.py` bridges the two
+(TLS 443 -> backend HTTP port, WebSocket -> XMPP port). Use `--backend-port` if your
+backend does not listen on 3551 (for example a backend on port 5595):
 
 ```
 openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 3650 -subj "/CN=alkuone"
 python pc/reboot-lan-proxy.py --cert cert.pem --key key.pem
+python pc/reboot-lan-proxy.py --cert cert.pem --key key.pem --backend-port 5595
 ```
 
-- Allow port 443 (and 80/3551/7777 UDP) in the Windows firewall.
-- Start the Reboot backend (LawinServer) on the PC: port 3551, WebSocket/XMPP 80.
+- Allow port 443 (and the backend HTTP port, 80, 7777 UDP) in the Windows firewall.
+- Start the Reboot backend on the PC (default port 3551; Alkuone also detects 5595 and
+  other common backend ports).
 - Start the Reboot game server on the PC: port 7777 UDP (Reboot host).
 - If the game version uses CloudStorage served by Lawin, replace `127.0.0.1` with the PC IP in `CloudStorage/DefaultEngine.ini` (XMPP address).
 - On the console, `server_ip` = the LAN IP of the PC.
@@ -90,7 +116,7 @@ The GitHub repository must contain:
 
 - the `main` branch, file `version`:
   ```
-  0.2.1
+  0.2.2
   <sha256 of the release Alkuone.nro, 64 hex characters>
   ```
 - a release with the asset `Alkuone.nro` (the most recent one is downloaded from
@@ -146,7 +172,8 @@ root. Rendering uses deko3d; the full build takes a few minutes.
 - `disable_ca_verification` / `nfim_ctest` exefs patches: [misson20000/exefs_patches](https://github.com/misson20000/exefs_patches) and maintained fork [UltraMoonTrainer/exefs_patches](https://github.com/UltraMoonTrainer/exefs_patches) (README in `romfs/licenses/`).
 - Launch arguments and Reboot server logic: [Auties00/Reboot-Launcher](https://github.com/Auties00/Reboot-Launcher) / [Project Reboot 3.0](https://github.com/Milxnor/Project-Reboot-3.0) (BSD-3).
 - Interface: [Aurore](https://github.com/boreale-labs/Aurore) (borealis fork, Apache 2.0) and its Cadran look (GPLv3) — vendored in `third_party/aurore`, licenses included. A binary built with Cadran is distributed under GPLv3.
-- Reference Switch launcher: [YoshiCrystal9/FortniteSwitchLatestLauncher](https://github.com/YoshiCrystal9/FortniteSwitchLatestLauncher).
+- Official Epic login flow (device auth, exchange code, launch arguments): [YoshiCrystal9/FortniteSwitchLatestLauncher](https://github.com/YoshiCrystal9/FortniteSwitchLatestLauncher) (release 1.0.3).
+- Version -> IPS mapping (`romfs/patches_versions.txt`): generated from the `@nsobid` build IDs of the FortPatcher-NX `Patches/*.pchtxt` files.
 
 ## Warnings
 

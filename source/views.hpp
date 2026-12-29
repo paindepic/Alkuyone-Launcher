@@ -97,6 +97,29 @@ class GlassCard : public a::Box {
     FocusTween focus;
 };
 
+// Image painted inside a clean rounded rectangle with an optional aurora ring
+// (profile avatars, logo tiles, thumbnails). The rounded path and a thin inner
+// edge hide any square/white texture corner.
+class RoundedImage : public a::Image {
+  public:
+    RoundedImage() = default;
+    void setRing(NVGcolor start, NVGcolor end, float thickness = 2.0f) {
+        this->ringEnabled = true;
+        this->ringStart = start;
+        this->ringEnd = end;
+        this->ringThickness = thickness;
+    }
+
+    void draw(NVGcontext* vg, float x, float y, float width, float height, a::Style style,
+              a::FrameContext* ctx) override;
+
+  private:
+    bool ringEnabled = false;
+    NVGcolor ringStart = kTeal;
+    NVGcolor ringEnd = kIris;
+    float ringThickness = 2.0f;
+};
+
 // Button in the aurora style: PRIMARY (bright teal-ice-iris gradient, dark
 // text) or GHOST (translucent glass, light text).
 class AuroraButton : public a::Box {
@@ -106,6 +129,7 @@ class AuroraButton : public a::Box {
 
     void setText(const std::string& text);
     void setIcon(const char* iconName);
+    void setPrimary(bool value);
     std::string text();
     void draw(NVGcontext* vg, float x, float y, float width, float height, a::Style style,
               a::FrameContext* ctx) override;
