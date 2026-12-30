@@ -73,7 +73,7 @@ int main(int argc, char** argv) {
         alkuone::addLog(alkuone::LogSource::LAUNCHER, std::string("Exception: ") + e.what());
         return EXIT_FAILURE;
     } catch (...) {
-        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Exception inconnue");
+        alkuone::addLog(alkuone::LogSource::LAUNCHER, "Unknown exception");
         return EXIT_FAILURE;
     }
     return EXIT_SUCCESS;

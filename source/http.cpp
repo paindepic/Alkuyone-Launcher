@@ -65,7 +65,7 @@ HttpResponse httpGet(const std::string& url, size_t maxBytes, long timeoutSecond
     HttpResponse res;
     CURL* c = curl_easy_init();
     if (!c) {
-        res.error = "curl: initialisation impossible";
+        res.error = "curl: init failed";
         return res;
     }
     char errBuf[CURL_ERROR_SIZE] = {};
@@ -100,13 +100,13 @@ DownloadResult httpDownload(const std::string& url, const std::string& destPath,
     DownloadResult res;
     CURL* c = curl_easy_init();
     if (!c) {
-        res.error = "curl: initialisation impossible";
+        res.error = "curl: init failed";
         return res;
     }
     FILE* f = std::fopen(destPath.c_str(), "wb");
     if (!f) {
         curl_easy_cleanup(c);
-        res.error = "impossible d'ecrire " + destPath;
+        res.error = "cannot write " + destPath;
         return res;
     }
     char errBuf[CURL_ERROR_SIZE] = {};
@@ -136,7 +136,7 @@ DownloadResult httpDownload(const std::string& url, const std::string& destPath,
         if (rc != CURLE_OK) {
             res.error = errBuf[0] ? errBuf : curl_easy_strerror(rc);
         } else if (!closeOk) {
-            res.error = "erreur d'ecriture sur la carte SD";
+            res.error = "write error on the SD card";
         } else {
             res.error = "HTTP " + std::to_string(res.status);
         }

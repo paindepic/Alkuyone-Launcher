@@ -89,7 +89,7 @@ OtaCheck otaCheck(const Config& cfg) {
     std::istringstream in(res.body);
     std::string line1, line2;
     if (!std::getline(in, line1)) {
-        out.error = "fichier version vide";
+        out.error = "version file is empty";
         return out;
     }
     out.remoteVersion = stripV(line1);
@@ -100,7 +100,7 @@ OtaCheck otaCheck(const Config& cfg) {
         }
     }
     if (out.remoteVersion.empty()) {
-        out.error = "fichier version invalide";
+        out.error = "invalid version file";
         return out;
     }
     out.reachable = true;
@@ -111,7 +111,7 @@ OtaCheck otaCheck(const Config& cfg) {
 bool otaInstall(const Config& cfg, const std::string& expectedSha, const std::string& selfPath,
                 std::string& error, const std::function<void(double)>& progress) {
     if (trim(cfg.otaRepo).empty()) {
-        error = "depot OTA non configure";
+        error = "OTA repository not configured";
         return false;
     }
     std::string repo = trim(cfg.otaRepo);
@@ -129,14 +129,14 @@ bool otaInstall(const Config& cfg, const std::string& expectedSha, const std::st
     std::vector<unsigned char> header;
     if (!readFileBytes(partPath, header, 0x40) || header.size() < 0x40) {
         std::remove(partPath.c_str());
-        error = "fichier telecharge trop petit";
+        error = "downloaded file is too small";
         return false;
     }
     bool magicOk = (header[0x10] == 'N' && header[0x11] == 'R' && header[0x12] == 'O' && header[0x13] == '0') ||
                    (header[0] == 'N' && header[1] == 'R' && header[2] == 'O' && header[3] == '0');
     if (!magicOk) {
         std::remove(partPath.c_str());
-        error = "le fichier telecharge n'est pas un NRO";
+        error = "downloaded file is not an NRO";
         return false;
     }
 
@@ -144,12 +144,12 @@ bool otaInstall(const Config& cfg, const std::string& expectedSha, const std::st
         std::string actual;
         if (!sha256File(partPath, actual)) {
             std::remove(partPath.c_str());
-            error = "lecture impossible pour verification SHA-256";
+            error = "cannot read file for SHA-256 check";
             return false;
         }
         if (toLower(actual) != toLower(expectedSha)) {
             std::remove(partPath.c_str());
-            error = "SHA-256 incorrect (fichier corrompu ou different)";
+            error = "SHA-256 mismatch (corrupted or different file)";
             return false;
         }
     }
@@ -159,7 +159,7 @@ bool otaInstall(const Config& cfg, const std::string& expectedSha, const std::st
     if (fileExists(selfPath)) {
         if (std::rename(selfPath.c_str(), backupPath.c_str()) != 0) {
             std::remove(partPath.c_str());
-            error = "impossible de sauvegarder l'ancien NRO";
+            error = "cannot back up the old NRO";
             return false;
         }
     }
@@ -167,7 +167,7 @@ bool otaInstall(const Config& cfg, const std::string& expectedSha, const std::st
         // Try to put the old file back.
         std::rename(backupPath.c_str(), selfPath.c_str());
         std::remove(partPath.c_str());
-        error = "impossible de remplacer le NRO";
+        error = "cannot replace the NRO";
         return false;
     }
     return true;

@@ -16,7 +16,7 @@ std::string buildHostsBlock(const std::string& ip) {
     // Atmosphere dns.mitm wildcards: '*' matches any characters, including dots.
     // The block is appended at the end of the file so it wins over earlier rules.
     return std::string(kHostsBegin) +
-           " - redirection vers le serveur Reboot local (bloc genere, ne pas modifier)\n" +
+           " - redirects to the local Reboot server (generated block, do not edit)\n" +
            ip + " *.epicgames.com *.epicgames.dev *.fortnite.com *.unrealengine.com\n" +
            kHostsEnd + "\n";
 }
@@ -80,11 +80,11 @@ bool installExefsFolder(const char* romfsDir, const char* destDir, int& count, s
     count = 0;
     auto entries = listDir(romfsDir);
     if (entries.empty()) {
-        err = std::string("fichiers introuvables dans ") + romfsDir;
+        err = std::string("files not found in ") + romfsDir;
         return false;
     }
     if (!ensureDir(destDir)) {
-        err = std::string("impossible de creer ") + destDir;
+        err = std::string("cannot create ") + destDir;
         return false;
     }
     for (const auto& name : listDir(destDir)) {
@@ -95,7 +95,7 @@ bool installExefsFolder(const char* romfsDir, const char* destDir, int& count, s
             continue;
         }
         if (!copyFile(joinPath(romfsDir, name), joinPath(destDir, name))) {
-            err = std::string("copie impossible: ") + name;
+            err = std::string("cannot copy: ") + name;
             return false;
         }
         ++count;
@@ -226,7 +226,7 @@ bool installFortniteForConfig(const Config& cfg, int& installed, std::string& er
     if (selectedVersionFiles(cfg, files)) {
         installed = 0;
         if (!ensureDir(kFortnitePatchDir)) {
-            err = std::string("impossible de creer ") + kFortnitePatchDir;
+            err = std::string("cannot create ") + kFortnitePatchDir;
             return false;
         }
         for (const auto& name : listDir(kFortnitePatchDir)) {
@@ -234,7 +234,7 @@ bool installFortniteForConfig(const Config& cfg, int& installed, std::string& er
         }
         for (const auto& f : files) {
             if (!copyFile(joinPath(kRomfsFortniteDir, f), joinPath(kFortnitePatchDir, f))) {
-                err = "copie impossible: " + f;
+                err = "cannot copy: " + f;
                 return false;
             }
             ++installed;
@@ -246,23 +246,23 @@ bool installFortniteForConfig(const Config& cfg, int& installed, std::string& er
 
 bool writeCommandLineLine(const std::string& line, std::string& error) {
     if (!ensureDir(kUeCommandLineDir)) {
-        error = std::string("impossible de creer ") + kUeCommandLineDir;
+        error = std::string("cannot create ") + kUeCommandLineDir;
         return false;
     }
     // Keep the original command line once, so Restore can bring it back.
     if (!fileExists(kCmdLineBackupPath)) {
         if (fileExists(kUeCommandLinePath)) {
             if (!copyFile(kUeCommandLinePath, kCmdLineBackupPath)) {
-                error = "sauvegarde de UECommandLine.txt impossible";
+                error = "cannot back up UECommandLine.txt";
                 return false;
             }
         } else if (!writeFile(kCmdLineBackupPath, kDefaultCommandLine)) {
-            error = "ecriture de la sauvegarde UECommandLine impossible";
+            error = "cannot write the UECommandLine.txt backup";
             return false;
         }
     }
     if (!writeFile(kUeCommandLinePath, line)) {
-        error = "ecriture de UECommandLine.txt impossible";
+        error = "cannot write UECommandLine.txt";
         return false;
     }
     return true;
@@ -369,7 +369,7 @@ bool installHosts(const std::string& serverIp, std::string& error) {
         return false;
     }
     if (!ensureDir(kHostsDir)) {
-        error = std::string("impossible de creer ") + kHostsDir;
+        error = std::string("cannot create ") + kHostsDir;
         return false;
     }
     bool defaultWritten = false;
@@ -383,7 +383,7 @@ bool installHosts(const std::string& serverIp, std::string& error) {
             text.clear();
         }
         if (!writeFile(path, applyHostsBlock(text, serverIp))) {
-            error = "ecriture impossible: " + path;
+            error = "cannot write: " + path;
             return false;
         }
         if (toLower(name) == "default.txt") {
@@ -396,7 +396,7 @@ bool installHosts(const std::string& serverIp, std::string& error) {
             text.clear();
         }
         if (!writeFile(kHostsDefaultPath, applyHostsBlock(text, serverIp))) {
-            error = std::string("ecriture impossible: ") + kHostsDefaultPath;
+            error = std::string("cannot write: ") + kHostsDefaultPath;
             return false;
         }
     }
@@ -424,7 +424,7 @@ bool removeHosts(std::string& error) {
             out += "\n";
         }
         if (!writeFile(path, out)) {
-            error = "ecriture impossible: " + path;
+            error = "cannot write: " + path;
             return false;
         }
     }
@@ -439,41 +439,41 @@ InstallOutcome installAll(const Config& cfg) {
     InstallOutcome out;
     std::string err;
     if (!isValidIPv4(cfg.serverIp)) {
-        out.log.push_back("Adresse serveur invalide: " + cfg.serverIp);
+        out.log.push_back("Invalid server address: " + cfg.serverIp);
         return out;
     }
     // Official FortPatcher-NX IPS files (from their all_patches.zip release), copied as-is
     // or filtered to the selected Fortnite version.
     if (!installFortniteForConfig(cfg, out.fortniteIps, err)) {
-        out.log.push_back("Patchs Fortnite: ECHEC - " + err);
+        out.log.push_back("Fortnite patches: FAILED - " + err);
         return out;
     }
-    out.log.push_back("Patchs Fortnite (NSO): " + std::to_string(out.fortniteIps) + " fichiers IPS · " +
+    out.log.push_back("Fortnite patches (NSO): " + std::to_string(out.fortniteIps) + " IPS files · " +
                       selectedPatchLabel(cfg));
 
     if (!installExefsFolder(kRomfsCaDir, kCaPatchDir, out.caIps, err)) {
-        out.log.push_back("Bypass SSL CA: ECHEC - " + err);
+        out.log.push_back("SSL CA bypass: FAILED - " + err);
         return out;
     }
-    out.log.push_back("Bypass SSL CA (sysmodule ssl): " + std::to_string(out.caIps) + " firmwares");
+    out.log.push_back("SSL CA bypass (ssl sysmodule): " + std::to_string(out.caIps) + " firmwares");
 
     if (!installExefsFolder(kRomfsNifmDir, kNifmPatchDir, out.nifmIps, err)) {
-        out.log.push_back("Patch NIFM: ECHEC - " + err);
+        out.log.push_back("NIFM patch: FAILED - " + err);
         return out;
     }
-    out.log.push_back("Patch NIFM (connection test): " + std::to_string(out.nifmIps) + " firmwares");
+    out.log.push_back("NIFM patch (connection test): " + std::to_string(out.nifmIps) + " firmwares");
 
     if (!installHosts(cfg.serverIp, err)) {
-        out.log.push_back("Fichier hosts: ECHEC - " + err);
+        out.log.push_back("Hosts file: FAILED - " + err);
         return out;
     }
-    out.log.push_back("Hosts: domaines Epic -> " + cfg.serverIp);
+    out.log.push_back("Hosts: Epic domains -> " + cfg.serverIp);
 
     if (!installCommandLine(cfg, err)) {
-        out.log.push_back("Ligne de commande: ECHEC - " + err);
+        out.log.push_back("Command line: FAILED - " + err);
         return out;
     }
-    out.log.push_back("Ligne de commande: compte " + effectiveUsername(cfg));
+    out.log.push_back("Command line: account " + effectiveUsername(cfg));
     out.ok = true;
     return out;
 }
@@ -482,42 +482,42 @@ InstallOutcome installEpic(const Config& cfg, const std::string& exchangeCode) {
     InstallOutcome out;
     std::string err;
     if (!installFortniteForConfig(cfg, out.fortniteIps, err)) {
-        out.log.push_back("Patchs Fortnite: ECHEC - " + err);
+        out.log.push_back("Fortnite patches: FAILED - " + err);
         return out;
     }
-    out.log.push_back("Patchs Fortnite (NSO): " + std::to_string(out.fortniteIps) + " fichiers IPS · " +
+    out.log.push_back("Fortnite patches (NSO): " + std::to_string(out.fortniteIps) + " IPS files · " +
                       selectedPatchLabel(cfg));
 
     if (dirExists(kCaPatchDir)) {
         if (!removeDirRecursive(kCaPatchDir)) {
-            out.log.push_back("Bypass SSL CA: suppression impossible");
+            out.log.push_back("SSL CA bypass: cannot remove");
             return out;
         }
-        out.log.push_back("Bypass SSL CA: retire (serveur officiel)");
+        out.log.push_back("SSL CA bypass: removed (official servers)");
     } else {
-        out.log.push_back("Bypass SSL CA: absent (serveur officiel)");
+        out.log.push_back("SSL CA bypass: not present (official servers)");
     }
     if (dirExists(kNifmPatchDir)) {
         if (!removeDirRecursive(kNifmPatchDir)) {
-            out.log.push_back("Patch NIFM: suppression impossible");
+            out.log.push_back("NIFM patch: cannot remove");
             return out;
         }
-        out.log.push_back("Patch NIFM: retire (serveur officiel)");
+        out.log.push_back("NIFM patch: removed (official servers)");
     } else {
-        out.log.push_back("Patch NIFM: absent (serveur officiel)");
+        out.log.push_back("NIFM patch: not present (official servers)");
     }
     if (!removeHosts(err)) {
-        out.log.push_back("Fichier hosts: ECHEC - " + err);
+        out.log.push_back("Hosts file: FAILED - " + err);
         return out;
     }
-    out.log.push_back("Hosts: redirection locale retiree");
+    out.log.push_back("Hosts: local redirection removed");
 
     if (!writeCommandLineLine(buildEpicCommandLine(cfg, exchangeCode), err)) {
-        out.log.push_back("Ligne de commande: ECHEC - " + err);
+        out.log.push_back("Command line: FAILED - " + err);
         return out;
     }
-    out.log.push_back(exchangeCode.empty() ? "Ligne de commande: mode officiel (compte Epic requis)"
-                                           : "Ligne de commande: jeton de connexion Epic");
+    out.log.push_back(exchangeCode.empty() ? "Command line: official mode (Epic account required)"
+                                           : "Command line: Epic sign-in token");
     out.ok = true;
     return out;
 }
@@ -541,16 +541,16 @@ PatchStatus checkStatus(const Config& cfg) {
 std::vector<std::string> restoreAll() {
     std::vector<std::string> log;
     const char* dirs[] = {kFortnitePatchDir, kCaPatchDir, kNifmPatchDir};
-    const char* labels[] = {"Patchs Fortnite", "Bypass SSL CA", "Patch NIFM"};
+    const char* labels[] = {"Fortnite patches", "SSL CA bypass", "NIFM patch"};
     for (int i = 0; i < 3; ++i) {
         if (dirExists(dirs[i])) {
             if (removeDirRecursive(dirs[i])) {
-                log.push_back(std::string(labels[i]) + ": supprimes");
+                log.push_back(std::string(labels[i]) + ": removed");
             } else {
-                log.push_back(std::string(labels[i]) + ": suppression impossible");
+                log.push_back(std::string(labels[i]) + ": cannot remove");
             }
         } else {
-            log.push_back(std::string(labels[i]) + ": absents");
+            log.push_back(std::string(labels[i]) + ": not present");
         }
     }
 
@@ -558,18 +558,18 @@ std::vector<std::string> restoreAll() {
     if (!removeHosts(err)) {
         log.push_back("Hosts: " + err);
     } else {
-        log.push_back("Hosts: redirection retiree");
+        log.push_back("Hosts: redirection removed");
     }
 
     if (fileExists(kCmdLineBackupPath)) {
         if (copyFile(kCmdLineBackupPath, kUeCommandLinePath)) {
             removeFile(kCmdLineBackupPath);
-            log.push_back("Ligne de commande: originale restauree");
+            log.push_back("Command line: original restored");
         } else {
-            log.push_back("Ligne de commande: restauration impossible");
+            log.push_back("Command line: cannot restore");
         }
     } else {
-        log.push_back("Ligne de commande: aucune sauvegarde");
+        log.push_back("Command line: no backup");
     }
     return log;
 }

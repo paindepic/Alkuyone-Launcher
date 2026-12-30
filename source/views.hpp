@@ -33,6 +33,7 @@ inline const NVGcolor kAccent    = nvgRGB(0x3E, 0x8E, 0xFF);
 inline const NVGcolor kIce       = nvgRGB(0x4C, 0x9A, 0xFF);
 inline const NVGcolor kTeal      = nvgRGB(0x3D, 0xD6, 0x8C);
 inline const NVGcolor kIris      = nvgRGB(0x6E, 0x8B, 0xD6);
+inline const NVGcolor kViolet    = nvgRGB(0x9B, 0x8C, 0xFF);
 inline const NVGcolor kGold      = nvgRGB(0xFF, 0xD4, 0x3B);
 inline const NVGcolor kGoldHi    = nvgRGB(0xFF, 0xE2, 0x7A);
 inline const NVGcolor kAmber     = nvgRGB(0xF0, 0xB0, 0x3C);
@@ -170,7 +171,8 @@ class AuroraButton : public a::Box {
 // Item of the left navigation rail.
 class NavItem : public a::Box {
   public:
-    NavItem(const char* iconName, const std::string& text, std::function<void()> onClick);
+    NavItem(const char* iconName, const std::string& text, std::function<void()> onClick,
+            NVGcolor accent = kAccent);
 
     void setSelected(bool selected);
     void draw(NVGcontext* vg, float x, float y, float width, float height, a::Style style,
@@ -178,6 +180,7 @@ class NavItem : public a::Box {
 
   private:
     bool selected = false;
+    NVGcolor accent = kAccent;
     a::Label* label = nullptr;
     CadranIcon* icon = nullptr;
     FocusTween focus;

@@ -320,7 +320,7 @@ void classifyBackend(const std::string& combinedLower, std::string& kind, std::s
         name = "LawinServer / Reboot";
     } else if (kind.empty()) {
         kind = "unknown";
-        name = "Backend LAN";
+        name = "LAN backend";
     }
 }
 
@@ -649,17 +649,17 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs,
             }
         }
         if (out.hasHttp && out.hasMcp) {
-            out.statusText = "Accessible";
+            out.statusText = "Online";
         } else if (out.hasHttp || out.hasMcp) {
-            out.statusText = "Partiel";
+            out.statusText = "Partial";
         } else {
-            out.statusText = "En attente";
+            out.statusText = "Pending";
         }
     } else {
         gameOnly = true;
         out.kind = "game";
-        out.name = "Serveur de jeu";
-        out.statusText = "Jeu détecté";
+        out.name = "Game server";
+        out.statusText = "Game detected";
     }
 
     std::string d = ip;
@@ -667,10 +667,10 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs,
         d += ":" + std::to_string(out.httpPort);
     }
     if (out.hasGameServer && out.gamePort > 0) {
-        d += " · jeu:" + std::to_string(out.gamePort);
+        d += " · game:" + std::to_string(out.gamePort);
     }
     if (!gameOnly) {
-        d += out.hasTlsProxy ? " · TLS OK" : " · TLS manquant";
+        d += out.hasTlsProxy ? " · TLS OK" : " · no TLS";
         d += out.hasXmpp ? " · XMPP OK" : " · XMPP ?";
         d += out.hasMcp ? " · MCP OK" : " · MCP ?";
     }
@@ -766,8 +766,8 @@ std::vector<BackendInfo> scanLocalBackends(const std::string& hintIp,
 ConnectionReport verifyBackendConnection(const std::string& ip, int backendPort, int wsPort) {
     ConnectionReport rep;
     if (!isValidIPv4(ip)) {
-        rep.summary = "Adresse IPv4 invalide";
-        rep.lines.push_back("Adresse serveur invalide : " + ip);
+        rep.summary = "Invalid IPv4 address";
+        rep.lines.push_back("Invalid server address: " + ip);
         return rep;
     }
 
@@ -878,27 +878,26 @@ ConnectionReport verifyBackendConnection(const std::string& ip, int backendPort,
     rep.wsPort = xmppPort;
     rep.gamePort = gamePort;
 
-    rep.lines.push_back(std::string("Backend (HTTP :") + std::to_string(httpPort) + ") : " +
-                        (rep.backendReachable ? "OK" : "Inaccessible"));
-    rep.lines.push_back(std::string("Serveur de jeu (:") +
-                        std::to_string(gamePort > 0 ? gamePort : 7777) + ") : " +
-                        (rep.gameServerOk ? "OK" : "Absent"));
-    rep.lines.push_back(std::string("Proxy TLS (:443) : ") +
-                        (rep.proxyReachable ? "OK" : "Absent — lance pc/reboot-lan-proxy.py"));
-    rep.lines.push_back(std::string("MCP API (/fortnite/api) : ") + (rep.mcpOk ? "OK" : "Non confirmé"));
-    rep.lines.push_back(std::string("XMPP / Matchmaking (WS :") + std::to_string(xmppPort) + ") : " +
-                        (rep.xmppOk ? "OK" : "Inaccessible"));
+    rep.lines.push_back(std::string("Backend (HTTP:") + std::to_string(httpPort) + "): " +
+                        (rep.backendReachable ? "OK" : "Unreachable"));
+    rep.lines.push_back(std::string("Game server (:") + std::to_string(gamePort > 0 ? gamePort : 7777) + "): " +
+                        (rep.gameServerOk ? "OK" : "Missing"));
+    rep.lines.push_back(std::string("TLS proxy (:443): ") +
+                        (rep.proxyReachable ? "OK" : "Missing. Run pc/reboot-lan-proxy.py"));
+    rep.lines.push_back(std::string("MCP API (/fortnite/api): ") + (rep.mcpOk ? "OK" : "Unconfirmed"));
+    rep.lines.push_back(std::string("XMPP / Matchmaking (WS:") + std::to_string(xmppPort) + "): " +
+                        (rep.xmppOk ? "OK" : "Unreachable"));
 
     if (rep.backendReachable && rep.proxyReachable && rep.mcpOk && rep.xmppOk) {
-        rep.summary = (rep.backendName.empty() ? "Backend" : rep.backendName) + " prêt (HTTP + TLS + MCP + XMPP)";
+        rep.summary = (rep.backendName.empty() ? "Backend" : rep.backendName) + " ready (HTTP + TLS + MCP + XMPP)";
     } else if (rep.backendReachable && rep.gameServerOk) {
-        rep.summary = "Backend et serveur de jeu joints";
+        rep.summary = "Backend and game server reachable";
     } else if (rep.backendReachable) {
-        rep.summary = "Backend joint, vérifie proxy 443 / XMPP";
+        rep.summary = "Backend reachable, check TLS 443 proxy / XMPP";
     } else if (rep.gameServerOk) {
-        rep.summary = "Serveur de jeu détecté (backend HTTP introuvable)";
+        rep.summary = "Game server detected (HTTP backend not found)";
     } else {
-        rep.summary = "Backend inaccessible sur " + ip;
+        rep.summary = "Backend unreachable on " + ip;
     }
     return rep;
 }

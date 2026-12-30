@@ -1,22 +1,23 @@
 # Alkuone — "Graphite" design system
 
 Interface built with **Aurore** (a borealis fork) and its **Cadran** widgets.
-Version 0.2.3 replaced the old frosted-glass "Polar Night" look with **Graphite**
-(0.2.4 adds controller shortcuts, the quick-search page and faster navigation/scan):
-a solid, console-grade dark UI inspired by the Epic Games Launcher, with the
-Fortnite identity (Burbank display face, gold PLAY button, emblem).
+Version 0.2.3 replaced the old frosted-glass "Polar Night" look with **Graphite**.
+Version 0.3.0 makes the interface English-only, adds the Epic Games account / local
+account choice with QR sign-in, hides the local-only Servers and Backend sections
+in Epic mode, and adds a tasteful accent colour per section. A solid, console-grade
+dark UI with the Fortnite identity (Burbank display face, gold PLAY button, emblem).
 
 ## Direction
 
 **Thesis.** A professional game launcher: deep graphite chrome, opaque panels
-that sit on real drop shadows, crisp 1 px hairlines, restrained blue selection
-and a single gold call to action. Behind everything floats the blurred key art
-of the selected lobby, darkened by directional scrims, with the Alkuone emblem
-as a low-opacity watermark.
+that sit on real drop shadows, crisp 1 px hairlines, restrained blue selection,
+a single gold call to action and a quiet accent colour per section. Behind
+everything floats the blurred key art of the selected lobby, darkened by
+directional scrims, with the Alkuone emblem as a low-opacity watermark.
 
 **Keywords.** Pro, calm, solid, precise, Epic Games. No glassmorphism, no
-translucent cards, no neon gradients, no gradient text, no emoji, no rainbow
-icon colours.
+translucent cards, no neon gradients, no gradient text, no emoji, no chaotic
+colours: accents are disciplined, one per section.
 
 ## Palette
 
@@ -36,11 +37,15 @@ icon colours.
 | Warning | `kAmber` | `#F0B03C` |
 | Error | `kCoral` | `#F06A6A` |
 | Fortnite gold | `kGold` / `kGoldHi` | `#FFD43B` / `#FFE27A` |
+| Info violet | `kViolet` | `#9B8CFF` |
 | Ink on gold | `kOnAccent` | `#0B0F14` |
 
-Gold is reserved for primary actions (JOUER, installer, se connecter) and the
-active mode / tab / version. Blue marks selection and focus. Green, amber and
-red only carry state.
+Gold is reserved for primary actions (PLAY, Install, Sign in) and the active
+mode / tab / version. Blue marks selection and focus. Green, amber and red only
+carry state. Section accents: Play = gold, Servers = teal, Backend = blue
+(`kAccent`), Logs = iris, Info = violet, Settings = amber; used for the nav icon
+and selected state, the page-title accent bar, status-strip kickers and
+quick-search icon tiles.
 
 ## Surfaces and background
 
@@ -63,8 +68,9 @@ red only carry state.
 - Focus ring: crisp 2.2 px white core (`#F5F8FF`) with a 5 px soft blue halo,
   eased in ~150 ms (`FocusTween`); the panel border shifts to blue at the same
   time.
-- Nav item selected: translucent blue fill (`rgba(62,142,255,34)`), blue 3 px
-  left bar, white label, light-blue icon.
+- Nav item selected: translucent fill in the section accent (15 % alpha),
+  matching 1 px border and 3 px left bar, white label, brightened accent icon;
+  unselected icons use the accent mixed with muted ink.
 - No decorative animation on Switch: background and panels are static.
   Aurore's click, modal, toast and activity transitions stay as provided.
 
@@ -84,59 +90,64 @@ red only carry state.
 ## Layout
 
 - Window 1280×720 logical (Aurore scales to 1080p dock).
-- Sidebar 272 px: emblem + ALKUONE wordmark + "SWITCH LAUNCHER" kicker,
-  hairline, profile card, search field, "NAVIGATION" kicker, 6 items (Jouer,
-  Serveurs, Backend, Logs, Info, Paramètres), spacer, network pill + version,
-  controller hints.
-- Content padding 20/36/18/36: page title in Burbank + version pill, hairline
-  rule, then the page stage.
-- Home: hero panel (kicker, FORTNITE, subtitle, "MODE DE JEU" segmented switch,
-  "BACKEND LOCAL / COMPTE EPIC" selector + scan button, right column with status
-  pill, status line, 66 px gold JOUER button and ghost prepare button, bottom
-  account row with Options / Profil), 4-column status strip, recent activity
-  list.
+- Sidebar 272 px: emblem + ALKUONE wordmark + gold "SWITCH LAUNCHER" kicker,
+  hairline, profile card, search field ("Find a setting"), "NAVIGATION" kicker,
+  6 items (Play, Servers, Backend, Logs, Info, Settings; Servers and Backend are
+  hidden in Epic Games account mode), spacer, network pill + version, controller
+  hints.
+- Content padding 20/36/18/36: page title in Burbank with a 6 px section accent
+  bar + version pill, hairline rule, then the page stage.
+- Home: hero panel (kicker, FORTNITE, subtitle, "ACCOUNT TYPE" switch with Epic
+  Games account / Local account, "PRIVATE SERVER / EPIC ACCOUNT" selector + scan
+  button, right column with status pill, status line, 66 px gold PLAY button and
+  ghost prepare button, bottom account row with Options / Profile), 4-column
+  status strip, recent activity list.
 - Touch targets: every button and focusable row is at least 40–44 px high
   (primary CTAs 48–66 px).
 
 ## Pages
 
-1. **Jouer** — described above.
-2. **Serveurs** — meta line + Rechercher, empty panel with emblem, server cards
-   with accent strip, tags, status, Sélectionner / Tester XMPP/MCP.
-3. **Backend** — current backend panel with HTTP / TLS 443 / MCP / XMPP pills,
-   Scanner le réseau (primary) + Installer patchs & proxy, progress panel,
-   detected backends list.
-4. **Logs** — Tout / Lanceur / Backend / Patchs tabs, filter field, console
+1. **Play** — described above. Status strip cells use their section accent on
+   the kicker (Servers teal, Backend blue, Patches gold, XMPP/MCP iris).
+2. **Servers** (local account only) — meta line + Scan, empty panel with emblem,
+   server cards with accent strip, tags, status, Select / Use / Test XMPP/MCP.
+3. **Backend** (local account only) — active backend panel with HTTP / TLS 443 /
+   MCP / XMPP pills, Scan network (primary) + Install patches & proxy, progress
+   panel, detected backends list.
+4. **Logs** — All / Launcher / Backend / Patches tabs, filter field, console
    panel.
-5. **Info** — emblem, wordmark, by static270, version, GPLv3 pill, about panel.
-6. **Paramètres** — 11 rows (mode de jeu, compte Epic, version Fortnite, langue,
-   thème Graphite, fichiers internes, dossier, IP, profil, mot de passe, OTA).
-7. **Options de jeu** — version Fortnite / patchs, arguments personnalisés,
-   réinitialiser, retour.
-8. **Patchs & proxy** — five status rows with pills, install button, note.
-9. **Mise à jour OTA** — version card, repository row, progress, update/restart.
-10. **Profil** — avatar header, 23-avatar grid, lobby thumbnail picker
-    (selecting a lobby also changes the blurred backdrop).
-11. **Compte Epic** — status, account, hint, login link well, login/logout,
-    how-it-works panel.
-12. **Version Fortnite** — "Toutes versions (auto)" + 123-version grid (44 px
+5. **Info** — emblem, wordmark, by static270, version, GPLv3 pill, short about
+   panel (plain text, no marketing copy).
+6. **Settings** — 9 rows fitted for 720 px: Account type, Epic Games account,
+   Fortnite version, Internal files, Install folder (opens Patches & proxy),
+   Server address, Local profile, Password, OTA update.
+7. **Game options** — Fortnite version / patches, custom launch arguments, reset
+   patches, back.
+8. **Patches & proxy** — five status rows with pills, install button, note.
+9. **OTA update** — version card, repository row, progress, update/restart.
+10. **Profile** — avatar header, 23-avatar grid, lobby background thumbnail
+    picker (selecting a lobby also changes the blurred backdrop).
+11. **Epic Games account** — status, account, hint, sign-in well with link, code
+    and 150 px QR code (`QrView`, visible while a sign-in is pending), sign
+    in/out, how-it-works panel.
+12. **Fortnite version** — "All versions (auto)" + 123-version grid (44 px
     buttons), selected state in gold.
-13. **Recherche** (Y) — search field + filterable list of every page and key
-    action (Basculer le mode de jeu, Scanner le réseau, Tester le backend,
-    Vérifier les mises à jour); A opens the page or runs the action, X edits the
-    search, B returns to the previous page.
+13. **Search** (Y) — search field + filterable list of every page and key
+    action (Switch account type, Scan the network, Test backend, Check for
+    updates); A opens the page or runs the action, X edits the search, B returns
+    to the previous page. Local-only entries are hidden in Epic mode.
 
 ## Controller shortcuts
 
-- A: select. B: back (Recherche returns to the page it was opened from).
-- L / R: previous / next sidebar section; focus lands on the page's main
-  control (JOUER on Jouer, Rechercher, Scanner, tab, Installer, Vérifier…).
-- X: context action of the page (Options de jeu, scanner, filtre des logs,
-  rechercher, version, installer, vérifier MAJ, nom, connexion Epic, modifier
-  la recherche).
+- A: select. B: back (Search returns to the page it was opened from).
+- L / R: previous / next sidebar section; hidden sections are skipped in Epic
+  mode; focus lands on the page's main control (PLAY on Play, Scan, tab,
+  Install, Check update...).
+- X: context action of the page (Game options, scan, log filter, search,
+  version, install, check update, name, Epic sign-in, edit search).
 - Y: quick search (Aurore keyboard, then results list).
 - Sidebar footer shows the current page's X action, plus "L/R : sections",
-  "Y : recherche" and "+ : quitter".
+  "Y : search" and "+ : quit".
 - Navigation refreshes only the visible page; unchanged lists (logs, servers,
   backend results, recent activity, avatars) are kept as-is.
 

@@ -42,7 +42,7 @@ EpicHttp epicRequest(const std::string& url, bool post, const std::string& postB
     EpicHttp res;
     CURL* c = curl_easy_init();
     if (!c) {
-        res.err = "curl: initialisation impossible";
+        res.err = "curl: init failed";
         return res;
     }
     char errBuf[CURL_ERROR_SIZE] = {};
@@ -132,7 +132,7 @@ std::string jsonString(const std::string& body, const std::string& key) {
 
 std::string statusError(const EpicHttp& r) {
     if (!r.transportOk) {
-        return "reseau: " + r.err;
+        return "network: " + r.err;
     }
     return "Epic HTTP " + std::to_string(r.status);
 }
@@ -148,7 +148,7 @@ std::string getClientCredentials(std::string& error) {
     }
     std::string token = jsonString(r.body, "access_token");
     if (token.empty()) {
-        error = "reponse Epic sans access_token";
+        error = "Epic response has no access_token";
     }
     return token;
 }
@@ -192,7 +192,7 @@ bool saveEpicAuth(const EpicAuth& auth) {
         return false;
     }
     std::string text;
-    text += "# Alkuone - compte Epic Games (device auth)\n";
+    text += "# Alkuone - Epic Games account (device auth)\n";
     text += "account_id=" + auth.accountId + "\n";
     text += "device_id=" + auth.deviceId + "\n";
     text += "secret=" + auth.secret + "\n";
@@ -209,7 +209,7 @@ EpicDeviceCode startEpicDeviceAuth() {
     std::string err;
     std::string clientToken = getClientCredentials(err);
     if (clientToken.empty()) {
-        out.error = err.empty() ? "connexion Epic impossible" : err;
+        out.error = err.empty() ? "Epic sign-in failed" : err;
         return out;
     }
     EpicHttp r = epicRequest(std::string(kBase03) + "/account/api/oauth/deviceAuthorization", true, "",
@@ -229,7 +229,7 @@ EpicDeviceCode startEpicDeviceAuth() {
     }
     out.userCode = jsonString(r.body, "user_code");
     if (out.deviceCode.empty()) {
-        out.error = "reponse Epic sans device_code";
+        out.error = "Epic response has no device_code";
         return out;
     }
     out.ok = true;
@@ -262,7 +262,7 @@ bool pollEpicDeviceAuth(const std::string& deviceCode, EpicAuth& out, bool& pend
     const std::string accountId = jsonString(r.body, "account_id");
     const std::string displayName = jsonString(r.body, "displayName");
     if (dauthToken.empty() || accountId.empty()) {
-        error = "reponse Epic incomplete";
+        error = "incomplete Epic response";
         return false;
     }
 
@@ -276,7 +276,7 @@ bool pollEpicDeviceAuth(const std::string& deviceCode, EpicAuth& out, bool& pend
     }
     const std::string exchangeCode = jsonString(ex.body, "code");
     if (exchangeCode.empty()) {
-        error = "reponse Epic sans code d'echange";
+        error = "Epic response has no exchange code";
         return false;
     }
     EpicHttp tok = epicRequest(std::string(kBase03) + "/account/api/oauth/token", true,
@@ -289,7 +289,7 @@ bool pollEpicDeviceAuth(const std::string& deviceCode, EpicAuth& out, bool& pend
     }
     const std::string launcherToken = jsonString(tok.body, "access_token");
     if (launcherToken.empty()) {
-        error = "reponse Epic sans access_token";
+        error = "Epic response has no access_token";
         return false;
     }
 
@@ -304,7 +304,7 @@ bool pollEpicDeviceAuth(const std::string& deviceCode, EpicAuth& out, bool& pend
     out.secret = jsonString(da.body, "secret");
     out.displayName = displayName.empty() ? "Epic" : displayName;
     if (!out.valid()) {
-        error = "reponse Epic sans device auth";
+        error = "Epic response has no device auth";
         return false;
     }
     return true;
@@ -313,7 +313,7 @@ bool pollEpicDeviceAuth(const std::string& deviceCode, EpicAuth& out, bool& pend
 std::string getEpicExchangeCode(const EpicAuth& auth, std::string& error) {
     error.clear();
     if (!auth.valid()) {
-        error = "compte Epic non connecte";
+        error = "Epic account not signed in";
         return "";
     }
     EpicHttp r = epicRequest(std::string(kBase03) + "/account/api/oauth/token", true,
@@ -324,7 +324,7 @@ std::string getEpicExchangeCode(const EpicAuth& auth, std::string& error) {
     if (!r.transportOk || r.status != 200) {
         if (r.status == 400 && (r.body.find("18031") != std::string::npos ||
                                 r.body.find("invalid_grant") != std::string::npos)) {
-            error = "Jeton Epic invalide — reconnecte ton compte dans Compte Epic.";
+            error = "Epic token is invalid. Sign in again on the Epic Games account page.";
         } else {
             error = statusError(r);
         }
@@ -332,7 +332,7 @@ std::string getEpicExchangeCode(const EpicAuth& auth, std::string& error) {
     }
     const std::string accessToken = jsonString(r.body, "access_token");
     if (accessToken.empty()) {
-        error = "reponse Epic sans access_token";
+        error = "Epic response has no access_token";
         return "";
     }
     EpicHttp ex = epicRequest(std::string(kBase03) + "/account/api/oauth/exchange", false, "",
@@ -343,7 +343,7 @@ std::string getEpicExchangeCode(const EpicAuth& auth, std::string& error) {
     }
     const std::string code = jsonString(ex.body, "code");
     if (code.empty()) {
-        error = "reponse Epic sans code d'echange";
+        error = "Epic response has no exchange code";
     }
     return code;
 }

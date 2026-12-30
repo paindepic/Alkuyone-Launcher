@@ -551,8 +551,8 @@ void AuroraButton::draw(NVGcontext* vg, float x, float y, float width, float hei
     }
 }
 
-NavItem::NavItem(const char* iconName, const std::string& text, std::function<void()> onClick)
-    : aurore::Box(aurore::Axis::ROW) {
+NavItem::NavItem(const char* iconName, const std::string& text, std::function<void()> onClick, NVGcolor accent)
+    : aurore::Box(aurore::Axis::ROW), accent(accent) {
     this->setFocusable(true);
     this->setHideHighlight(true);
     this->setAccessibilityRole(aurore::AccessibilityRole::BUTTON);
@@ -566,7 +566,7 @@ NavItem::NavItem(const char* iconName, const std::string& text, std::function<vo
     this->icon->setIcon(iconName);
     this->icon->setWidth(20.0f);
     this->icon->setHeight(20.0f);
-    this->icon->setColor(kInkMuted);
+    this->icon->setColor(mixColor(kInkMuted, accent, 0.65f));
     this->label = makeTitle(text, 15.5f, kInkSoft);
     this->addView(this->icon);
     this->addView(this->label);
@@ -588,7 +588,7 @@ void NavItem::setSelected(bool selected) {
         this->label->setTextColor(selected ? kInk : kInkSoft);
     }
     if (this->icon != nullptr) {
-        this->icon->setColor(selected ? nvgRGB(0x6A, 0xA8, 0xFF) : kInkMuted);
+        this->icon->setColor(selected ? mixColor(accent, kInk, 0.30f) : mixColor(kInkMuted, accent, 0.65f));
     }
     aurore::Application::requestRedraw();
 }
@@ -604,17 +604,17 @@ void NavItem::draw(NVGcontext* vg, float x, float y, float width, float height, 
     if (this->selected) {
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x, y, width, height, r);
-        nvgFillColor(vg, nvgRGBA(62, 142, 255, 34));
+        nvgFillColor(vg, nvgRGBAf(accent.r, accent.g, accent.b, 0.15f));
         nvgFill(vg);
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x + 0.5f, y + 0.5f, width - 1.0f, height - 1.0f, r);
         nvgStrokeWidth(vg, 1.0f);
-        nvgStrokeColor(vg, nvgRGBA(62, 142, 255, 80));
+        nvgStrokeColor(vg, nvgRGBAf(accent.r, accent.g, accent.b, 0.42f));
         nvgStroke(vg);
 
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x + 3.0f, y + (height - 22.0f) * 0.5f, 3.0f, 22.0f, 1.5f);
-        nvgFillColor(vg, kAccent);
+        nvgFillColor(vg, accent);
         nvgFill(vg);
     } else if (f > 0.01f) {
         nvgBeginPath(vg);

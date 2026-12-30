@@ -60,10 +60,10 @@ const char* logSourceName(LogSource source) {
         case LogSource::BACKEND:
             return "Backend";
         case LogSource::PATCHES:
-            return "Patchs";
+            return "Patches";
         case LogSource::LAUNCHER:
         default:
-            return "Lanceur";
+            return "Launcher";
     }
 }
 

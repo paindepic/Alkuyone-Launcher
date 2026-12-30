@@ -131,10 +131,6 @@ bool Config::load() {
             if (p > 0 && p <= 65535) {
                 wsPort = p;
             }
-        } else if (key == "language") {
-            if (!value.empty()) {
-                language = value;
-            }
         } else if (key == "avatar") {
             if (!value.empty()) {
                 avatar = value;
@@ -154,34 +150,33 @@ bool Config::save() const {
         return false;
     }
     std::string text;
-    text += "# Alkuone - configuration\n";
-    text += "# Fichier modifiable depuis la console (page Serveur) ou sur PC.\n";
+    text += "# Alkuone configuration\n";
+    text += "# Editable from the console (Settings) or on a PC.\n";
     text += "\n";
-    text += "# Mode de jeu : local (serveur prive Reboot) ou epic (serveurs officiels Epic Games).\n";
+    text += "# Account type: local (local Reboot account, private server) or epic (Epic Games account, official servers).\n";
     text += "play_mode=" + playMode + "\n";
-    text += "# Patchs FortPatcher-NX : all (toutes versions) ou une version precise (ex: 40.40).\n";
+    text += "# FortPatcher-NX patches: all (every version) or one version (e.g. 40.40).\n";
     text += "patch_version=" + patchVersion + "\n";
     text += "\n";
-    text += "# Adresse IPv4 de la machine qui heberge le serveur Reboot local\n";
-    text += "# (PC du serveur, ou 127.0.0.1 quand le backend tournera sur la console).\n";
+    text += "# IPv4 address of the PC that hosts the local Reboot server.\n";
+    text += "# 127.0.0.1 is kept for a future on-console backend.\n";
     text += "server_ip=" + serverIp + "\n";
     text += "\n";
-    text += "# Compte Reboot envoye au jeu (AUTH_LOGIN / AUTH_PASSWORD).\n";
+    text += "# Local Reboot account sent to the game (AUTH_LOGIN / AUTH_PASSWORD).\n";
     text += "username=" + username + "\n";
     text += "password=" + password + "\n";
     text += "\n";
-    text += "# Depot GitHub des mises a jour OTA, au format owner/repo.\n";
-    text += "# Defaut : paindepic/Alkuyone-Launcher.\n";
+    text += "# GitHub repository for OTA updates, owner/repo format.\n";
+    text += "# Default: paindepic/Alkuyone-Launcher.\n";
     text += "ota_repo=" + otaRepo + "\n";
     text += "auto_update_check=" + std::string(autoUpdateCheck ? "true" : "false") + "\n";
     text += "\n";
-    text += "# Profil cree au premier lancement + options lanceur.\n";
+    text += "# First-run profile and launcher options.\n";
     text += "profile_created=" + std::string(profileCreated ? "true" : "false") + "\n";
     text += "custom_args=" + customArgs + "\n";
     text += "backend_name=" + backendName + "\n";
     text += "backend_port=" + std::to_string(backendPort) + "\n";
     text += "ws_port=" + std::to_string(wsPort) + "\n";
-    text += "language=" + language + "\n";
     text += "avatar=" + avatar + "\n";
     text += "lobby=" + lobby + "\n";
     return writeFile(kConfigPath, text);

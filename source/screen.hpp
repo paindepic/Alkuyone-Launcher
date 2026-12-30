@@ -77,6 +77,8 @@ class AlkuoneActivity : public aurore::Activity {
     void showPage(int page);
     void refreshActivePage();
     void refreshScanProgress();
+    void updateNavVisibility();
+    void refreshOnboardingChoice();
     void finishOnboarding();
     void refreshAll();
     void refreshOnboarding();
@@ -103,6 +105,7 @@ class AlkuoneActivity : public aurore::Activity {
     void cycleSection(int delta);
     void focusLanding(int page);
     void updateHints();
+    NVGcolor sectionAccent(int page) const;
     void editServerIp();
     void editUsername(bool onboarding = false);
     void editPassword(bool onboarding = false);
@@ -110,7 +113,6 @@ class AlkuoneActivity : public aurore::Activity {
     void editOtaRepo();
     void editLogFilter();
     void toggleAutoUpdate();
-    void cycleLanguage();
     void syncInstalled();
     void saveConfig();
     void setPlayMode(const std::string& mode);
@@ -189,10 +191,16 @@ class AlkuoneActivity : public aurore::Activity {
     std::string pageTitles_[kPageCount];
     vk::NavItem* nav_[kNavCount] = {};
     aurore::Label* titleLabel_ = nullptr;
+    aurore::Box* titleAccent_ = nullptr;
 
     // Onboarding
     aurore::Label* onbUserVal_ = nullptr;
     aurore::Label* onbPassVal_ = nullptr;
+    aurore::Label* onbChoiceDesc_ = nullptr;
+    vk::AuroraButton* onbLocalBtn_ = nullptr;
+    vk::AuroraButton* onbEpicBtn_ = nullptr;
+    vk::AuroraButton* onbSubmitBtn_ = nullptr;
+    bool onbEpicChoice_ = false;
 
     // Sidebar
     aurore::Label* userName_ = nullptr;
@@ -264,7 +272,6 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Label* cfgMode_ = nullptr;
     aurore::Label* cfgVersion_ = nullptr;
     aurore::Label* cfgEpic_ = nullptr;
-    aurore::Label* cfgLang_ = nullptr;
     aurore::Label* cfgIp_ = nullptr;
     aurore::Label* cfgUser_ = nullptr;
     aurore::Label* cfgPass_ = nullptr;
@@ -284,6 +291,9 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Label* epicUrl_ = nullptr;
     aurore::Label* epicCode_ = nullptr;
     aurore::Label* epicHint_ = nullptr;
+    aurore::Box* epicQrHolder_ = nullptr;
+    aurore::Label* epicQrLabel_ = nullptr;
+    std::string shownEpicQrUrl_;
     vk::AuroraButton* epicLoginBtn_ = nullptr;
     vk::AuroraButton* epicLogoutBtn_ = nullptr;
 

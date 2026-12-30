@@ -5,8 +5,8 @@
 namespace alkuone {
 
 struct Config {
-    // Core play mode: "local" (private Reboot server, any Fortnite version)
-    // or "epic" (current Fortnite on the official Epic Games servers).
+    // Account type / play mode: "local" (local Reboot account, private server,
+    // any Fortnite version) or "epic" (Epic Games account, official servers).
     std::string playMode = "local";
     // FortPatcher-NX IPS set to install: "all" or a version from romfs/patches_versions.txt (e.g. "40.40").
     std::string patchVersion = "all";
@@ -21,6 +21,7 @@ struct Config {
     std::string otaRepo = "paindepic/Alkuyone-Launcher";
     // Check for an OTA update once at boot (when otaRepo is set).
     bool autoUpdateCheck = true;
+    // UI language is English (the old "language" key in existing config.ini files is ignored).
     // First-run onboarding flag: false prompts the user to create a profile.
     bool profileCreated = false;
     // Extra launch arguments appended to UECommandLine.txt (Play > Options).
@@ -29,8 +30,6 @@ struct Config {
     std::string backendName;
     int backendPort = 3551;
     int wsPort = 80;
-    // UI language preference shown in Settings.
-    std::string language = "fr";
     // Selected profile avatar filename in resources/img/avatars/ (e.g. og01.png).
     std::string avatar = "og01.png";
     // Selected lobby background filename in resources/img/lobby/ (e.g. alkuone.jpg).

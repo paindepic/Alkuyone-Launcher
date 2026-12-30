@@ -8,7 +8,7 @@ namespace alkuone {
 
 struct BackendInfo {
     std::string ip;
-    std::string name;       // e.g. "Retilted", "CoreV2", "Neonite", "LawinServer / Reboot", "Serveur de jeu"
+    std::string name;       // e.g. "Retilted", "CoreV2", "Neonite", "LawinServer / Reboot", "Game server"
     std::string kind;       // "retilted", "corev2", "neonite", "lawin", "game", "unknown"
     int httpPort = 0;       // HTTP API port (3551, 5595, 8080, 3000, 80, any detected port)
     int wsPort = 80;        // XMPP / matchmaker WebSocket port
@@ -19,7 +19,7 @@ struct BackendInfo {
     bool hasMcp = false;
     bool hasGameServer = false;
     int latencyMs = 0;
-    std::string statusText; // e.g. "Accessible", "Partiel", "Jeu détecté"
+    std::string statusText; // e.g. "Online", "Partial", "Game detected"
     std::string detail;     // short technical summary
 };
 

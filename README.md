@@ -6,20 +6,24 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.2.4:
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.3.0:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the **Graphite**
 style (solid dark panels with drop shadows, blurred lobby backdrop, Fortnite
-titles in Burbank, gold PLAY button, Alkuone emblem), controller shortcuts and
-quick search.
+titles in Burbank, gold PLAY button, Alkuone emblem, per-section colour accents),
+English-only interface, controller shortcuts and quick search.
 
-Alkuone has two core play modes, switchable from the Home page:
+Alkuone has two account types, chosen at first run and switchable on the Play
+page or in Settings:
 
-- **Official Epic servers** — play current Fortnite online with your Epic Games account
-  (device auth login, one-time exchange code written to `UECommandLine.txt`, local
-  redirections removed — same method as FortniteSwitchLatestLauncher 1.0.3).
-- **Private local server** — play any supported Fortnite version on a local Reboot
+- **Epic Games account** — play current Fortnite online with your Epic Games account
+  (QR code or link sign-in, device auth stored on the SD card, one-time exchange code
+  written to `UECommandLine.txt`, local redirections removed — same method as
+  FortniteSwitchLatestLauncher 1.0.3). In this mode the Servers and Backend tabs are
+  hidden: they only apply to a local server.
+- **Local account** — play any supported Fortnite version on a local Reboot
   backend (CoreV2, Retilted, Neonite, LawinServer, Reboot), with **switchable
   FortPatcher-NX patches** per version (4.3.0 to 40.40, 123 versions / 120 IPS files).
+  Servers and Backend (local backend and game server) are available in this mode only.
 
 It also detects every backend and game server on the LAN (any known backend port,
 not only 3551), and updates itself over the air from GitHub.
@@ -31,10 +35,10 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 
 | Feature | Detail |
 |---|---|
-| Core play mode | Home page switch: **Serveur Epic officiel** (current Fortnite, Epic online) or **Serveur privé local** (local Reboot backend, any version). Also available in Settings. |
-| Epic account | Device code login (link + code validated on epicgames.com), persistent device auth in `epic_auth.txt`, fresh exchange code at each launch, `AUTH_TYPE=exchangecode` + `AuthClient`/`AuthSecret` in `UECommandLine.txt`. The Epic mode removes the hosts redirection, SSL CA bypass and NIFM patch. |
-| Fortnite version / patches | Version picker in Play > Options: "Toutes versions (auto)" or one precise version (4.3.0 ... 40.40, 123 entries mapped to the official IPS build IDs). Selected version installs only its IPS files; all versions installs all 120 IPS files. |
-| Backend & game server detection | Scans the /24 LAN, 127.0.0.1 and the configured IP on all common backend ports (3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 4000, 4567, 5050, 50000, 80, 443...) and game server ports (7777, 7778, 7779, 5595...). The configured IP is always probed on every candidate port even behind a firewall. The best backend is auto-selected and its real HTTP port/WS port saved. |
+| Account type | First-run choice, Play page switch and Settings row: **Epic Games account** (current Fortnite, official servers) or **Local account** (local Reboot backend, any version). |
+| Epic account | QR code, link and code validated on epicgames.com from a phone or PC, persistent device auth in `epic_auth.txt`, fresh exchange code at each launch, `AUTH_TYPE=exchangecode` + `AuthClient`/`AuthSecret` in `UECommandLine.txt`. Epic mode removes the hosts redirection, SSL CA bypass and NIFM patch and hides the Servers and Backend tabs. |
+| Fortnite version / patches | Version picker in Play > Game options: "All versions (auto)" or one precise version (4.3.0 ... 40.40, 123 entries mapped to the official IPS build IDs). Selected version installs only its IPS files; all versions installs all 120 IPS files. |
+| Backend & game server detection (Local account only) | Scans the /24 LAN, 127.0.0.1 and the configured IP on all common backend ports (3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 4000, 4567, 5050, 50000, 80, 443...) and game server ports (7777, 7778, 7779, 5595...). The configured IP is always probed on every candidate port even behind a firewall. The best backend is auto-selected and its real HTTP port/WS port saved. |
 | Connection test | HTTP backend, MCP API (`/fortnite/api`, lightswitch), TLS 443 proxy (`/__alkuone_health`), XMPP/WebSocket upgrade, game server port. |
 | Fortnite NSO patches | Copies the official `.ips` files from the FortPatcher-NX release (`all_patches.zip`, tag `v20260515-2daa5a5`), for every version from 4.3.0 to 40.40. Enables NIFM and the PC save name. |
 | SSL CA bypass | Installs the exefs patches of the `ssl` sysmodule (`disable_ca_verification`) that turn off certificate verification. |
@@ -64,7 +68,7 @@ Everything can be regenerated: the "Restore original state" menu removes the pat
 ## Configuration (`config.ini`)
 
 ```ini
-play_mode=local            # local (private Reboot server) or epic (official Epic Games servers)
+play_mode=local            # account type: local (local Reboot account, private server) or epic (Epic Games account, official servers)
 patch_version=all          # all (every FortPatcher-NX version) or one version, e.g. 40.40
 server_ip=192.168.1.50     # IPv4 of the PC that hosts the Reboot server (or 127.0.0.1 later)
 username=Player            # AUTH_LOGIN (if password is empty -> Player@projectreboot.dev)
@@ -74,23 +78,26 @@ auto_update_check=true     # automatic OTA check and update at startup
 lobby=alkuone.jpg          # lobby background
 ```
 
-Can be edited on the console (Server page) or on a PC.
+Can be edited on the console (Settings) or on a PC. English is the only interface language; an old `language=` line in existing files is ignored.
 
 ## Usage
 
 1. Copy `Alkuone.nro` to `sdcard:/switch/Alkuone/Alkuone.nro`.
 2. Atmosphère must have its `loader` (normal case with hekate/Atmosphère).
 3. Launch Alkuone (preferably in full memory mode: hold `R` while starting hbmenu).
-4. **Private local server** (any version): open Serveurs or Backend and scan; the detected
-   backend (for example on port 5595) is selected automatically, with its real HTTP port.
-   Choose the Fortnite version in Play > Options > Version Fortnite / patchs
-   (or keep "Toutes versions"), then press "Installer patchs & proxy" and restart the console.
+4. **Local account** (any version): select "Local account" on the first-run screen (or on
+the Play page / in Settings). Open Servers or Backend and scan; the detected backend
+   (for example on port 5595) is selected automatically, with its real HTTP port.
+   Choose the Fortnite version in Play > Game options > Fortnite version / patches
+   (or keep "All versions (auto)"), then press "Install patches & proxy" and restart the console.
    Press PLAY: the game connects to the Reboot server on the PC.
-5. **Official Epic servers** (current Fortnite): switch the Home page mode to
-   "Serveur Epic officiel". Open Compte Epic and press "Se connecter à Epic": open the
-   shown link on a phone or PC and validate the code. Then "Préparer le mode Epic",
-   restart the console if the Fortnite patches were just installed, and press PLAY.
-   Alkuone refreshes the exchange code and writes `UECommandLine.txt` at each launch.
+5. **Epic Games account** (current Fortnite): select "Epic Games account" on the first-run
+   screen (or on the Play page / in Settings). Open Epic Games account and press
+   "Sign in with Epic": scan the QR code or open the link on a phone or PC and validate
+   the code shown on screen. Then "Prepare Epic mode", restart the console if the
+   Fortnite patches were just installed, and press PLAY. Alkuone refreshes the exchange
+   code and writes `UECommandLine.txt` at each launch. Servers and Backend are hidden
+   in this mode.
 
 ## PC side: local Reboot server
 
@@ -118,7 +125,7 @@ The GitHub repository must contain:
 
 - the `main` branch, file `version`:
   ```
-  0.2.4
+  0.3.0
   <sha256 of the release Alkuone.nro, 64 hex characters>
   ```
 - a release with the asset `Alkuone.nro` (the most recent one is downloaded from
@@ -139,23 +146,29 @@ and the hash (`sha256sum Alkuone.nro` in Git Bash).
 ## Interface (Aurore / Cadran — Graphite)
 
 Pro launcher look inspired by the Epic Games Launcher. Left rail with the
-Alkuone emblem + wordmark, profile card, search and six sections (Jouer,
-Serveurs, Backend, Logs, Info, Paramètres). Right side: page title in Burbank
-Big Condensed Bold (the Fortnite font), hairline rule, then opaque graphite
-panels with real drop shadows. Behind every screen, the blurred key art of the
-selected lobby ("Fond de lobby" in Profil) with directional scrims and the
-Alkuone emblem as a watermark. Fortnite gold is used only for primary actions
-(JOUER, installer, se connecter) and the active mode / tab / version; blue
-marks selection and focus. No glassmorphism, no translucent panels, no neon
-gradients, no emoji.
+Alkuone emblem + wordmark, profile card, search and six sections (Play,
+Servers, Backend, Logs, Info, Settings). The interface is English-only. Servers
+and Backend are hidden when the Epic Games account is selected. Right side:
+page title in Burbank Big Condensed Bold (the Fortnite font) with a section
+colour accent bar, hairline rule, then opaque graphite panels with real drop
+shadows. Behind every screen, the blurred key art of the selected lobby
+("Lobby background" in Profile) with directional scrims and the Alkuone emblem
+as a watermark. Each section has its own accent colour on nav icons, the title
+bar, status-strip kickers and search icon tiles: gold Play, teal Servers, blue
+Backend, iris Logs, violet Info, amber Settings. Fortnite gold is used for
+primary actions (PLAY, Install, Sign in) and the active mode / tab / version;
+blue marks selection and focus. No glassmorphism, no translucent panels, no
+neon gradients, no emoji.
 
 **Controller shortcuts:** A select, B back, **L/R** previous/next section (focus
-lands on the page's main control), **X** context action (options, scan, filter,
-install, check update, log in…), **Y** quick search. The quick search page lists
-every page and key action; type a keyword ("backend", "patchs", "ota", "epic",
-"mode"…) and press A on a result to jump there or run the action. A/entrée on the
-sidebar search card or Settings's X opens the same search. The sidebar footer
-shows the active buttons for the current page.
+lands on the page's main control and hidden sections are skipped), **X** context
+action (options, scan, filter, install, check update, sign in...), **Y** quick
+search. The quick search page lists every page and key action; type a keyword
+("backend", "patches", "ota", "epic", "account"...) and press A on a result to
+jump there or run the action. A on the sidebar search card or X on Settings
+opens the same search. In Epic Games account mode, local-only pages and actions
+(Servers, Backend, Scan the network, Test backend) are filtered out. The sidebar
+footer shows the active buttons for the current page.
 
 Navigation only refreshes the page being shown (logs, server cards, results,
 avatars and recent activity are rebuilt only when their data changes), and the LAN
@@ -166,6 +179,7 @@ seconds.
 - Visual system and tokens: `DESIGN.md`. Product context: `PRODUCT.md`.
 - Home-made views: `source/views.cpp` (`paintBackdrop`, `paintPanel`, `Shell`,
   `Sidebar`, `Panel`, `RoundedImage`, `AuroraButton`, `NavItem`, `StatusPill`).
+  Epic sign-in QR code: Cadran `QrView` (`QrView(url, 150)` rebuilt when the URL changes).
   Screens: `source/screen.cpp`. Blurred backdrops: `resources/img/backdrops/`.
 - Text input: on-screen Aurore keyboard (no system keyboard).
 
