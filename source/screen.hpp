@@ -38,7 +38,7 @@ class AlkuoneActivity : public aurore::Activity {
 
   private:
     static constexpr int kNavCount  = 7;
-    static constexpr int kPageCount = 16;
+    static constexpr int kPageCount = 18;
     enum Page {
         PAGE_PLAY = 0,
         PAGE_SERVERS,
@@ -56,6 +56,8 @@ class AlkuoneActivity : public aurore::Activity {
         PAGE_SEARCH,
         PAGE_BACKEND_SETUP,
         PAGE_WHATS_NEW,
+        PAGE_DIAGNOSTICS,
+        PAGE_KEYARTS,
     };
 
     aurore::Box* buildMainLayout();
@@ -80,6 +82,8 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* buildSearchPage();
     aurore::Box* buildBackendSetupPage();
     aurore::Box* buildWhatsNewPage();
+    aurore::Box* buildDiagnosticsPage();
+    aurore::Box* buildKeyartPage();
 
     aurore::Box* makeServerCard(const BackendInfo& info, bool forBackendPage);
     aurore::Box* makeSlotCard(int index);
@@ -114,6 +118,12 @@ class AlkuoneActivity : public aurore::Activity {
     void refreshVersionsPage();
     void refreshSearchPage();
     void refreshBackendSetupPage();
+    void refreshDiagnosticsPage();
+    void refreshKeyartPage();
+    void exportDiagnostics();
+    void clearKeyartCache();
+    void toggleAutoSelectFastest();
+    void startSlotBatchCheck(bool pickFastest);
     void startBackendSetupTest();
     void useDetectedBackend();
     bool setupTarget(std::string& host, int& port) const;
@@ -175,7 +185,7 @@ class AlkuoneActivity : public aurore::Activity {
     void updateKeyartScene();
     int focusedSeasonIndex();
     bool anyBusy() const;
-    void startArtworkDownload();
+    void startArtworkDownload(bool userRequested = false);
     void toggleReduceMotion();
 
     std::string selfPath_;
@@ -211,6 +221,7 @@ class AlkuoneActivity : public aurore::Activity {
     std::vector<std::string> shopLocker_;
     std::string shopSig_;
     std::string slotsSig_;
+    bool slotBatchBusy_ = false;
     bool scanBusy_ = false;
     bool scanDone_ = false;
     int scanPercent_ = 0;
@@ -304,7 +315,11 @@ class AlkuoneActivity : public aurore::Activity {
     vk::StatusPill* topPill_ = nullptr;
     float pageAnim_ = 1.0f;
     bool artworkBusy_ = false;
-    bool artworkTried_ = false;
+    bool artworkPending_ = false; // resume the pass when Wi-Fi comes back
+    int artworkDone_ = 0;
+    int artworkTotal_ = 0;
+    int artworkPercent_ = 0;
+    std::chrono::steady_clock::time_point artworkRetryAt_{};
     aurore::VoidEvent::Subscription tickSub_{};
     bool tickSubscribed_ = false;
     std::chrono::steady_clock::time_point netBusySince_{};
@@ -377,6 +392,7 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Label* cfgPass_ = nullptr;
     aurore::Label* cfgRepo_ = nullptr;
     aurore::Label* cfgMotion_ = nullptr;
+    aurore::Label* cfgFastest_ = nullptr;
 
     // Patches / Internal files page
     vk::StatusPill* patchPill_[5] = {};
@@ -407,7 +423,6 @@ class AlkuoneActivity : public aurore::Activity {
     vk::AuroraButton* setupUseBtn_ = nullptr;
     bool setupTestBusy_ = false;
     bool setupOk_ = false;
-    bool setupAutoScanStarted_ = false;
     int setupLatencyMs_ = 0;
     std::string setupName_;
     std::string setupStatusText_;
@@ -415,6 +430,26 @@ class AlkuoneActivity : public aurore::Activity {
 
     // What's new page (notes of the installed version)
     int whatsNewReturnPage_ = PAGE_INFO;
+
+    // Key art manager page
+    aurore::Label* keyartSummary_ = nullptr;
+    aurore::Label* keyartDetail_ = nullptr;
+    vk::StatusPill* keyartStatePill_ = nullptr;
+    aurore::Box* keyartProgressCard_ = nullptr;
+    cadran::kit::Bar* keyartBar_ = nullptr;
+    aurore::Label* keyartProgressLabel_ = nullptr;
+    vk::AuroraButton* keyartDownloadBtn_ = nullptr;
+    vk::AuroraButton* keyartClearBtn_ = nullptr;
+
+    // Diagnostics page
+    aurore::Label* diagVersion_ = nullptr;
+    aurore::Label* diagFirmware_ = nullptr;
+    aurore::Label* diagStorage_ = nullptr;
+    aurore::Label* diagNetwork_ = nullptr;
+    aurore::Label* diagFrame_ = nullptr;
+    aurore::Label* diagNetError_ = nullptr;
+    aurore::Label* diagExportNote_ = nullptr;
+    vk::AuroraButton* diagExportBtn_ = nullptr;
 
     // Version picker page
     aurore::Box* versionsList_ = nullptr;

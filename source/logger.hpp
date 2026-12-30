@@ -35,4 +35,9 @@ void clearLogs();
 
 const char* logSourceName(LogSource source);
 
+// Write a readable text report to destPath: header, then alkuone.log (and the
+// previous rotated log when present). Falls back to the in-memory entries.
+// Used by Diagnostics > Export log.
+bool exportLog(const std::string& destPath, const std::string& header);
+
 } // namespace alkuone

@@ -6,7 +6,7 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.5.1 beta:
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.6.0 beta:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the **Graphite**
 style (solid dark panels with drop shadows, Fortnite titles in Burbank, gold PLAY
 button, Alkuone emblem, per-section colour accents), official Fortnite season key
@@ -35,8 +35,12 @@ page or in Settings:
   Servers and Backend (local backend and game server) are available in this mode only.
 
 It also detects every backend and game server on the LAN (any known backend port,
-not only 3551), guides you through the backend setup in three steps, and updates
-itself from the latest GitHub release.
+not only 3551), guides you through the backend setup in three steps, checks every
+saved backend slot in the background (latency, health, fastest slot picked at
+startup), manages its key art cache (background download, resume, size in MB,
+clear), shows a Diagnostics page (versions, SD space, network, frame time, last
+network error, log export), and updates itself from the latest GitHub release.
+Release history: `CHANGELOG.md`.
 
 The backend and the game server still run on the PC (see below). Porting the backend
 and the game server into the console is the next step of the plan (`PLAN.md`).
@@ -52,10 +56,12 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 | Motion | One shared frame clock (single clamped delta time, no sleeps): page slide + fade, card hover/focus lift, readable navigation focus, status strip and version pill pulse while a request runs, non-blocking top-bar spinner, animated toasts. **Reduced motion** in Settings (or the **+** quick menu) cuts all of it (`reduce_motion=true` in `config.ini`): page transitions, card lift, key art crossfades, focus tweens snap and the spinner stays still. |
 | Network robustness | Every network failure becomes one short English sentence — `Server not found (DNS)`, `Server not responding (timeout)`, `Connection refused (backend off or wrong port)`, `API key refused`, `Backend error (HTTP 5xx)`, `No connection` — shown with a useful next step. Requests use bounded curl timeouts (connect ≤ 3 s, whole request 4–6 s; OTA aborts after 30 s without progress), always run in a worker thread, and a watchdog clears any stuck probe after 30 s and tells the user, so no spinner runs forever. |
 | Offline mode | With Wi-Fi off the launcher stays usable: local account pages open, patches install and PLAY still launches Fortnite; the Play page reads `Offline · ready to play` / `No Internet · local play still works`, the sidebar shows `Offline mode`, and network actions answer immediately with what to do (`Connect the Switch to Wi-Fi and try again`) instead of waiting on a request. Epic mode explains that it needs Internet and points to the local account for offline play. |
-| Quick menu (+) | **+** opens a controller sheet on every screen: Switch account type, Scan the network and Backend setup (local mode), Check for updates, What's new, Settings, Reduced motion switch, Restart Alkuone, Quit Alkuone. A runs, B closes. |
-| Performance telemetry | `PERF` lines in `sdmc:/switch/Alkuone/alkuone.log` (file only, not the Logs page): startup to first frame and to the interactive UI, frame interval windows (average / p95 / max over 300 rendered frames), and memory (heap + key art textures) at startup, when the Play hero key art is loaded, when it is released, and as the small key arts load. The Versions page (31 season cards, 123 version buttons) is built on first open and season key arts decode on first draw, keeping startup short. |
+| Quick menu (+) | **+** opens a controller sheet on every screen: Switch account type, Scan the network and Backend setup (local mode), Check for updates, What's new, Diagnostics, Key art manager, Settings, Reduced motion switch, Restart Alkuone, Quit Alkuone. A runs, B closes. |
+| Performance telemetry | `PERF` lines in `sdmc:/switch/Alkuone/alkuone.log` (file only, not the Logs page): startup to first frame and to the interactive UI, frame interval windows (average / p95 / max over 300 rendered frames), and memory (heap + key art textures) at startup, when the Play hero key art is loaded, when it is released, and as the small key arts load. The Diagnostics page shows the average frame time of the last 120 rendered frames. The Versions page (31 season cards, 123 version buttons) is built on first open and season key arts decode on first draw, keeping startup short. |
 | Backend & game server detection (Local account only) | Scans the /24 LAN, 127.0.0.1 and the configured IP on all common backend ports (3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 4000, 4567, 5050, 50000, 80, 443...) and game server ports (7777, 7778, 7779, 5595...). The configured IP is always probed on every candidate port even behind a firewall. The best backend is auto-selected and its real HTTP port/WS port saved; every HTTP backend found fills the backend slots. |
-| Backend slots | Add up to 16 slots (name, URL/IP or host, port, API key, notes). Switch active slot with Use, mark one with Set default, test health (online/offline, version, latency, MCP tool count), remove slots. Slots are saved in `config.ini`. Health checks run asynchronously, one slot at a time. |
+| Backend slots | Add up to 16 slots (name, URL/IP or host, port, API key, notes). Switch active slot with Use, mark one with Set default, test health (online/offline, version, latency, MCP tool count), remove slots. Slots are saved in `config.ini`. At startup every saved slot is probed in the background (parallel, 3 s timeout, UI never blocked) and its latency is shown next to it. With **Fastest backend** on (Settings, `auto_select_fastest=true`), the fastest online slot is selected at startup. |
+| Key art manager | Profile > Key art manager (also in the **+** quick menu and search): shows the cache size in MB and the number of cached seasons, downloads missing key art in the background with a visible progress bar, skips files already cached and valid (no duplicates), resumes by itself after a Wi-Fi drop (also when Wi-Fi returns after an offline pass) and clears the cache in one button. |
+| Diagnostics | Info > Diagnostics (also in the **+** quick menu and search): launcher version, firmware version, SD card space used/free, IP address and Wi-Fi signal strength, average frame time (last 120 rendered frames), last network error, and **Export log** which writes the report header and the launcher log to `sdmc:/switch/Alkuone/alkuone-export.txt`. |
 | Backend setup (Local account only) | Page reachable from Backend > Setup guide, the **+** quick menu and search. Three steps: start the backend on the PC, connect the Switch to the same Wi-Fi (shows the exact address `PC-IP:port` to use and this Switch's local IP), then a live connection test and **Use this backend**, which fills and selects the backend slot in one press. A scan starts by itself when no address is known. |
 | What's new | Page with the short release notes of the installed version, in clear text. Reachable from the **+** quick menu, Info and search; B returns to the previous page. |
 | Local game servers | LAN port detection (7777/7778/7779/5595) merged with `GET /api/game-servers` from the backend API: name, host:port, version, players/max, online state. Pick one as the local Play target (shown on the Play status strip). |
@@ -99,6 +105,7 @@ username=Player            # AUTH_LOGIN (if password is empty -> Player@projectr
 password=Rebooted          # AUTH_PASSWORD (empty -> Rebooted)
 ota_repo=paindepic/Alkuyone-Launcher  # GitHub repository of the Alkuone releases (default)
 auto_update_check=true     # check the latest GitHub release at startup and propose the update
+auto_select_fastest=true   # check every backend slot at startup and select the fastest online one
 api_key=                   # API key of the active backend (copied from its slot)
 default_slot=0             # default backend slot index
 slot0_name=Local backend   # saved backend slot N: name, host, port, key, notes
@@ -235,8 +242,8 @@ blue marks selection and focus. No glassmorphism, no translucent panels, no
 neon gradients, no emoji.
 
 **Controller shortcuts:** **+** quick menu (switch account type, scan the
-network, Backend setup, check for updates, What's new, Settings, Reduced motion,
-restart, quit), A select,
+network, Backend setup, check for updates, What's new, Diagnostics, Key art
+manager, Settings, Reduced motion, restart, quit), A select,
 B back (always returns; dialogs and the quick menu close with B), **L/R**
 previous/next section (focus lands on the page's main control and hidden
 sections are skipped), **X** context action (options, scan, filter, install,

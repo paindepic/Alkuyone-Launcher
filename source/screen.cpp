@@ -1,6 +1,7 @@
 #include "screen.hpp"
 
 #include "fsutil.hpp"
+#include "http.hpp"
 #include "launch.hpp"
 #include "paths.hpp"
 #include "perf.hpp"
@@ -124,6 +125,91 @@ std::string localSwitchIp() {
     return buf;
 }
 
+std::string formatStorage(long long bytes) {
+    char buf[40];
+    if (bytes >= 1000000000LL) {
+        std::snprintf(buf, sizeof(buf), "%.1f GB", static_cast<double>(bytes) / 1000000000.0);
+    } else {
+        std::snprintf(buf, sizeof(buf), "%.0f MB", static_cast<double>(bytes) / 1000000.0);
+    }
+    return buf;
+}
+
+struct DiagnosticsSnapshot {
+    std::string launcher;
+    std::string firmware;
+    std::string storage;
+    std::string network;
+    std::string frame;
+    std::string lastError;
+};
+
+// Version, firmware, SD space, IP + signal, mean frame time and last network
+// error shown on the Diagnostics page and written at the top of the export.
+DiagnosticsSnapshot collectDiagnostics() {
+    DiagnosticsSnapshot d;
+    d.launcher = std::string("Alkuone ") + kAppVersion;
+
+    SetSysFirmwareVersion fw{};
+    if (R_SUCCEEDED(setsysGetFirmwareVersion(&fw))) {
+        std::string disp;
+        for (size_t i = 0; i < sizeof(fw.display_version) && fw.display_version[i] != '\0'; ++i) {
+            disp += fw.display_version[i];
+        }
+        if (!disp.empty()) {
+            d.firmware = disp;
+        } else {
+            char b[24];
+            std::snprintf(b, sizeof(b), "%u.%u.%u", fw.major, fw.minor, fw.micro);
+            d.firmware = b;
+        }
+        if (hosversionIsAtmosphere()) {
+            d.firmware += " · Atmosphere";
+        }
+    } else {
+        d.firmware = "Unknown";
+    }
+
+    FsFileSystem* sd = fsdevGetDeviceFileSystem("sdmc");
+    s64 freeBytes = 0;
+    s64 totalBytes = 0;
+    if (sd != nullptr && R_SUCCEEDED(fsFsGetFreeSpace(sd, "/", &freeBytes)) &&
+        R_SUCCEEDED(fsFsGetTotalSpace(sd, "/", &totalBytes)) && totalBytes > 0) {
+        d.storage = formatStorage(totalBytes - freeBytes) + " used · " + formatStorage(freeBytes) + " free of " +
+                    formatStorage(totalBytes);
+    } else {
+        d.storage = "Unavailable";
+    }
+
+    const std::string ip = localSwitchIp();
+    NifmInternetConnectionType type{};
+    u32 strength = 0;
+    NifmInternetConnectionStatus connStatus{};
+    if (ip.empty()) {
+        d.network = "Offline · no IP address";
+    } else if (R_SUCCEEDED(nifmGetInternetConnectionStatus(&type, &strength, &connStatus)) &&
+               connStatus == NifmInternetConnectionStatus_Connected) {
+        d.network = ip + " · " + (type == NifmInternetConnectionType_WiFi
+                                       ? ("Wi-Fi · signal " + std::to_string(strength) + "/3 bars")
+                                       : std::string("Ethernet"));
+    } else {
+        d.network = ip + " · no Internet";
+    }
+
+    const double frameMs = perf::avgFrameMs();
+    if (frameMs > 0.0) {
+        char b[48];
+        std::snprintf(b, sizeof(b), "%.1f ms · %.0f fps", frameMs, 1000.0 / frameMs);
+        d.frame = b;
+    } else {
+        d.frame = "Measuring...";
+    }
+
+    const std::string lastError = lastNetError();
+    d.lastError = lastError.empty() ? "None" : lastError;
+    return d;
+}
+
 // Player-facing release notes: drop markdown heading marks, keep the text
 // short (the dialog and the OTA page stay readable on a TV).
 std::string plainNotes(const std::string& markdown, size_t maxLines, size_t maxChars) {
@@ -177,6 +263,7 @@ NVGcolor AlkuoneActivity::sectionAccent(int page) const {
         case PAGE_EPIC:
         case PAGE_VERSIONS:
         case PAGE_SEARCH:
+        case PAGE_KEYARTS:
             return vk::kGold;
         case PAGE_SERVERS:
             return vk::kTeal;
@@ -196,6 +283,7 @@ NVGcolor AlkuoneActivity::sectionAccent(int page) const {
             return vk::kAmber;
         case PAGE_INFO:
         case PAGE_WHATS_NEW:
+        case PAGE_DIAGNOSTICS:
         default:
             return vk::kViolet;
     }
@@ -245,6 +333,8 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     pageTitles_[PAGE_SEARCH]       = "SEARCH";
     pageTitles_[PAGE_BACKEND_SETUP] = "BACKEND SETUP";
     pageTitles_[PAGE_WHATS_NEW]    = "WHAT'S NEW";
+    pageTitles_[PAGE_DIAGNOSTICS]  = "DIAGNOSTICS";
+    pageTitles_[PAGE_KEYARTS]      = "KEY ART";
 
     addLog(LogSource::LAUNCHER, "Building root shell");
     root_          = new vk::Shell();
@@ -282,6 +372,16 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
             const int back = whatsNewReturnPage_ == PAGE_WHATS_NEW ? PAGE_INFO : whatsNewReturnPage_;
             showPage(back);
             focusLanding(back);
+            return true;
+        }
+        if (page_ == PAGE_DIAGNOSTICS) {
+            showPage(PAGE_INFO);
+            focusLanding(PAGE_INFO);
+            return true;
+        }
+        if (page_ == PAGE_KEYARTS) {
+            showPage(PAGE_PROFILE);
+            focusLanding(PAGE_PROFILE);
             return true;
         }
         if (page_ == PAGE_VERSIONS) {
@@ -360,6 +460,11 @@ void AlkuoneActivity::willAppear(bool resetState) {
     }
     bootChecked_ = true;
     addLog(LogSource::LAUNCHER, "Showing home screen");
+    // Start the background slot batch before the first refresh so the single
+    // slot fallback check does not probe a slot a second time.
+    if (!isEpicMode(config_) && !config_.backendSlots.empty()) {
+        startSlotBatchCheck(true);
+    }
     refreshAll();
     addLog(LogSource::LAUNCHER, "Data refreshed");
     perf::logMemory("startup");
@@ -734,6 +839,10 @@ a::Box* AlkuoneActivity::buildContent() {
     pageBox_[PAGE_SEARCH]       = buildSearchPage();
     pageBox_[PAGE_BACKEND_SETUP] = buildBackendSetupPage();
     pageBox_[PAGE_WHATS_NEW]    = buildWhatsNewPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Diagnostics page");
+    pageBox_[PAGE_DIAGNOSTICS]  = buildDiagnosticsPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Key art page");
+    pageBox_[PAGE_KEYARTS]      = buildKeyartPage();
     addLog(LogSource::LAUNCHER, "buildContent: all pages built");
     for (int i = 0; i < kPageCount; ++i) {
         pageBox_[i]->setGrow(1.0f);
@@ -1475,6 +1584,14 @@ a::Box* AlkuoneActivity::buildInfoPage() {
         return true;
     });
     infoRow->addView(whatsNewBtn);
+    auto* diagBtn = new vk::AuroraButton("Diagnostics", false, "activity", 44.0f);
+    diagBtn->setWidth(184.0f);
+    diagBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_DIAGNOSTICS);
+        focusLanding(PAGE_DIAGNOSTICS);
+        return true;
+    });
+    infoRow->addView(diagBtn);
     infoRow->addView(growSpacer());
     auto* backBtn = new vk::AuroraButton("Back to Play", false, "chevron-left", 44.0f);
     backBtn->setWidth(184.0f);
@@ -1498,10 +1615,10 @@ a::Box* AlkuoneActivity::buildSettingsPage() {
                           const std::string& subtitle, a::Label*& valueOut, const char* trailingText,
                           bool withChevron, std::function<void()> onClick) {
         auto* card = new vk::Panel(8.0f, true);
-        card->setHeight(50.0f);
+        card->setHeight(46.0f);
         card->setPadding(0.0f, 16.0f, 0.0f, 14.0f);
         card->setGap(12.0f);
-        card->setMarginTop(4.0f);
+        card->setMarginTop(3.0f);
         card->addView(vk::makeIconTile(icon, accent, 30.0f));
         auto* texts = new a::Box(a::Axis::COLUMN);
         texts->setGrow(1.0f);
@@ -1543,6 +1660,8 @@ a::Box* AlkuoneActivity::buildSettingsPage() {
             [this]() { editPassword(false); });
     makeRow("wave", vk::kViolet, "Reduced motion", "Cuts page, keyart, lift, pulse and spinner animations",
             cfgMotion_, "Off", false, [this]() { toggleReduceMotion(); });
+    makeRow("bolt", vk::kTeal, "Fastest backend", "Check every slot at startup and select the fastest", cfgFastest_,
+            "On", false, [this]() { toggleAutoSelectFastest(); });
     makeRow("download", vk::kTeal, "OTA update", "GitHub repository and automatic check", cfgRepo_, "", true,
             [this]() { showPage(PAGE_OTA); });
 
@@ -1852,6 +1971,180 @@ a::Box* AlkuoneActivity::buildWhatsNewPage() {
     return page;
 }
 
+// ---------------------------------------------------------------------------
+// Diagnostics: system, frame time, last network error and log export
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildDiagnosticsPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    auto* body = new a::Box(a::Axis::COLUMN);
+    body->setGap(10.0f);
+
+    auto makeCard = [](const char* kicker, NVGcolor accent) {
+        auto* card = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+        card->setAlignItems(a::AlignItems::STRETCH);
+        card->setPadding(14.0f, 18.0f, 14.0f, 18.0f);
+        card->setGap(10.0f);
+        card->addView(vk::makeKicker(kicker, accent));
+        return card;
+    };
+    auto addInfo = [](a::Box* card, const char* icon, NVGcolor accent, const char* title) {
+        auto* row = new a::Box(a::Axis::ROW);
+        row->setAlignItems(a::AlignItems::CENTER);
+        row->setGap(12.0f);
+        row->addView(vk::makeIconTile(icon, accent, 32.0f));
+        auto* col = new a::Box(a::Axis::COLUMN);
+        col->setGrow(1.0f);
+        col->setGap(1.0f);
+        col->addView(vk::makeLabel(title, 11.5f, vk::kInkMuted, true));
+        auto* value = vk::makeLabel("...", 15.0f, vk::kInk);
+        value->setLineHeight(1.25f);
+        col->addView(value);
+        row->addView(col);
+        card->addView(row);
+        return value;
+    };
+
+    auto* system = makeCard("SYSTEM", vk::kViolet);
+    diagVersion_ = addInfo(system, "info", vk::kViolet, "LAUNCHER VERSION");
+    diagFirmware_ = addInfo(system, "chip", vk::kAccent, "FIRMWARE");
+    diagStorage_ = addInfo(system, "folder", vk::kAmber, "SD CARD");
+    diagNetwork_ = addInfo(system, "globe", vk::kTeal, "NETWORK · IP ADDRESS AND SIGNAL");
+    body->addView(system);
+
+    auto* perfCard = makeCard("PERFORMANCE AND ERRORS", vk::kGold);
+    diagFrame_ = addInfo(perfCard, "timer", vk::kGold, "AVERAGE FRAME TIME (LAST 120 RENDERED FRAMES)");
+    auto* errRow = new a::Box(a::Axis::ROW);
+    errRow->setAlignItems(a::AlignItems::CENTER);
+    errRow->setGap(12.0f);
+    errRow->addView(vk::makeIconTile("alert", vk::kCoral, 32.0f));
+    auto* errCol = new a::Box(a::Axis::COLUMN);
+    errCol->setGrow(1.0f);
+    errCol->setGap(1.0f);
+    errCol->addView(vk::makeLabel("LAST NETWORK ERROR", 11.5f, vk::kInkMuted, true));
+    diagNetError_ = vk::makeLabel("None", 14.0f, vk::kInkSoft);
+    diagNetError_->setLineHeight(1.25f);
+    errCol->addView(diagNetError_);
+    errRow->addView(errCol);
+    perfCard->addView(errRow);
+    body->addView(perfCard);
+
+    scroll->setContentView(body);
+    page->addView(scroll);
+
+    diagExportNote_ = vk::makeLabel("Export writes the system lines above and the launcher log to sdmc:/switch/Alkuone/alkuone-export.txt",
+                                    11.5f, vk::kInkMuted);
+    diagExportNote_->setMarginTop(8.0f);
+    page->addView(diagExportNote_);
+    auto* footer = new a::Box(a::Axis::ROW);
+    footer->setGap(10.0f);
+    footer->setMarginTop(8.0f);
+    diagExportBtn_ = new vk::AuroraButton("Export log", true, "download", 46.0f);
+    diagExportBtn_->setGrow(1.0f);
+    diagExportBtn_->registerClickAction([this](a::View*) {
+        exportDiagnostics();
+        return true;
+    });
+    footer->addView(diagExportBtn_);
+    auto* backBtn = new vk::AuroraButton("Back", false, "chevron-left", 46.0f);
+    backBtn->setWidth(160.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_INFO);
+        focusLanding(PAGE_INFO);
+        return true;
+    });
+    footer->addView(backBtn);
+    page->addView(footer);
+    return page;
+}
+
+// ---------------------------------------------------------------------------
+// Key art manager: cache size, background download, resume, clear
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildKeyartPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+
+    auto* head = new vk::Panel(12.0f, false, a::Axis::ROW);
+    head->setAlignItems(a::AlignItems::CENTER);
+    head->setPadding(16.0f, 18.0f, 16.0f, 18.0f);
+    head->setGap(14.0f);
+    head->addView(vk::makeIconTile("palette", vk::kGold, 40.0f));
+    auto* titles = new a::Box(a::Axis::COLUMN);
+    titles->setGrow(1.0f);
+    titles->setGap(2.0f);
+    titles->addView(vk::makeKicker("KEY ART CACHE", vk::kGold));
+    keyartSummary_ = vk::makeTitle("...", 22.0f, vk::kInk);
+    titles->addView(keyartSummary_);
+    keyartDetail_ = vk::makeLabel("...", 12.0f, vk::kInkSoft, true);
+    titles->addView(keyartDetail_);
+    head->addView(titles);
+    keyartStatePill_ = new vk::StatusPill("Ready", vk::kInkMuted);
+    head->addView(keyartStatePill_);
+    page->addView(head);
+
+    keyartProgressCard_ = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+    keyartProgressCard_->setAlignItems(a::AlignItems::STRETCH);
+    keyartProgressCard_->setPadding(14.0f, 20.0f, 14.0f, 20.0f);
+    keyartProgressCard_->setGap(8.0f);
+    keyartProgressCard_->setMarginTop(12.0f);
+    keyartProgressCard_->addView(vk::makeKicker("DOWNLOAD", vk::kIce));
+    keyartProgressLabel_ = vk::makeLabel("", 13.0f, vk::kInkSoft, true);
+    keyartProgressCard_->addView(keyartProgressLabel_);
+    keyartBar_ = new ck::Bar();
+    keyartBar_->setHeight(8.0f);
+    keyartProgressCard_->addView(keyartBar_);
+    keyartProgressCard_->setVisibility(a::Visibility::GONE);
+    page->addView(keyartProgressCard_);
+
+    auto* note = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+    note->setAlignItems(a::AlignItems::STRETCH);
+    note->setPadding(14.0f, 20.0f, 14.0f, 20.0f);
+    note->setGap(6.0f);
+    note->setMarginTop(12.0f);
+    note->addView(vk::makeKicker("HOW IT WORKS", vk::kTeal));
+    auto addNote = [&](const char* text) {
+        auto* label = vk::makeLabel(text, 13.0f, vk::kInkSoft);
+        label->setLineHeight(1.35f);
+        note->addView(label);
+    };
+    addNote("Each season uses two files: a small backdrop for lists and a 1600x900 hero for the Play page. They are downloaded in the background into sdmc:/switch/Alkuone/data/images.");
+    addNote("Files already in the cache and valid are skipped, so nothing is downloaded twice. A pass cut by a Wi-Fi drop pauses and resumes by itself when the connection is back, starting with the missing files.");
+    addNote("Clear cache frees the SD card space. Images already decoded stay in memory until Alkuone restarts.");
+    page->addView(note);
+
+    page->addView(growSpacer());
+    auto* actions = new a::Box(a::Axis::ROW);
+    actions->setGap(10.0f);
+    actions->setMarginTop(10.0f);
+    keyartDownloadBtn_ = new vk::AuroraButton("Download missing", true, "download", 46.0f);
+    keyartDownloadBtn_->setGrow(1.0f);
+    keyartDownloadBtn_->registerClickAction([this](a::View*) {
+        startArtworkDownload(true);
+        return true;
+    });
+    actions->addView(keyartDownloadBtn_);
+    keyartClearBtn_ = new vk::AuroraButton("Clear cache", false, "trash", 46.0f);
+    keyartClearBtn_->setGrow(1.0f);
+    keyartClearBtn_->registerClickAction([this](a::View*) {
+        clearKeyartCache();
+        return true;
+    });
+    actions->addView(keyartClearBtn_);
+    auto* backBtn = new vk::AuroraButton("Back", false, "chevron-left", 46.0f);
+    backBtn->setWidth(150.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_PROFILE);
+        focusLanding(PAGE_PROFILE);
+        return true;
+    });
+    actions->addView(backBtn);
+    page->addView(actions);
+    return page;
+}
+
 a::Box* AlkuoneActivity::buildProfilePage() {
     auto* page = new a::Box(a::Axis::COLUMN);
 
@@ -1977,6 +2270,15 @@ a::Box* AlkuoneActivity::buildProfilePage() {
     page->addView(lobbyRow);
 
     page->addView(growSpacer());
+    auto* keyartBtn = new vk::AuroraButton("Key art manager", false, "palette", 44.0f);
+    keyartBtn->setWidth(240.0f);
+    keyartBtn->setMarginTop(8.0f);
+    keyartBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_KEYARTS);
+        focusLanding(PAGE_KEYARTS);
+        return true;
+    });
+    page->addView(keyartBtn);
     return page;
 }
 
@@ -2322,6 +2624,10 @@ void AlkuoneActivity::refreshSearchPage() {
           "info about credits version license static270", PAGE_INFO, 0, false },
         { "What's new", "What changed in the installed version", "sparkle",
           "whats new changelog release notes version update", PAGE_WHATS_NEW, 0, false },
+        { "Diagnostics", "Version, firmware, SD card, network, frame time, log export", "activity",
+          "diagnostics diag log export firmware sd space free ip signal frame time error support", PAGE_DIAGNOSTICS, 0, false },
+        { "Key art manager", "Cache size, download missing key art, clear cache", "palette",
+          "key art keyart cache images download clear size seasons artwork", PAGE_KEYARTS, 0, false },
         { "Switch account type", "Epic Games account or local account", "restore",
           "switch account type change epic official local", -1, 1, false },
         { "Scan the network", "Find local backends and game servers", "search",
@@ -2456,11 +2762,13 @@ int AlkuoneActivity::navIndexForPage(int page) const {
             return 4;
         case PAGE_INFO:
         case PAGE_WHATS_NEW:
+        case PAGE_DIAGNOSTICS:
             return 5;
         case PAGE_SETTINGS:
         case PAGE_PATCHES:
         case PAGE_OTA:
         case PAGE_PROFILE:
+        case PAGE_KEYARTS:
             return 6;
         default:
             return -1;
@@ -2587,6 +2895,15 @@ void AlkuoneActivity::refreshActivePage() {
             setupOk_ = false;
             refreshBackendSetupPage();
             break;
+        case PAGE_DIAGNOSTICS:
+            refreshDiagnosticsPage();
+            break;
+        case PAGE_KEYARTS:
+            refreshKeyartPage();
+            if (!artworkBusy_ && artworkPending_ && netConnected()) {
+                startArtworkDownload();
+            }
+            break;
         default:
             break;
     }
@@ -2617,12 +2934,14 @@ void AlkuoneActivity::refreshAll() {
     refreshEpicPage();
     refreshVersionsPage();
     refreshBackendSetupPage();
+    refreshDiagnosticsPage();
+    refreshKeyartPage();
     updateKeyartScene();
 }
 
 bool AlkuoneActivity::anyBusy() const {
     if (mcpBusy_ || gameServersBusy_ || shopBusy_ || shopPurchaseBusy_ || scanBusy_ || testBusy_ ||
-        otaBusy_ || installBusy_ || epicBusy_ || artworkBusy_) {
+        otaBusy_ || installBusy_ || epicBusy_ || artworkBusy_ || slotBatchBusy_) {
         return true;
     }
     for (bool checking : slotChecking_) {
@@ -2697,6 +3016,17 @@ void AlkuoneActivity::tickFrame() {
     vk::beginFrame();
     vk::setBusy(anyBusy());
 
+    // Key art download resumes by itself when Wi-Fi comes back (checked every 5 s).
+    if (artworkPending_ && !artworkBusy_) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now - artworkRetryAt_ >= std::chrono::seconds(5)) {
+            artworkRetryAt_ = now;
+            if (netConnected()) {
+                startArtworkDownload();
+            }
+        }
+    }
+
     // v0.5.0 memory telemetry: crisp Play hero and the small key art cache.
     if (page_ == PAGE_PLAY && vk::keyartLargeLoaded()) {
         if (!loggedPlayHero_) {
@@ -2750,7 +3080,7 @@ void AlkuoneActivity::watchdogBusy() {
     // worker with short curl timeouts, and if a result never arrives the
     // spinner is cleared here instead of turning forever.
     using Clock = std::chrono::steady_clock;
-    bool netBusy = mcpBusy_ || gameServersBusy_ || shopBusy_ || shopPurchaseBusy_ || testBusy_;
+    bool netBusy = mcpBusy_ || gameServersBusy_ || shopBusy_ || shopPurchaseBusy_ || testBusy_ || slotBatchBusy_;
     for (bool checking : slotChecking_) {
         netBusy = netBusy || checking;
     }
@@ -2772,6 +3102,7 @@ void AlkuoneActivity::watchdogBusy() {
     shopBusy_ = false;
     shopPurchaseBusy_ = false;
     testBusy_ = false;
+    slotBatchBusy_ = false;
     for (size_t i = 0; i < slotChecking_.size(); ++i) {
         slotChecking_[i] = false;
     }
@@ -2794,44 +3125,87 @@ void AlkuoneActivity::watchdogBusy() {
     cu::refuse("Request timed out. Check the connection, then try again.");
 }
 
-void AlkuoneActivity::startArtworkDownload() {
-    if (artworkTried_) {
+void AlkuoneActivity::startArtworkDownload(bool userRequested) {
+    if (artworkBusy_) {
         return;
     }
-    artworkTried_ = true;
     if (!netConnected()) {
-        addLog(LogSource::LAUNCHER, "Artwork cache: offline, download skipped");
+        artworkPending_ = true;
+        refreshKeyartPage();
+        if (userRequested) {
+            cu::error("No connection", "Connect the Switch to Wi-Fi, then download the missing key art again.");
+        } else {
+            addLog(LogSource::LAUNCHER, "Artwork cache: offline, will resume when Wi-Fi is back");
+        }
         return;
     }
     artworkBusy_ = true;
+    artworkPending_ = false;
+    artworkDone_ = 0;
+    artworkTotal_ = artworkCount();
+    artworkPercent_ = 0;
     addLog(LogSource::LAUNCHER, "Artwork cache: checking data/images");
+    refreshKeyartPage();
     auto alive = root_->aliveToken();
-    a::async([this, alive]() {
-        int files = 0;
-        int failed = 0;
-        artworkDownloadMissing(3, [&alive]() { return alive.expired(); }, files, failed);
-        a::sync([this, alive, files, failed]() {
+    // Own thread: the download can take minutes and must not delay the other
+    // background tasks (slot health, OTA check, scans).
+    std::thread([this, alive, userRequested]() {
+        auto lastPct = std::make_shared<int>(-1);
+        ArtworkRunResult run;
+        artworkDownloadMissing([&alive]() { return alive.expired(); },
+                               [this, alive, lastPct](int done, int total) {
+                                   const int pct = total > 0 ? done * 100 / total : 0;
+                                   if (pct == *lastPct) {
+                                       return;
+                                   }
+                                   *lastPct = pct;
+                                   a::sync([this, alive, done, total, pct]() {
+                                       if (alive.expired()) {
+                                           return;
+                                       }
+                                       artworkDone_ = done;
+                                       artworkTotal_ = total;
+                                       artworkPercent_ = pct;
+                                       refreshKeyartPage();
+                                       a::Application::requestRedraw();
+                                   });
+                               },
+                               run);
+        a::sync([this, alive, run, userRequested]() {
             if (alive.expired()) {
                 return;
             }
             artworkBusy_ = false;
-            if (files > 0) {
+            artworkDone_ = run.done;
+            artworkTotal_ = run.total;
+            artworkPercent_ = run.total > 0 ? run.done * 100 / run.total : 100;
+            artworkPending_ = run.interrupted;
+            if (run.downloadedFiles > 0) {
                 vk::clearMissingKeyart();
-                addLog(LogSource::LAUNCHER, "Artwork cache: " + std::to_string(files) + " image(s) downloaded");
+                addLog(LogSource::LAUNCHER, "Artwork cache: " + std::to_string(run.downloadedFiles) + " file(s) downloaded");
                 refreshPlayPage();
                 refreshVersionsPage();
+                refreshProfilePage();
                 updateKeyartScene();
-                if (failed == 0) {
-                    cu::notify("Season artwork cached", cu::Toast::Done);
-                }
-            } else if (failed > 0) {
-                addLog(LogSource::LAUNCHER, "Artwork cache: " + std::to_string(failed) + " season(s) unavailable");
-            } else {
-                addLog(LogSource::LAUNCHER, "Artwork cache: up to date");
             }
+            if (run.interrupted) {
+                addLog(LogSource::LAUNCHER, "Artwork cache: interrupted, resumes when Wi-Fi is back");
+            } else if (run.downloadedFiles == 0) {
+                addLog(LogSource::LAUNCHER, run.unavailable > 0
+                                               ? ("Artwork cache: " + std::to_string(run.unavailable) + " season(s) unavailable")
+                                               : std::string("Artwork cache: up to date"));
+            }
+            if (run.downloadedFiles > 0 && !run.interrupted) {
+                cu::notify("Season artwork cached", cu::Toast::Done);
+            } else if (userRequested && run.interrupted) {
+                cu::notify("Download paused: Wi-Fi lost. It resumes by itself when the connection is back.", cu::Toast::Info);
+            } else if (userRequested && run.downloadedFiles == 0 && run.unavailable == 0) {
+                cu::notify("Key art cache is already complete", cu::Toast::Done);
+            }
+            refreshKeyartPage();
             a::Application::requestRedraw();
         });
-    });
+    }).detach();
 }
 
 void AlkuoneActivity::toggleReduceMotion() {
@@ -3109,11 +3483,11 @@ a::Box* AlkuoneActivity::makeSlotCard(int index) {
     const std::string healthText = checking ? "Checking..."
                                             : (health.tested ? (health.online ? "Online" : "Offline") : "Not tested");
     top->addView(new vk::StatusPill(healthText, accent));
-    if (!checking && health.online) {
-        if (!health.version.empty()) {
-            top->addView(new vk::StatusPill("v" + health.version, vk::kAccent));
-        }
-        top->addView(new vk::StatusPill(std::to_string(health.latencyMs) + " ms", vk::kTeal));
+    if (!checking && health.online && !health.version.empty()) {
+        top->addView(new vk::StatusPill("v" + health.version, vk::kAccent));
+    }
+    if (!checking && health.tested && health.latencyMs > 0) {
+        top->addView(new vk::StatusPill(std::to_string(health.latencyMs) + " ms", health.online ? vk::kTeal : vk::kInkMuted));
     }
     card->addView(top);
 
@@ -3628,6 +4002,9 @@ void AlkuoneActivity::refreshSettingsPage() {
     if (cfgMotion_ != nullptr) {
         cfgMotion_->setText(config_.reduceMotion ? "On" : "Off");
     }
+    if (cfgFastest_ != nullptr) {
+        cfgFastest_->setText(config_.autoSelectFastest ? "On" : "Off");
+    }
 }
 
 void AlkuoneActivity::refreshPatchesPage() {
@@ -4068,6 +4445,148 @@ void AlkuoneActivity::useDetectedBackend() {
 }
 
 // ---------------------------------------------------------------------------
+// Key art manager
+// ---------------------------------------------------------------------------
+
+void AlkuoneActivity::refreshKeyartPage() {
+    if (page_ != PAGE_KEYARTS) {
+        return;
+    }
+    const ArtworkStats stats = artworkStats();
+    if (keyartSummary_ != nullptr) {
+        keyartSummary_->setText(formatBytes(stats.bytes) + " · " + std::to_string(stats.cached) + "/" +
+                                 std::to_string(stats.seasons) + " seasons cached");
+    }
+    if (keyartDetail_ != nullptr) {
+        std::string detail = std::to_string(stats.missing) + " missing";
+        if (stats.unavailable > 0) {
+            detail += " · " + std::to_string(stats.unavailable) + " unavailable (HTTP 404)";
+        }
+        detail += " · sdmc:/switch/Alkuone/data/images";
+        keyartDetail_->setText(detail);
+    }
+    if (keyartStatePill_ != nullptr) {
+        if (artworkBusy_) {
+            keyartStatePill_->set("Downloading...", vk::kIce);
+        } else if (!netConnected()) {
+            keyartStatePill_->set("Offline", vk::kAmber);
+        } else if (stats.missing == 0) {
+            keyartStatePill_->set("Complete", vk::kTeal);
+        } else if (artworkPending_) {
+            keyartStatePill_->set("Paused · resumes", vk::kAmber);
+        } else {
+            keyartStatePill_->set("Incomplete", vk::kGold);
+        }
+    }
+    if (keyartProgressCard_ != nullptr) {
+        keyartProgressCard_->setVisibility(artworkBusy_ ? a::Visibility::VISIBLE : a::Visibility::GONE);
+    }
+    if (keyartProgressLabel_ != nullptr) {
+        keyartProgressLabel_->setText("Downloading key art · " + std::to_string(artworkDone_) + "/" +
+                                      std::to_string(artworkTotal_) + " seasons · " + std::to_string(artworkPercent_) + "%");
+    }
+    if (keyartBar_ != nullptr) {
+        keyartBar_->set(static_cast<float>(artworkPercent_) / 100.0f);
+    }
+    if (keyartDownloadBtn_ != nullptr) {
+        keyartDownloadBtn_->setText(artworkBusy_ ? "Downloading..." : "Download missing");
+        keyartDownloadBtn_->setPrimary(stats.missing > 0 || artworkPending_);
+    }
+    if (keyartClearBtn_ != nullptr) {
+        keyartClearBtn_->setText("Clear cache");
+    }
+}
+
+void AlkuoneActivity::clearKeyartCache() {
+    if (artworkBusy_) {
+        cu::notify("Key art download in progress, try again in a moment", cu::Toast::Info);
+        return;
+    }
+    auto alive = root_->aliveToken();
+    cu::confirm("Clear the key art cache?\n\n" + std::to_string(artworkStats().cached) +
+                    " cached seasons will be downloaded again when needed.",
+                "Clear", [this, alive]() {
+                    if (alive.expired()) {
+                        return;
+                    }
+                    artworkClearCache();
+                    artworkPending_ = false;
+                    artworkDone_ = 0;
+                    artworkPercent_ = 0;
+                    vk::clearMissingKeyart();
+                    vk::releaseKeyartLarge();
+                    addLog(LogSource::LAUNCHER, "Key art cache cleared");
+                    cu::notify("Key art cache cleared", cu::Toast::Done);
+                    refreshPlayPage();
+                    refreshVersionsPage();
+                    refreshProfilePage();
+                    refreshKeyartPage();
+                    updateKeyartScene();
+                    a::Application::requestRedraw();
+                },
+                nullptr, true);
+}
+
+// ---------------------------------------------------------------------------
+// Diagnostics
+// ---------------------------------------------------------------------------
+
+void AlkuoneActivity::refreshDiagnosticsPage() {
+    if (page_ != PAGE_DIAGNOSTICS) {
+        return;
+    }
+    const DiagnosticsSnapshot d = collectDiagnostics();
+    if (diagVersion_ != nullptr) {
+        diagVersion_->setText(d.launcher);
+    }
+    if (diagFirmware_ != nullptr) {
+        diagFirmware_->setText(d.firmware);
+    }
+    if (diagStorage_ != nullptr) {
+        diagStorage_->setText(d.storage);
+    }
+    if (diagNetwork_ != nullptr) {
+        diagNetwork_->setText(d.network);
+    }
+    if (diagFrame_ != nullptr) {
+        diagFrame_->setText(d.frame);
+    }
+    if (diagNetError_ != nullptr) {
+        diagNetError_->setText(d.lastError);
+        diagNetError_->setTextColor(d.lastError == "None" ? vk::kInkMuted : vk::kInkSoft);
+    }
+}
+
+void AlkuoneActivity::exportDiagnostics() {
+    const DiagnosticsSnapshot d = collectDiagnostics();
+    std::string header;
+    header += "Alkuone diagnostic report\n";
+    header += "Launcher version: " + d.launcher + "\n";
+    header += "Firmware: " + d.firmware + "\n";
+    header += "SD card: " + d.storage + "\n";
+    header += "Network: " + d.network + "\n";
+    header += "Average frame time: " + d.frame + "\n";
+    header += "Last network error: " + d.lastError + "\n";
+    const std::string path = joinPath(kAppDir, "alkuone-export.txt");
+    if (!exportLog(path, header)) {
+        cu::error("Export failed", "Cannot write sdmc:/switch/Alkuone/alkuone-export.txt.");
+        return;
+    }
+    addLog(LogSource::LAUNCHER, "Log exported: alkuone-export.txt");
+    if (diagExportNote_ != nullptr) {
+        diagExportNote_->setText("Exported to sdmc:/switch/Alkuone/alkuone-export.txt");
+        diagExportNote_->setTextColor(vk::kTeal);
+    }
+    cu::notify("Log exported: alkuone-export.txt", cu::Toast::Done);
+}
+
+void AlkuoneActivity::toggleAutoSelectFastest() {
+    config_.autoSelectFastest = !config_.autoSelectFastest;
+    addLog(LogSource::BACKEND, config_.autoSelectFastest ? "Fastest backend at startup: on" : "Fastest backend at startup: off");
+    saveConfig();
+}
+
+// ---------------------------------------------------------------------------
 // Settings helpers
 // ---------------------------------------------------------------------------
 
@@ -4307,6 +4826,18 @@ void AlkuoneActivity::openQuickMenu() {
                              "download", "", "SYSTEM");
         choices.emplace_back("What's new", [this]() { openWhatsNew(); }, "sparkle", std::string("v") + kAppVersion,
                              "SYSTEM");
+        choices.emplace_back("Diagnostics",
+                             [this]() {
+                                 showPage(PAGE_DIAGNOSTICS);
+                                 focusLanding(PAGE_DIAGNOSTICS);
+                             },
+                             "activity", "", "SYSTEM");
+        choices.emplace_back("Key art manager",
+                             [this]() {
+                                 showPage(PAGE_KEYARTS);
+                                 focusLanding(PAGE_KEYARTS);
+                             },
+                             "palette", "", "SYSTEM");
         choices.emplace_back("Settings",
                              [this]() {
                                  showPage(PAGE_SETTINGS);
@@ -4381,6 +4912,12 @@ void AlkuoneActivity::contextAction() {
             break;
         case PAGE_BACKEND_SETUP:
             startBackendSetupTest();
+            break;
+        case PAGE_DIAGNOSTICS:
+            exportDiagnostics();
+            break;
+        case PAGE_KEYARTS:
+            startArtworkDownload(true);
             break;
         case PAGE_SHOP:
             startShopRefresh(true);
@@ -4461,6 +4998,12 @@ void AlkuoneActivity::focusLanding(int page) {
             break;
         case PAGE_BACKEND_SETUP:
             target = setupTestBtn_;
+            break;
+        case PAGE_DIAGNOSTICS:
+            target = diagExportBtn_;
+            break;
+        case PAGE_KEYARTS:
+            target = keyartDownloadBtn_;
             break;
         case PAGE_SHOP:
             target = shopRefreshBtn_;
@@ -4553,6 +5096,12 @@ void AlkuoneActivity::updateHints() {
             break;
         case PAGE_BACKEND_SETUP:
             hint = "X: test · B: back";
+            break;
+        case PAGE_DIAGNOSTICS:
+            hint = "X: export · B: back";
+            break;
+        case PAGE_KEYARTS:
+            hint = "X: download · B: back";
             break;
         case PAGE_WHATS_NEW:
             hint = "B: back";
@@ -4883,6 +5432,102 @@ void AlkuoneActivity::scheduleSlotChecks() {
             return;
         }
     }
+}
+
+void AlkuoneActivity::startSlotBatchCheck(bool pickFastest) {
+    if (isEpicMode(config_) || config_.backendSlots.empty() || slotBatchBusy_) {
+        return;
+    }
+    if (!netConnected()) {
+        addLog(LogSource::BACKEND, "Slot health check skipped: Switch offline");
+        return;
+    }
+    slotBatchBusy_ = true;
+    const auto slots = config_.backendSlots;
+    if (slotChecking_.size() != slots.size()) {
+        slotChecking_.assign(slots.size(), false);
+    }
+    if (slotHealth_.size() < slots.size()) {
+        slotHealth_.resize(slots.size());
+    }
+    for (size_t i = 0; i < slots.size(); ++i) {
+        slotChecking_[i] = true;
+    }
+    addLog(LogSource::BACKEND, "Slot health check: " + std::to_string(slots.size()) + " slot(s) in background");
+    refreshSlotsList();
+    auto alive = root_->aliveToken();
+    // Own thread: every slot is probed in parallel (3 s timeout) while the UI stays live.
+    std::thread([this, alive, slots, pickFastest]() {
+        std::vector<SlotHealth> results(slots.size());
+        std::vector<std::thread> workers;
+        workers.reserve(slots.size());
+        for (size_t i = 0; i < slots.size(); ++i) {
+            workers.emplace_back([&results, &slots, i]() { results[i] = mcpProbe(slotEndpoint(slots[i]), 3); });
+        }
+        for (auto& t : workers) {
+            t.join();
+        }
+        a::sync([this, alive, results, slots, pickFastest]() {
+            if (alive.expired()) {
+                return;
+            }
+            slotBatchBusy_ = false;
+            for (size_t i = 0; i < slotChecking_.size(); ++i) {
+                slotChecking_[i] = false;
+            }
+            if (slotHealth_.size() < slots.size()) {
+                slotHealth_.resize(slots.size());
+            }
+            int best = -1;
+            for (size_t i = 0; i < slots.size() && i < slotHealth_.size(); ++i) {
+                slotHealth_[i] = results[i];
+                addLog(LogSource::BACKEND, "Slot " + slots[i].name + ": " +
+                                                (results[i].online ? ("online (" + std::to_string(results[i].latencyMs) + " ms)")
+                                                                   : ("offline (" + results[i].error + ")")));
+                if (results[i].online && (best < 0 || results[i].latencyMs < results[static_cast<size_t>(best)].latencyMs)) {
+                    best = static_cast<int>(i);
+                }
+            }
+            refreshBackendPage();
+            refreshSlotsList();
+            refreshBackendSetupPage();
+            if (!pickFastest || !config_.autoSelectFastest || best < 0) {
+                return;
+            }
+            const BackendSlot& slot = slots[static_cast<size_t>(best)];
+            std::string ip;
+            if (!resolveIPv4(slot.host, ip)) {
+                ip = slot.host;
+            }
+            const int port = slot.port > 0 ? slot.port : 3551;
+            const bool alreadyActive = ip == config_.serverIp && port == config_.backendPort;
+            if (alreadyActive) {
+                return;
+            }
+            const int latency = results[static_cast<size_t>(best)].latencyMs;
+            config_.defaultSlot = best;
+            config_.serverIp = ip;
+            config_.backendPort = port;
+            config_.backendName = slot.name;
+            config_.apiKey = slot.apiKey;
+            hasReport_ = false;
+            mcpAutoTried_ = false;
+            mcpOnline_ = false;
+            mcpError_.clear();
+            mcpToolsCount_ = -1;
+            mcpToolsSummary_.clear();
+            mcpVersion_.clear();
+            if (!config_.save()) {
+                cu::error("Configuration", "Cannot save the selected backend.");
+                return;
+            }
+            syncInstalled();
+            addLog(LogSource::BACKEND, "Fastest backend selected: " + slot.name + " (" + ip + ":" +
+                                            std::to_string(port) + ", " + std::to_string(latency) + " ms)");
+            refreshAll();
+            cu::notify("Fastest backend: " + slot.name + " · " + std::to_string(latency) + " ms", cu::Toast::Done);
+        });
+    }).detach();
 }
 
 void AlkuoneActivity::startMcpProbe(bool announce) {

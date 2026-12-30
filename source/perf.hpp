@@ -22,4 +22,7 @@ void onFrame();
 // Logs heap use and key art texture bytes with `tag`.
 void logMemory(const char* tag);
 
+// Mean interval of the last rendered frames in milliseconds (0 until measured).
+double avgFrameMs();
+
 } // namespace alkuone::perf

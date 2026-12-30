@@ -131,4 +131,31 @@ void clearLogs() {
     gEntries.clear();
 }
 
+bool exportLog(const std::string& destPath, const std::string& header) {
+    std::string content = header;
+    if (!content.empty() && content.back() != '\n') {
+        content += '\n';
+    }
+    content += "\n===== alkuone.log =====\n";
+    std::string logText;
+    const std::string logPath = joinPath(kAppDir, "alkuone.log");
+    if (readFile(logPath, logText) && !logText.empty()) {
+        content += logText;
+        if (content.back() != '\n') {
+            content += '\n';
+        }
+        std::string oldText;
+        if (readFile(logPath + ".old", oldText) && !oldText.empty()) {
+            content += "\n===== alkuone.log.old =====\n" + oldText;
+        }
+    } else {
+        // No log file yet: export the in-memory entries.
+        std::lock_guard<std::mutex> lock(gMutex);
+        for (const auto& e : gEntries) {
+            content += "[" + e.timestamp + "] [" + logSourceName(e.source) + "] " + e.message + "\n";
+        }
+    }
+    return writeFile(destPath, content);
+}
+
 } // namespace alkuone

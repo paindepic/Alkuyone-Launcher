@@ -64,6 +64,29 @@ const VersionSeason kVersionSeasons[] = {
     { 38, 28 }, { 39, 29 }, { 40, 30 },
 };
 
+// Complete JPEG check: at least 1 KB, SOI marker (FF D8) at the start and EOI
+// marker (FF D9) at the end. A truncated download fails this and is fetched again.
+bool validJpegFile(const std::string& path) {
+    if (fileSize(path) < 1024) {
+        return false;
+    }
+    std::vector<unsigned char> head;
+    if (!readFileBytes(path, head, 2) || head.size() < 2 || head[0] != 0xFF || head[1] != 0xD8) {
+        return false;
+    }
+    FILE* f = std::fopen(path.c_str(), "rb");
+    if (!f) {
+        return false;
+    }
+    bool ok = false;
+    if (std::fseek(f, -2, SEEK_END) == 0) {
+        unsigned char tail[2] = {};
+        ok = std::fread(tail, 1, 2, f) == 2 && tail[0] == 0xFF && tail[1] == 0xD9;
+    }
+    std::fclose(f);
+    return ok;
+}
+
 bool isJpeg(const std::string& data) {
     return data.size() > 1024 && static_cast<unsigned char>(data[0]) == 0xFF &&
            static_cast<unsigned char>(data[1]) == 0xD8;
@@ -84,23 +107,28 @@ bool writeAtomic(const std::string& path, const std::string& data) {
     return true;
 }
 
-bool fetchArtwork(const std::string& key, bool background) {
+enum class FetchResult { Ok, Unavailable, NetworkError };
+
+FetchResult fetchArtwork(const std::string& key, bool background) {
     const std::string path = artworkCachePath(key, background);
-    if (fileExists(path)) {
-        return true;
+    if (validJpegFile(path)) {
+        return FetchResult::Ok;
     }
+    // Broken leftover from an earlier cut: drop it and download again.
+    removeFile(path);
+    removeFile(path + ".part");
     HttpResponse res = httpRequest("GET", artworkUrl(key, background), {}, {}, 900 * 1024, 20);
     if (!res.ok) {
-        return false;
+        return res.status == 404 ? FetchResult::Unavailable : FetchResult::NetworkError;
     }
     if (!isJpeg(res.body)) {
-        return false;
+        return FetchResult::Unavailable;
     }
-    return writeAtomic(path, res.body);
+    return writeAtomic(path, res.body) ? FetchResult::Ok : FetchResult::Unavailable;
 }
 
-std::string failureMarker(const std::string& key) {
-    return joinPath(kImageCacheDir, key + ".failed");
+std::string unavailableMarker(const std::string& key) {
+    return joinPath(kImageCacheDir, key + ".unavailable");
 }
 
 } // namespace
@@ -161,53 +189,110 @@ bool artworkEnsureDir() {
 }
 
 bool artworkCached(const std::string& key, bool background) {
-    return fileExists(artworkCachePath(key, background));
+    return validJpegFile(artworkCachePath(key, background));
 }
 
-bool artworkFailed(const std::string& key) {
-    return fileExists(failureMarker(key));
+ArtworkStats artworkStats() {
+    ArtworkStats out;
+    out.seasons = kSeasonCount;
+    for (const auto& name : listDir(kImageCacheDir)) {
+        if (endsWith(toLower(name), ".jpg")) {
+            const long long sz = fileSize(joinPath(kImageCacheDir, name));
+            if (sz > 0) {
+                out.bytes += sz;
+            }
+        }
+    }
+    for (int i = 0; i < kSeasonCount; ++i) {
+        const std::string key = kSeasons[i].key;
+        if (validJpegFile(artworkCachePath(key, true)) && validJpegFile(artworkCachePath(key, false))) {
+            ++out.cached;
+        } else if (fileExists(unavailableMarker(key))) {
+            ++out.unavailable;
+        } else {
+            ++out.missing;
+        }
+    }
+    return out;
 }
 
-void artworkDownloadMissing(int maxConsecutiveFailures, const std::function<bool()>& cancelled,
-                            int& downloadedFiles, int& failedSeasons) {
-    downloadedFiles = 0;
-    failedSeasons = 0;
+void artworkClearCache() {
+    for (const auto& name : listDir(kImageCacheDir)) {
+        const std::string low = toLower(name);
+        if (endsWith(low, ".jpg") || endsWith(low, ".part") || endsWith(low, ".unavailable")) {
+            removeFile(joinPath(kImageCacheDir, name));
+        }
+    }
+}
+
+void artworkDownloadMissing(const std::function<bool()>& cancelled,
+                            const std::function<void(int, int)>& progress, ArtworkRunResult& out) {
+    out = ArtworkRunResult{};
+    out.total = kSeasonCount;
     if (!artworkEnsureDir()) {
-        failedSeasons = kSeasonCount;
+        out.interrupted = true;
         return;
     }
-    int consecutiveFailures = 0;
     for (int i = 0; i < kSeasonCount; ++i) {
         if (cancelled && cancelled()) {
+            out.interrupted = true;
             break;
         }
         const std::string key = kSeasons[i].key;
-        const bool hasBg = artworkCached(key, true);
-        const bool hasFull = artworkCached(key, false);
+        const bool hasBg = validJpegFile(artworkCachePath(key, true));
+        const bool hasFull = validJpegFile(artworkCachePath(key, false));
         if (hasBg && hasFull) {
-            continue;
-        }
-        if (artworkFailed(key)) {
-            continue;
-        }
-        bool ok = true;
-        if (!hasBg && !fetchArtwork(key, true)) {
-            ok = false;
-        }
-        if (ok && !hasFull && !fetchArtwork(key, false)) {
-            ok = false;
-        }
-        if (!ok) {
-            ++failedSeasons;
-            ++consecutiveFailures;
-            writeFile(failureMarker(key), "failed\n");
-            if (maxConsecutiveFailures > 0 && consecutiveFailures >= maxConsecutiveFailures) {
-                break;
+            removeFile(unavailableMarker(key));
+            ++out.done;
+            if (progress) {
+                progress(out.done, out.total);
             }
             continue;
         }
-        consecutiveFailures = 0;
-        downloadedFiles += (hasBg ? 0 : 1) + (hasFull ? 0 : 1);
+        if (fileExists(unavailableMarker(key))) {
+            ++out.done;
+            if (progress) {
+                progress(out.done, out.total);
+            }
+            continue;
+        }
+        bool unavailable = false;
+        bool interrupted = false;
+        if (!hasBg) {
+            const FetchResult r = fetchArtwork(key, true);
+            if (r == FetchResult::Ok) {
+                ++out.downloadedFiles;
+            } else if (r == FetchResult::Unavailable) {
+                unavailable = true;
+            } else {
+                interrupted = true;
+            }
+        }
+        if (!unavailable && !interrupted && !hasFull) {
+            const FetchResult r = fetchArtwork(key, false);
+            if (r == FetchResult::Ok) {
+                ++out.downloadedFiles;
+            } else if (r == FetchResult::Unavailable) {
+                unavailable = true;
+            } else {
+                interrupted = true;
+            }
+        }
+        if (interrupted) {
+            // Wi-Fi cut or timeout: keep the remaining files for the next pass.
+            out.interrupted = true;
+            break;
+        }
+        if (unavailable) {
+            ++out.unavailable;
+            writeFile(unavailableMarker(key), "unavailable\n");
+        } else {
+            removeFile(unavailableMarker(key));
+        }
+        ++out.done;
+        if (progress) {
+            progress(out.done, out.total);
+        }
     }
 }
 

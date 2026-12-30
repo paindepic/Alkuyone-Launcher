@@ -116,6 +116,8 @@ bool Config::load() {
             }
         } else if (key == "auto_update_check") {
             autoUpdateCheck = parseBool(value);
+        } else if (key == "auto_select_fastest") {
+            autoSelectFastest = parseBool(value);
         } else if (key == "profile_created") {
             profileCreated = parseBool(value);
         } else if (key == "custom_args") {
@@ -233,6 +235,8 @@ bool Config::save() const {
     text += "# Default: paindepic/Alkuyone-Launcher.\n";
     text += "ota_repo=" + otaRepo + "\n";
     text += "auto_update_check=" + std::string(autoUpdateCheck ? "true" : "false") + "\n";
+    text += "# At startup, check every saved backend slot and select the fastest online one.\n";
+    text += "auto_select_fastest=" + std::string(autoSelectFastest ? "true" : "false") + "\n";
     text += "\n";
     text += "# First-run profile and launcher options.\n";
     text += "profile_created=" + std::string(profileCreated ? "true" : "false") + "\n";

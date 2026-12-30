@@ -6,11 +6,29 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <ctime>
 #include <curl/curl.h>
 #include <mutex>
 
 namespace alkuone {
 namespace {
+
+std::mutex gNetErrMutex;
+std::string gLastNetError;
+
+// Keeps the last failed request for the Diagnostics page.
+void noteNetError(const std::string& message) {
+    if (message.empty()) {
+        return;
+    }
+    std::time_t tt = std::time(nullptr);
+    std::tm tmBuf{};
+    localtime_r(&tt, &tmBuf);
+    char stamp[16];
+    std::snprintf(stamp, sizeof(stamp), "%02d:%02d:%02d", tmBuf.tm_hour, tmBuf.tm_min, tmBuf.tm_sec);
+    std::lock_guard<std::mutex> lock(gNetErrMutex);
+    gLastNetError = std::string(stamp) + " · " + message;
+}
 
 size_t writeString(char* ptr, size_t size, size_t nmemb, void* userdata) {
     auto* out = static_cast<std::string*>(userdata);
@@ -170,14 +188,17 @@ HttpResponse httpRequest(const std::string& method, const std::string& url,
         if (res.body.size() > maxBytes) {
             res.ok = false;
             res.error = "Response too large";
+            noteNetError(res.error);
         } else if (res.status < 200 || res.status >= 300) {
             res.ok = false;
             res.error = shortNetError("", res.status);
+            noteNetError(res.error);
         } else {
             res.ok = true;
         }
     } else {
         res.error = shortNetError(errBuf[0] ? errBuf : curl_easy_strerror(rc), res.status);
+        noteNetError(res.error);
     }
     if (headerList != nullptr) {
         curl_slist_free_all(headerList);
@@ -235,9 +256,15 @@ DownloadResult httpDownload(const std::string& url, const std::string& destPath,
         } else {
             res.error = shortNetError("", res.status);
         }
+        noteNetError(res.error);
         std::remove(destPath.c_str());
     }
     return res;
+}
+
+std::string lastNetError() {
+    std::lock_guard<std::mutex> lock(gNetErrMutex);
+    return gLastNetError;
 }
 
 } // namespace alkuone

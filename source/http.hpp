@@ -28,6 +28,10 @@ void httpExit();
 // in the launcher so the user always gets one clear sentence.
 std::string shortNetError(const std::string& raw, long status = 0);
 
+// Last failed request ("HH:MM:SS · reason"), empty when no request failed yet.
+// Shown on the Diagnostics page.
+std::string lastNetError();
+
 // Generic HTTP request with optional headers and body. Body is returned even
 // for non-2xx responses (up to maxBytes) so callers can read API error details.
 // timeoutSeconds bounds the whole request; the connect timeout is shorter.

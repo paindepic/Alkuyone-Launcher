@@ -11,7 +11,11 @@ every build with official Fortnite season key art (SD-card cache, no image in th
 binary) and adds a shared-clock motion system with a Reduced motion setting.
 Version 0.5.1 (v0.5.1 beta) adds the Backend setup page, the What's new page,
 release notes in the update flow and installed / latest markers with the
-approximate build size in the version list.
+approximate build size in the version list. Version 0.6.0 (v0.6.0 beta) adds
+background slot health with latency and fastest-slot selection at startup, the
+Key art manager page (progress, resume, cache size, clear), the Diagnostics
+page (system, frame time, last network error, log export) and the Fastest
+backend switch in Settings.
 A solid, console-grade dark UI with the Fortnite identity (Burbank display face,
 gold PLAY button, emblem).
 
@@ -168,8 +172,11 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
    HTTP / TLS 443 / MCP / XMPP pills, MCP status line (online, latency, version,
    tool count and names), Test MCP button, Setup guide + Scan network + Install patches & proxy,
    progress panel, **Backend slots** header with Add slot and slot cards (name,
-   Default/Active/API key/notes pills, health pill, version, latency, Use / Set
-   default / Test / Remove), then detected backends.
+   Default/Active/API key/notes pills, health pill, latency pill for every tested
+   slot, version, Use / Set default / Test / Remove), then detected backends. At
+   startup every saved slot is probed in parallel in the background (own thread,
+   3 s timeout) without blocking the UI; when Fastest backend is on, the fastest
+   online slot becomes the active slot.
 3c. **Backend setup** (local account only, not in the rail; B returns to Backend)
    — three numbered step cards: 1 start the backend on the PC, 2 same Wi-Fi with
    the exact address to use on the Switch (`PC-IP:port` in gold, plus this
@@ -186,11 +193,12 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
 4. **Logs** — All / Launcher / Backend / Patches tabs, filter field, console
    panel.
 5. **Info** — emblem, wordmark, by static270, version, GPLv3 pill, short about
-   panel (plain text, no marketing copy), bottom row with What's new and Back to
-   Play.
-6. **Settings** — 10 rows fitted for 720 px: Account type, Epic Games account,
-   Fortnite version, Internal files, Install folder (opens Patches & proxy),
-   Server address, Local profile, Password, Reduced motion (On/Off), OTA update.
+   panel (plain text, no marketing copy), bottom row with What's new, Diagnostics
+   and Back to Play.
+6. **Settings** — 11 rows fitted for 720 px (46 px rows): Account type, Epic
+   Games account, Fortnite version, Internal files, Install folder (opens
+   Patches & proxy), Server address, Local profile, Password, Reduced motion
+   (On/Off), Fastest backend (On/Off), OTA update.
 7. **Game options** — Fortnite version / patches, custom launch arguments, reset
    patches, back.
 8. **Patches & proxy** — five status rows with pills, install button, note.
@@ -200,7 +208,8 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
    Update verifies size, `NRO0` magic and SHA-256 before the atomic swap, then
    offers a restart.
 10. **Profile** — avatar header, 23-avatar grid, lobby background thumbnail
-    picker (selecting a lobby also changes the blurred backdrop).
+    picker (selecting a lobby also changes the blurred backdrop), Key art manager
+    button.
 11. **Epic Games account** — status, account, hint, sign-in well with link, code
     and 150 px QR code (`QrView`, visible while a sign-in is pending), sign
     in/out, how-it-works panel.
@@ -222,6 +231,20 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
     version", Installed pill) and one short row per note with a teal check tile.
     Opened from the + quick menu, Info and search; notes live in
     `source/whatsnew.cpp`.
+15. **Diagnostics** (not in the rail; B and Back return to Info) — two cards:
+    SYSTEM (launcher version, firmware version with Atmosphere flag, SD card
+    used/free, IP address and Wi-Fi signal strength) and PERFORMANCE AND ERRORS
+    (average frame time of the last 120 rendered frames, last network error).
+    Bottom: Export log button (writes the header plus `alkuone.log` to
+    `sdmc:/switch/Alkuone/alkuone-export.txt`) and Back. Opened from Info, the +
+    quick menu and search; X exports the log.
+16. **Key art** (not in the rail; B and Back return to Profile) — header card
+    (cache size in MB, cached/total seasons, missing and unavailable counts,
+    state pill Downloading / Complete / Incomplete / Paused / Offline), a
+    progress card (kicker DOWNLOAD, "Downloading key art · n/31 seasons · p%",
+    8 px progress bar) visible while a pass runs, a HOW IT WORKS panel, and the
+    Download missing / Clear cache / Back buttons. Opened from Profile, the +
+    quick menu and search; X downloads missing key art.
 
 ## Controller shortcuts
 
@@ -235,9 +258,9 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
 - Y: quick search (Aurore keyboard, then results list).
 - + (START): quick menu sheet on every screen (`cu::pick_actions`): switch
   account type, scan the network and Backend setup (local mode), check for
-  updates, What's new, Settings, Reduced motion (switch), Restart Alkuone, Quit
-  Alkuone. B closes it. Aurore's global quit action is disabled so + never
-  quits by itself.
+  updates, What's new, Diagnostics, Key art manager, Settings, Reduced motion
+  (switch), Restart Alkuone, Quit Alkuone. B closes it. Aurore's global quit
+  action is disabled so + never quits by itself.
 - B always goes back (dialogs, quick menu and sheet close with B; Info has a
   focusable Back to Play button, and pages without an explicit landing target
   focus their first focusable row).
@@ -265,11 +288,13 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
   `paintBackdrop`, `paintPanel`, `paintFocusRing`, `Shell`, `Sidebar`, `Panel`,
   `RoundedImage`, `AuroraButton`, `NavItem`, `Dot`, `StatusPill`, `BusySpinner`.
 - `source/artwork.hpp` / `artwork.cpp`: 31-season catalog, version→season map,
-  SD-card cache paths and the first-launch download pass.
+  SD-card cache paths, complete-JPEG validation (SOI + EOI), cache stats (MB),
+  clear, and the resumable background download pass (no `.failed` marker on
+  network errors; `.unavailable` only for HTTP 404).
 - `assets/keyart/*.jpg`, `assets/keyart/bg/*.jpg`, `assets/keyart/sources.json`:
   official key art masters and their Fandom sources, served to the console over
   GitHub raw but never packed into the NRO.
-- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its 16 pages,
+- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its 18 pages,
   quick menu, busy watchdog and network guards.
 - `source/ota.hpp` / `ota.cpp`: GitHub release check and verified atomic NRO
   install. `source/whatsnew.hpp` / `whatsnew.cpp`: notes of the installed

@@ -22,6 +22,11 @@ bool gInteractiveLogged = false;
 Clock::time_point gLastTick{};
 std::vector<float> gDeltas;
 constexpr size_t kWindow = 300;
+// Rolling average for the Diagnostics page (last 120 rendered frames).
+std::vector<float> gRecent;
+double gRecentSum = 0.0;
+double gAvgMs = 0.0;
+constexpr size_t kRecentWindow = 120;
 
 } // namespace
 
@@ -66,6 +71,13 @@ void onFrame() {
         const float ms = std::chrono::duration<float, std::milli>(now - gLastTick).count();
         // Rendered frames only: an idle run loop waits for input and is not a frame.
         if (ms < 100.0f) {
+            gRecent.push_back(ms);
+            gRecentSum += ms;
+            if (gRecent.size() > kRecentWindow) {
+                gRecentSum -= gRecent.front();
+                gRecent.erase(gRecent.begin());
+            }
+            gAvgMs = gRecentSum / static_cast<double>(gRecent.size());
             gDeltas.push_back(ms);
             if (gDeltas.size() >= kWindow) {
                 std::vector<float> sorted = gDeltas;
@@ -102,6 +114,10 @@ void logMemory(const char* tag) {
                   "PERF memory %s heap_used=%lld heap_arena=%lld keyart_small=%d small_bytes=%lld large_bytes=%lld total_used=%lld",
                   tag, heapUsed, heapArena, smallCount, smallBytes, largeBytes, heapUsed + smallBytes + largeBytes);
     traceLog(buf);
+}
+
+double avgFrameMs() {
+    return gAvgMs;
 }
 
 } // namespace alkuone::perf

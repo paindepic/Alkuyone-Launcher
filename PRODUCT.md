@@ -11,7 +11,12 @@ MCP/API layer, local Shop with V-Bucks balance, purchase and locker). Everything
 works locally without any external service. Self-update from the latest GitHub
 release (release notes, size and SHA-256 check, atomic NRO swap, restart
 offer), a 3-step Backend setup page (exact Switch address, live test, one-press
-slot fill) and a What's new page. The interface is English-only.
+slot fill), a What's new page, a Key art manager (background download with
+progress, resume after a Wi-Fi drop, cache size in MB, clear) and a Diagnostics
+page (versions, firmware, SD space, IP and signal, average frame time, last
+network error, log export). Backend slots are checked in the background at
+startup and the fastest online slot is selected when Fastest backend is on. The
+interface is English-only.
 
 **For whom.** Players with a Switch running Atmosphère (offline emuMMC
 preferred) and a PC that hosts the Reboot server. The console is plugged into
@@ -35,12 +40,14 @@ Update available dialog, Restart), Profile, Epic Games account (sign-in link,
 code and QR code), Fortnite version (season cards with key art and version
 chips marked Installed / Latest with their approximate size), plus a
 quick-search page (Y) listing every page and key action, filtered in Epic mode,
-and a What's new page with the short notes of the installed version. Motion stays light and optional: short page
+a What's new page with the short notes of the installed version, a Key art
+manager page (from Profile, quick menu, search) and a Diagnostics page (from
+Info, quick menu, search). Motion stays light and optional: short page
 slide/fade, card lift, busy pulse and spinner, reduced motion cuts all of it.
 X runs the page's context action, L/R move between sections (skipping hidden
 ones) and focus lands on the main control; B goes back; + opens a quick menu
 (account switch, network scan, Backend setup, check for updates, What's new,
-Settings, Reduced motion, restart, quit). Network failures show one short English sentence with a next step and
+Diagnostics, Key art manager, Settings, Reduced motion, restart, quit). Network failures show one short English sentence with a next step and
 the launcher stays usable offline: local play works without Internet.
 
 **Product truth.** The only real actions: install/restore the patches, change

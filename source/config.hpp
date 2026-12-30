@@ -31,6 +31,8 @@ struct Config {
     std::string otaRepo = "paindepic/Alkuyone-Launcher";
     // Check for an OTA update once at boot (when otaRepo is set).
     bool autoUpdateCheck = true;
+    // At startup, check every saved backend slot and select the fastest online one.
+    bool autoSelectFastest = true;
     // UI language is English (the old "language" key in existing config.ini files is ignored).
     // First-run onboarding flag: false prompts the user to create a profile.
     bool profileCreated = false;
