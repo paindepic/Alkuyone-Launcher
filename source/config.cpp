@@ -147,6 +147,11 @@ bool Config::load() {
             if (p > 0 && p <= 65535) {
                 gameServerPort = p;
             }
+        } else if (key == "local_server_port") {
+            int p = std::atoi(value.c_str());
+            if (p >= 1024 && p <= 65535) {
+                localServerPort = p;
+            }
         } else if (key.rfind("slot", 0) == 0) {
             // slot<N>_name, slot<N>_host, slot<N>_port, slot<N>_key, slot<N>_notes
             size_t us = key.find('_');
@@ -266,6 +271,8 @@ bool Config::save() const {
     text += "game_server_name=" + gameServerName + "\n";
     text += "game_server_host=" + gameServerHost + "\n";
     text += "game_server_port=" + std::to_string(gameServerPort) + "\n";
+    text += "# Port used by the Game server page to start and restart the local game server.\n";
+    text += "local_server_port=" + std::to_string(localServerPort) + "\n";
     text += "avatar=" + avatar + "\n";
     text += "lobby=" + lobby + "\n";
     text += "# Cut page, keyart, lift, pulse and spinner animations.\n";

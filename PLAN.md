@@ -1,6 +1,6 @@
 # Alkuone — plan (Nintendo Switch version of Reboot Launcher)
 
-Status: **v0.8.0 beta** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
+Status: **v0.9.0 beta** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
 Graphite style: solid panels, shadows, Burbank titles, per-section colour
 accents, official Fortnite season key art per build cached on the SD card
 (`data/images`, none in the binary; small 320×180 images for lists, crisp
@@ -44,6 +44,13 @@ Diagnostics page (launcher and firmware version, SD card space, IP address and
 Wi-Fi signal strength, measured average frame time, last network error, one-button
 log export to `sdmc:/switch/Alkuone/alkuone-export.txt`), and cleanup of dead
 code with all interface text in English.
+v0.9.0 adds local player profiles (several accounts saved on the SD card,
+quick switch from the Home account chip, create and delete with confirmation,
+active profile sent to the backend at launch), local game server control from
+the console (state stopped / starting / online / error, Start, Stop, Restart in
+one button, port picker, live player count, 2-second background polling) and bot
+difficulty presets (browse, readable values, Apply, active marker; the backend
+applies the preset at the next match launch).
 The backend and the game server still run on the PC for now (relay
 `pc/reboot-lan-proxy.py` for port 443 -> backend port, e.g. `--backend-port 5595`).
 

@@ -48,4 +48,15 @@ bool saveShop(const ShopSnapshot& snap);
 ServersSnapshot loadServers();
 bool saveServers(const ServersSnapshot& snap);
 
+struct BotsSnapshot {
+    bool valid = false;
+    long long updated = 0;
+    std::string updatedText;
+    std::string activeId;
+    std::vector<BotPreset> presets;
+};
+
+BotsSnapshot loadBots();
+bool saveBots(const BotsSnapshot& snap);
+
 } // namespace alkuone::cache

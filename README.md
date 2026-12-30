@@ -6,7 +6,7 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.8.0 beta:
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.9.0 beta:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the **Graphite**
 style (solid dark panels with drop shadows, Fortnite titles in Burbank, gold PLAY
 button, Alkuone emblem, per-section colour accents), official Fortnite season key
@@ -18,7 +18,9 @@ play works without Internet. On-device performance telemetry (startup, page open
 time, frame time, memory) is written to `alkuone.log` and shown on Diagnostics. The launcher is
 universal for local servers: saved backend slots with health checks, local game
 server detection and selection, a single MCP/API layer for every backend request,
-and a local Shop (catalog, V-Bucks balance, purchase, locker refresh).
+and a local Shop (catalog, V-Bucks balance, purchase, locker refresh). Version 0.9.0
+adds local player profiles, local game server control and bot difficulty presets,
+all driven from the console.
 
 Alkuone has two account types, chosen at first run and switchable on the Play
 page or in Settings:
@@ -60,7 +62,7 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 | Network robustness | Every network failure becomes one short English sentence — `Server not found (DNS)`, `Server not responding (timeout)`, `Connection refused (backend off or wrong port)`, `API key refused`, `Backend error (HTTP 5xx)`, `No connection` — shown with a useful next step. Every request has a maximum delay (connect ≤ 3 s, whole request 4–6 s; downloads capped at 300 s and aborted after 30 s without progress) and GET requests retry once on a transient failure (curl error, HTTP 5xx) after 250 ms. Requests always run in a worker thread, a watchdog clears any stuck probe after 30 s, and errors in the main loop or worker threads are caught so a network failure never closes the launcher. |
 | Offline mode | With Wi-Fi off the launcher opens normally and stays usable: cached key art, the last known shop and locker (`Offline, showing cached data` banner with the update date), cached game servers, local patches and PLAY still work; the Play page reads `Offline · ready to play` / `No Internet · local play still works`, the sidebar shows `Offline mode`, and network actions answer immediately with what to do instead of waiting on a request. No empty page, no endless spinner; cached data refreshes in the background when the network returns. Epic mode explains that it needs Internet and points to the local account for offline play. |
 | SD cache | `sdmc:/switch/Alkuone/cache` holds `shop.json` and `servers.json`, each with the cache format version, the app version and the update date. Purged automatically when a file is from another version, older than 7 days or when the folder exceeds 512 KB (oldest first). Total cache size is shown on Diagnostics. |
-| Quick menu (+) | **+** opens a controller sheet on every screen: Switch account type, Scan the network and Backend setup (local mode), Check for updates, What's new, Diagnostics, Key art manager, Settings, Reduced motion switch, Restart Alkuone, Quit Alkuone. A runs, B closes. |
+| Quick menu (+) | **+** opens a controller sheet on every screen: Switch account type, Scan the network, Backend setup, Player profiles, Game server and Bot presets (local mode), Check for updates, What's new, Diagnostics, Key art manager, Settings, Reduced motion switch, Restart Alkuone, Quit Alkuone. A runs, B closes. |
 | Performance telemetry | `PERF` lines in `sdmc:/switch/Alkuone/alkuone.log` (file only, not the Logs page): startup to first frame and to the interactive UI (`PERF startup`), startup stages (`PERF stage`), page open time last / max (`PERF page`), frame interval windows (average / p95 / max over 300 rendered frames), and memory (heap + key art textures) at startup, when the Play hero key art is loaded, when it is released, and as the small key arts load. The Diagnostics page shows the average frame time of the last 120 rendered frames. The Versions page (31 season cards, 123 version buttons) is built on first open and season key arts decode on first draw, keeping startup short. |
 | Backend & game server detection (Local account only) | Scans the /24 LAN, 127.0.0.1 and the configured IP on all common backend ports (3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 4000, 4567, 5050, 50000, 80, 443...) and game server ports (7777, 7778, 7779, 5595...). The configured IP is always probed on every candidate port even behind a firewall. The best backend is auto-selected and its real HTTP port/WS port saved; every HTTP backend found fills the backend slots. |
 | Backend slots | Add up to 16 slots (name, URL/IP or host, port, API key, notes). Switch active slot with Use, mark one with Set default, test health (online/offline, version, latency, MCP tool count), remove slots. Slots are saved in `config.ini`. At startup every saved slot is probed in the background (parallel, 3 s timeout, UI never blocked) and its latency is shown next to it. With **Fastest backend** on (Settings, `auto_select_fastest=true`), the fastest online slot is selected at startup. |
@@ -72,6 +74,9 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 | Backend setup (Local account only) | Page reachable from Backend > Setup guide, the **+** quick menu and search. Three steps: start the backend on the PC, connect the Switch to the same Wi-Fi (shows the exact address `PC-IP:port` to use and this Switch's local IP), then a live connection test and **Use this backend**, which fills and selects the backend slot in one press. A scan starts by itself when no address is known. |
 | What's new | Page with the short release notes of the installed version, in clear text. Reachable from the **+** quick menu, Info and search; B returns to the previous page. |
 | Local game servers | LAN port detection (7777/7778/7779/5595) merged with `GET /api/game-servers` from the backend API: name, host:port, version, players/max, online state. Pick one as the local Play target (shown on the Play status strip). |
+| Player profiles (Local account only) | Several local accounts saved on the SD card in `profiles.json` (name, account name, password, avatar, basic stats: games launched, last played, created date). The Home account chip opens a quick switcher without going through Settings; the Player profiles page (Profile > Player profiles, quick menu, search) lists every profile with avatar and stats, creates a profile, switches with Use and deletes with confirmation (at least one profile is kept). The active profile is copied into `config.ini`, rewritten into `UECommandLine.txt` when patches are installed (`syncInstalled`) and is the account (`AUTH_LOGIN` / `AUTH_PASSWORD`) the backend uses at launch; a launch increments its games launched and last played. |
+| Game server control (Local account only) | Servers > Game server (quick menu, search): shows the local game server state (`Stopped`, `Starting...`, `Online`, `Error`), connected players (with maximum when known), the chosen port (1024-65535, saved as `local_server_port`) and the last update time. Start, Stop and Restart buttons send the action in a worker thread; the page polls `GET /api/game-server/status` every 2 seconds while visible, so the UI stays fluid and the state updates by itself (optimistic `Starting...` / `Restarting...` / `Stopping...` while an action runs). Clear empty state when the backend has no game server routes (`Not provided`, with the expected contract). |
+| Bot presets (Local account only) | Bot presets page (Game server > Bot presets, quick menu, search): lists the difficulty preset files exposed by the backend, each card showing name, description and its main values in readable key / value cells (camelCase and snake_case keys turned into words), an `Active` pill and an Apply button. Applying calls the backend so the preset is stored for the next match launch; the summary line shows the active preset. The list and active preset are cached on SD (`cache/bots.json`) with an `Offline, showing cached data` banner for offline reading; clean empty states when the route is missing or nothing is loaded. |
 | MCP API layer | `source/mcp.cpp`: JSON-RPC 2.0 `POST /mcp` (`ping`, `tools/list`, `tools/call`) with API key headers (`X-API-Key`, `Authorization: Bearer`), route discovery on the Backend page, plus REST helpers used by Servers and Shop. Every call has a timeout and runs in a worker thread (never blocks the UI). All backend URLs live in this layer only. |
 | Shop (Local account only) | Reads catalog and V-Bucks balance from the backend, shows items with rarity colour, price and owned state, buys with confirmation (success / refused / already owned), refreshes balance and locker after purchase. If the backend has no catalog endpoint yet, shows a clean empty state. Hidden in Epic Games account mode. |
 | Connection test | HTTP backend, MCP API (`/fortnite/api`, lightswitch), TLS 443 proxy (`/__alkuone_health`), XMPP/WebSocket upgrade, game server port. |
@@ -91,7 +96,8 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 /switch/Alkuone/config.ini           configuration (created on first launch)
 /switch/Alkuone/epic_auth.txt        Epic Games device auth account (created by the Epic login)
 /switch/Alkuone/data/images/         season key art cache (<season>.jpg, <season>.bg.jpg, .failed markers)
-/switch/Alkuone/cache/              offline cache: shop.json, servers.json (version + date, auto-purged)
+/switch/Alkuone/profiles.json        local player profiles (accounts, avatars, stats, active profile)
+/switch/Alkuone/cache/              offline cache: shop.json, servers.json, bots.json (version + date, auto-purged)
 /switch/Alkuone/alkuone.log          startup, PERF (startup / frames / memory) and operation log, rotated at 256 KB
 /switch/Alkuone/alkuone.log.old      previous log file (log rotation keeps at most 2 files)
 /switch/Alkuone/UECommandLine.orig   backup of the original command line
@@ -157,6 +163,7 @@ slot0_port=3551
 game_server_name=          # selected local game server target
 game_server_host=
 game_server_port=0
+local_server_port=7777     # port used by Game server > Start / Restart (1024-65535)
 lobby=alkuone.jpg          # lobby background
 ```
 
@@ -179,7 +186,12 @@ the Play page / in Settings). Open Servers or Backend and scan; the detected bac
    Open **Shop** to
    read the catalog and V-Bucks balance, buy an item and refresh the locker.
    **Servers** lists backends and local game servers (LAN ports + API); use a game
-   server as Play target if needed.
+   server as Play target if needed, and open **Game server** to start, stop or
+   restart the local server, pick its port and watch the connected players.
+   Tap the account chip on **Play** to switch local profile in one press; **Player
+   profiles** (Profile page, quick menu, search) creates and deletes profiles with
+   confirmation; **Bot presets** (Game server page, quick menu, search) browses the
+   difficulty presets and applies one for the next match.
 5. **Epic Games account** (current Fortnite): select "Epic Games account" on the first-run
    screen (or on the Play page / in Settings). Open Epic Games account and press
    "Sign in with Epic": scan the QR code or open the link on a phone or PC and validate
@@ -230,6 +242,12 @@ worker thread). If the slot has an API key, the launcher sends `X-API-Key: <key>
 | `/api/shop/balance` | GET | `{"vbucks":2800}` |
 | `/api/shop/purchase` | POST | body `{"itemId":"..."}` → `{"status":"success\|refused\|already_owned","message":"...","balance":1600}` (409 = already owned, 402/403 = refused) |
 | `/api/locker` | GET | `{"items":["id1","id2"]}` (strings or objects with `id`) |
+| `/api/game-server/status` | GET | `{"state":"stopped\|starting\|online\|error","port":7777,"players":2,"maxPlayers":16,"message":"..."}` (404 = not provided yet) |
+| `/api/game-server/start` | POST | body `{"port":7777}` → `{"status":"ok","state":"starting","message":"..."}` (404 = not provided yet) |
+| `/api/game-server/stop` | POST | body `{"port":7777}` → `{"status":"ok","state":"stopped"}` |
+| `/api/game-server/restart` | POST | body `{"port":7777}` → `{"status":"ok","state":"starting"}` |
+| `/api/bots/presets` | GET | `{"active":"normal","presets":[{"id":"normal","name":"Normal","description":"...","values":{"aimSkill":0.5,"reactionMs":300}}]}` (flat preset objects also accepted; 404 = not provided yet) |
+| `/api/bots/presets/apply` | POST | body `{"id":"normal"}` → `{"status":"ok","active":"normal"}`; the backend keeps this preset for the next match launch |
 
 ## OTA
 
@@ -285,8 +303,9 @@ blue marks selection and focus. No glassmorphism, no translucent panels, no
 neon gradients, no emoji.
 
 **Controller shortcuts:** **+** quick menu (switch account type, scan the
-network, Backend setup, check for updates, What's new, Diagnostics, Key art
-manager, Settings, Reduced motion, restart, quit), A select,
+network, Backend setup, Player profiles, Game server, Bot presets, check for
+updates, What's new, Diagnostics, Key art manager, Settings, Reduced motion,
+restart, quit), A select,
 B back (always returns; dialogs and the quick menu close with B), **L/R**
 previous/next section (focus lands on the page's main control and hidden
 sections are skipped), **X** context action (options, scan, filter, install,
@@ -296,8 +315,10 @@ land on their first row). The quick search page lists every page and key action;
 type a keyword ("backend", "patches", "ota", "shop", "epic", "account"...) and press
 A on a result to jump there or run the action. A on the sidebar search card or X
 on Settings opens the same search. In Epic Games account mode, local-only pages
-and actions (Servers, Backend, Backend setup, Shop, Scan the network, Test
-backend, Refresh shop) are filtered out. The sidebar footer shows the active buttons for the
+and actions (Servers, Backend, Backend setup, Shop, Game server, Bot presets,
+Scan the network, Test backend, Refresh shop) are filtered out. The v0.9.0 pages
+(Player profiles = amber, Game server = teal, Bot presets = iris) follow the same
+Graphite cards, accent strips, status pills and empty states. The sidebar footer shows the active buttons for the
 current page (`A: select · B: back` and `L/R: sections · Y: search · +: menu`).
 
 Navigation only refreshes the page being shown (logs, server cards, results,

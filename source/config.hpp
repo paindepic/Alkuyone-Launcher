@@ -51,6 +51,8 @@ struct Config {
     std::string gameServerName;
     std::string gameServerHost;
     int gameServerPort = 0;
+    // Port used by the Game server page to start / restart the local server.
+    int localServerPort = 7777;
     // Selected profile avatar filename in resources/img/avatars/ (e.g. og01.png).
     std::string avatar = "og01.png";
     // Selected lobby background filename in resources/img/lobby/ (e.g. alkuone.jpg).

@@ -25,8 +25,16 @@ slot is selected when Fastest backend is on. A Self check page runs 11 checks
 shows OK or FAIL with what to do; a Repair page resets the configuration,
 downloads missing key art and clears caches in one button, with confirmation;
 a 3-step wizard connects the backend on first run when no slot is saved. The
-log is rotated (2 files, 256 KB max) and failures carry readable codes. The
-interface is English-only.
+log is rotated (2 files, 256 KB max) and failures carry readable codes. Local
+player profiles keep several accounts on the SD card with avatar and basic
+stats, switch in one press from the Home account chip, are created and deleted
+with confirmation, and the active one is the account the backend uses at
+launch. A Game server page drives the local game server from the console
+(state stopped / starting / online / error, Start, Stop, Restart, port picker,
+players connected, state polled every 2 seconds in the background) and a Bot
+presets page lists the backend difficulty presets with readable values, applies
+one and marks the active one for the next match launch. The interface is
+English-only.
 
 **For whom.** Players with a Switch running Atmosphère (offline emuMMC
 preferred) and a PC that hosts the Reboot server. The console is plugged into

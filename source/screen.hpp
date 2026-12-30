@@ -19,6 +19,7 @@
 #include "mcp.hpp"
 #include "ota.hpp"
 #include "patches.hpp"
+#include "profiles.hpp"
 #include "selfcheck.hpp"
 #include "views.hpp"
 
@@ -39,7 +40,7 @@ class AlkuoneActivity : public aurore::Activity {
 
   private:
     static constexpr int kNavCount  = 7;
-    static constexpr int kPageCount = 20;
+    static constexpr int kPageCount = 23;
     enum Page {
         PAGE_PLAY = 0,
         PAGE_SERVERS,
@@ -61,6 +62,9 @@ class AlkuoneActivity : public aurore::Activity {
         PAGE_KEYARTS,
         PAGE_SELFCHECK,
         PAGE_REPAIR,
+        PAGE_PROFILES,
+        PAGE_GAMESERVER,
+        PAGE_BOTPRESETS,
     };
 
     aurore::Box* buildMainLayout();
@@ -89,6 +93,9 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* buildKeyartPage();
     aurore::Box* buildSelfCheckPage();
     aurore::Box* buildRepairPage();
+    aurore::Box* buildProfilesPage();
+    aurore::Box* buildGameServerPage();
+    aurore::Box* buildBotPresetsPage();
     aurore::Box* buildWizard();
 
     aurore::Box* makeServerCard(const BackendInfo& info, bool forBackendPage);
@@ -128,6 +135,9 @@ class AlkuoneActivity : public aurore::Activity {
     void refreshKeyartPage();
     void refreshSelfCheckPage();
     void refreshRepairPage();
+    void refreshProfilesPage();
+    void refreshGameServerPage();
+    void refreshBotPresetsPage();
     void refreshWizard();
     void openSelfCheck();
     void openRepair();
@@ -142,6 +152,26 @@ class AlkuoneActivity : public aurore::Activity {
     void startWizardTest();
     void loadCaches();
     void saveShopCache();
+
+    // Player profiles (v0.9.0)
+    void loadProfilesAtStartup();
+    void syncActiveProfileFromConfig();
+    void applyProfileToConfig(const PlayerProfile& profile);
+    void openProfiles();
+    void openProfileSwitcher();
+    void switchProfile(const std::string& id);
+    void createProfileFlow();
+    void deleteProfileFlow(const std::string& id);
+    void bumpActiveProfileLaunch();
+
+    // Local game server control (v0.9.0)
+    void startGameServerStatus(bool userRequested);
+    void startGameServerAction(const std::string& action);
+    void changeLocalServerPort();
+
+    // Bot difficulty presets (v0.9.0)
+    void startBotsFetch(bool announce);
+    void startBotsApply(const std::string& id);
     std::string pageTimesText() const;
     void exportDiagnostics();
     void clearKeyartCache();
@@ -330,6 +360,7 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Label* playStatusSub_ = nullptr;
     vk::AuroraButton* playBackendBtn_ = nullptr;
     vk::AuroraButton* playScanMini_ = nullptr;
+    vk::Panel* playProfileChip_ = nullptr;
     vk::RoundedImage* playAvatarImg_ = nullptr;
     aurore::Label* playUserVal_ = nullptr;
     aurore::Label* playPassVal_ = nullptr;
@@ -527,6 +558,55 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Label* wizardSummary_ = nullptr;
     vk::AuroraButton* wizardNextBtn_ = nullptr;
     vk::AuroraButton* wizardTestBtn_ = nullptr;
+
+    // Player profiles (v0.9.0)
+    ProfilesStore profiles_;
+    bool profilesLoaded_ = false;
+    vk::RoundedImage* profilesActiveAvatar_ = nullptr;
+    aurore::Label* profilesActiveName_ = nullptr;
+    aurore::Label* profilesActiveMeta_ = nullptr;
+    aurore::Label* profilesCount_ = nullptr;
+    aurore::Box* profilesList_ = nullptr;
+    vk::AuroraButton* profilesNewBtn_ = nullptr;
+    std::string profilesShownAvatar_;
+    std::string profilesSig_ = "\x01";
+
+    // Local game server control (v0.9.0)
+    GameServerStatus gameServerStatus_;
+    bool gameServerStatusBusy_ = false;
+    bool gameServerActionBusy_ = false;
+    bool gameServerStatusFetched_ = false;
+    std::string gameServerOp_;
+    std::string gameServerLastError_;
+    std::string gameServerUpdatedText_;
+    std::string gameServerSig_ = "\x01";
+    std::chrono::steady_clock::time_point gameServerNextPoll_{};
+    vk::StatusPill* gsPill_ = nullptr;
+    aurore::Label* gsEndpoint_ = nullptr;
+    aurore::Label* gsMessage_ = nullptr;
+    aurore::Label* gsPlayers_ = nullptr;
+    aurore::Label* gsPortVal_ = nullptr;
+    aurore::Label* gsUpdated_ = nullptr;
+    vk::AuroraButton* gsStartBtn_ = nullptr;
+    vk::AuroraButton* gsStopBtn_ = nullptr;
+    vk::AuroraButton* gsRestartBtn_ = nullptr;
+
+    // Bot difficulty presets (v0.9.0)
+    BotsPresets bots_;
+    bool botsBusy_ = false;
+    bool botsApplyingBusy_ = false;
+    bool botsFetched_ = false;
+    bool botsFromCache_ = false;
+    std::string botsCacheText_;
+    std::string botsError_;
+    std::string botsNotice_;
+    std::string botsSig_ = "\x01";
+    vk::Panel* botsBanner_ = nullptr;
+    aurore::Label* botsBannerLabel_ = nullptr;
+    aurore::Label* botsSummary_ = nullptr;
+    aurore::Label* botsStatus_ = nullptr;
+    aurore::Box* botsList_ = nullptr;
+    vk::AuroraButton* botsRefreshBtn_ = nullptr;
 
     // Version picker page
     aurore::Box* versionsList_ = nullptr;

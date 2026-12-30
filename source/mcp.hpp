@@ -21,6 +21,12 @@ constexpr const char* kShopCatalog = "/api/shop/catalog";
 constexpr const char* kShopBalance = "/api/shop/balance";
 constexpr const char* kShopPurchase = "/api/shop/purchase";
 constexpr const char* kLocker = "/api/locker";
+constexpr const char* kGameServerStatus = "/api/game-server/status";
+constexpr const char* kGameServerStart = "/api/game-server/start";
+constexpr const char* kGameServerStop = "/api/game-server/stop";
+constexpr const char* kGameServerRestart = "/api/game-server/restart";
+constexpr const char* kBotsPresets = "/api/bots/presets";
+constexpr const char* kBotsApply = "/api/bots/presets/apply";
 constexpr const char* kMcp = "/mcp";
 constexpr const char* kRoot = "/";
 constexpr const char* kVersionCheck = "/fortnite/api/v2/versioncheck/Windows";
@@ -92,6 +98,43 @@ struct LockerResult {
     std::vector<std::string> items;
 };
 
+// Local game server state driven through the backend API.
+struct GameServerStatus {
+    bool ok = false;
+    bool unsupported = false; // backend has no game server control route (HTTP 404/501)
+    std::string state = "unknown"; // stopped, starting, online, error, unknown
+    int port = 0;
+    int players = -1;
+    int maxPlayers = -1;
+    std::string message;
+    std::string error;
+};
+
+struct GameServerAction {
+    bool ok = false;
+    bool unsupported = false;
+    std::string state; // state echoed by the backend, empty when not sent
+    std::string message;
+    std::string error;
+};
+
+// Bot difficulty preset listed by the backend (one preset file per entry).
+struct BotPreset {
+    std::string id;
+    std::string name;
+    std::string description;
+    std::vector<std::pair<std::string, std::string>> values; // key -> readable value
+    bool active = false;
+};
+
+struct BotsPresets {
+    bool ok = false;
+    bool unsupported = false; // backend has no bot presets route (HTTP 404/501)
+    std::string activeId;
+    std::string error;
+    std::vector<BotPreset> presets;
+};
+
 // Active backend endpoint (derived from config_.serverIp / backendPort / apiKey).
 McpEndpoint configEndpoint(const Config& cfg);
 // Endpoint of a saved backend slot.
@@ -113,6 +156,16 @@ ShopCatalog mcpShopCatalog(const Config& cfg);
 ShopBalance mcpShopBalance(const Config& cfg);
 ShopPurchaseResult mcpShopPurchase(const Config& cfg, const std::string& itemId, int price);
 LockerResult mcpLocker(const Config& cfg);
+
+// Local game server control: GET /api/game-server/status,
+// POST /api/game-server/start|stop|restart (body {"port": N}).
+GameServerStatus mcpGameServerStatus(const Config& cfg);
+GameServerAction mcpGameServerAction(const Config& cfg, const std::string& action, int port);
+
+// Bot difficulty presets: GET /api/bots/presets (list + active id),
+// POST /api/bots/presets/apply (body {"id": "<preset>"}).
+BotsPresets mcpBotsPresets(const Config& cfg);
+bool mcpBotsApply(const Config& cfg, const std::string& id, std::string& activeId, std::string& error);
 
 // Raw MCP JSON-RPC client (POST /mcp), with auth headers from the endpoint.
 class McpClient {

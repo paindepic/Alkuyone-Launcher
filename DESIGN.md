@@ -21,7 +21,14 @@ full offline mode with the amber **Offline, showing cached data** banner and
 its update date on the Shop page. Version 0.8.0 (v0.8.0 beta) adds the Self
 check page (teal accent rows with OK / FAIL pills and a gold `Do:` line on
 FAIL), the Repair page (coral accent, every deletion confirmed) and the
-3-step first-run backend wizard card.
+3-step first-run backend wizard card. Version 0.9.0 (v0.9.0 beta) adds the
+Player profiles page (amber accent, active profile header with avatar and
+stats, profile cards with Use / Delete), the Game server page (teal accent,
+state pill and message, live players, port picker, time of the last update,
+Start / Restart / Stop footer) and the Bot presets page (iris accent, preset
+cards with readable value cells, Active pill and Apply button, amber offline
+cache banner). All three reuse the same panels, accent strips, pills and
+empty-state cards.
 A solid, console-grade dark UI with the Fortnite identity (Burbank display face,
 gold PLAY button, emblem).
 
@@ -61,8 +68,9 @@ colours: accents are disciplined, one per section.
 
 Gold is reserved for primary actions (PLAY, Install, Sign in) and the active
 mode / tab / version. Blue marks selection and focus. Green, amber and red only
-carry state. Section accents: Play = gold, Servers = teal, Backend = blue
-(`kAccent`), Shop = orange (`kShop`), Logs = iris, Info = violet, Settings = amber;
+carry state. Section accents: Play = gold, Servers and Game server = teal, Backend = blue
+(`kAccent`), Shop = orange (`kShop`), Logs and Bot presets = iris, Info = violet,
+Settings and Player profiles = amber;
 used for the nav icon and selected state, the page-title accent bar, status-strip
 kickers and quick-search icon tiles. Shop items use a rarity accent strip: common
 grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.

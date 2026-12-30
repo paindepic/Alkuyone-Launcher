@@ -2,6 +2,33 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 0.9.0 (beta)
+
+- **Player profiles** (Play account chip, Profile > Player profiles, quick menu):
+  several local accounts saved on the SD card in `profiles.json` (name, avatar,
+  account name, password, basic stats: games launched, last played, created
+  date). Quick switch from the Home account chip without opening Settings;
+  create a profile, delete one with confirmation (at least one profile is
+  kept). The active profile is copied into `config.ini`, rewritten into
+  `UECommandLine.txt` when patches are installed, and is the account
+  (`AUTH_LOGIN` / `AUTH_PASSWORD`) the backend uses at launch.
+- **Game server control** (Servers > Game server, quick menu, search): shows the
+  local game server state (`Stopped`, `Starting...`, `Online`, `Error`), the
+  connected players, the chosen port (1024-65535) and the last update time.
+  Start, Stop and Restart in one button each; network calls run in worker
+  threads and the state is polled every 2 seconds on the page, so the UI stays
+  fluid and updates by itself. Backend contract: `GET /api/game-server/status`,
+  `POST /api/game-server/start`, `/stop`, `/restart` (body `{"port": N}`).
+- **Bot presets** (Bot presets page from the Game server page, quick menu,
+  search): lists the difficulty preset files exposed by the backend with their
+  main values in a readable layout, an `Active` marker, and an Apply button;
+  the applied preset is stored by the backend for the next match launch. The
+  list and active preset are cached on the SD card for offline reading. Backend
+  contract: `GET /api/bots/presets`, `POST /api/bots/presets/apply`.
+- **Finishing**: same Graphite style on the new pages (accent strips, pills,
+  status colours), no empty page (clear empty states when a backend route is
+  missing or offline), English text checked, dead code and TODO removed.
+
 ## 0.8.0 (beta)
 
 - **Self check page** (Diagnostics > Self check, quick menu, search): one

@@ -20,6 +20,10 @@ std::string serversPath() {
     return joinPath(dirPath(), "servers.json");
 }
 
+std::string botsPath() {
+    return joinPath(dirPath(), "bots.json");
+}
+
 long long nowSeconds() {
     return static_cast<long long>(std::time(nullptr));
 }
@@ -248,6 +252,52 @@ bool saveServers(const ServersSnapshot& snap) {
     }
     root["servers"] = std::move(servers);
     return writeJson(serversPath(), root);
+}
+
+BotsSnapshot loadBots() {
+    BotsSnapshot snap;
+    Json root;
+    if (!readHeader(botsPath(), root, snap.updated, snap.updatedText)) {
+        return snap;
+    }
+    snap.activeId = root["active"].str();
+    for (const auto& j : root["presets"].items()) {
+        BotPreset p;
+        p.id = j["id"].str();
+        p.name = j["name"].str();
+        p.description = j["description"].str();
+        p.active = j["active"].boolean(false);
+        for (const auto& kv : j["values"].members()) {
+            p.values.emplace_back(kv.first, kv.second.str());
+        }
+        if (!p.id.empty()) {
+            snap.presets.push_back(std::move(p));
+        }
+    }
+    snap.valid = true;
+    return snap;
+}
+
+bool saveBots(const BotsSnapshot& snap) {
+    const long long updated = snap.updated > 0 ? snap.updated : nowSeconds();
+    Json root = baseObject(updated);
+    root["active"] = snap.activeId;
+    Json presets = Json::array();
+    for (const auto& p : snap.presets) {
+        Json j = Json::object();
+        j["id"] = p.id;
+        j["name"] = p.name;
+        j["description"] = p.description;
+        j["active"] = (p.id == snap.activeId) || p.active;
+        Json values = Json::object();
+        for (const auto& kv : p.values) {
+            values[kv.first] = Json(kv.second);
+        }
+        j["values"] = std::move(values);
+        presets.push(std::move(j));
+    }
+    root["presets"] = std::move(presets);
+    return writeJson(botsPath(), root);
 }
 
 } // namespace alkuone::cache

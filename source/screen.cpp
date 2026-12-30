@@ -138,6 +138,94 @@ std::string formatStorage(long long bytes) {
     return buf;
 }
 
+// "aimSkill" / "aim_skill" -> "Aim skill" for the bot preset values.
+std::string prettyKeyLabel(const std::string& key) {
+    std::string out;
+    bool upperNext = true;
+    for (size_t i = 0; i < key.size(); ++i) {
+        const char c = key[i];
+        if (c == '_' || c == '-' || c == '.') {
+            if (!out.empty() && out.back() != ' ') {
+                out += ' ';
+            }
+            upperNext = true;
+            continue;
+        }
+        if (i > 0 && std::isupper(static_cast<unsigned char>(c)) && !upperNext && !out.empty() && out.back() != ' ') {
+            out += ' ';
+            upperNext = true;
+        }
+        if (upperNext) {
+            out += static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+            upperNext = false;
+        } else {
+            out += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+    }
+    return out;
+}
+
+std::string dateOnlyText(long long epoch) {
+    if (epoch <= 0) {
+        return "-";
+    }
+    std::time_t tt = static_cast<std::time_t>(epoch);
+    std::tm t{};
+    localtime_r(&tt, &t);
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+    return buf;
+}
+
+std::string clockText(long long epoch) {
+    std::time_t tt = static_cast<std::time_t>(epoch);
+    std::tm t{};
+    localtime_r(&tt, &t);
+    char buf[16];
+    std::snprintf(buf, sizeof(buf), "%02d:%02d:%02d", t.tm_hour, t.tm_min, t.tm_sec);
+    return buf;
+}
+
+bool parsePortStrict(const std::string& value, int& portOut) {
+    const std::string s = trim(value);
+    if (s.empty() || s.size() > 5) {
+        return false;
+    }
+    int v = 0;
+    for (char c : s) {
+        if (c < '0' || c > '9') {
+            return false;
+        }
+        v = v * 10 + (c - '0');
+    }
+    if (v < 1024 || v > 65535) {
+        return false;
+    }
+    portOut = v;
+    return true;
+}
+
+std::string serverStateLabel(const std::string& state) {
+    if (state == "online") return "Online";
+    if (state == "starting") return "Starting...";
+    if (state == "restarting") return "Restarting...";
+    if (state == "stopping") return "Stopping...";
+    if (state == "stopped") return "Stopped";
+    if (state == "error") return "Error";
+    if (state == "offline") return "Offline";
+    if (state == "unavailable") return "Not provided";
+    if (state == "checking") return "Checking...";
+    return "Unknown";
+}
+
+NVGcolor serverStateColor(const std::string& state) {
+    if (state == "online") return vk::kTeal;
+    if (state == "starting" || state == "restarting" || state == "stopping" || state == "checking") return vk::kIce;
+    if (state == "error") return vk::kCoral;
+    if (state == "offline") return vk::kAmber;
+    return vk::kInkMuted;
+}
+
 struct DiagnosticsSnapshot {
     std::string launcher;
     std::string firmware;
@@ -290,7 +378,10 @@ NVGcolor AlkuoneActivity::sectionAccent(int page) const {
         case PAGE_KEYARTS:
             return vk::kGold;
         case PAGE_SERVERS:
+        case PAGE_GAMESERVER:
             return vk::kTeal;
+        case PAGE_BOTPRESETS:
+            return vk::kIris;
         case PAGE_BACKEND:
         case PAGE_BACKEND_SETUP:
             return vk::kAccent;
@@ -303,6 +394,7 @@ NVGcolor AlkuoneActivity::sectionAccent(int page) const {
         case PAGE_PATCHES:
             return vk::kTeal;
         case PAGE_PROFILE:
+        case PAGE_PROFILES:
         case PAGE_SETTINGS:
             return vk::kAmber;
         case PAGE_SELFCHECK:
@@ -344,6 +436,7 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
                                      " nifm=" + (dirExists(kRomfsNifmDir) ? "ok" : "missing"));
     epicAuth_ = loadEpicAuth();
     addLog(LogSource::LAUNCHER, std::string("Epic account: ") + (epicAuth_.valid() ? "signed in" : "not signed in"));
+    loadProfilesAtStartup();
     addLog(LogSource::LAUNCHER, std::string("Alkuone ") + kAppVersion + " initialized");
     addLog(LogSource::BACKEND, "Backend configured: " + config_.serverIp + ":" + std::to_string(config_.backendPort));
     perf::noteStage("activity_init", perf::msSinceStart());
@@ -368,6 +461,9 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     pageTitles_[PAGE_KEYARTS]      = "KEY ART";
     pageTitles_[PAGE_SELFCHECK]    = "SELF CHECK";
     pageTitles_[PAGE_REPAIR]       = "REPAIR";
+    pageTitles_[PAGE_PROFILES]     = "PLAYER PROFILES";
+    pageTitles_[PAGE_GAMESERVER]   = "GAME SERVER";
+    pageTitles_[PAGE_BOTPRESETS]   = "BOT PRESETS";
 
     addLog(LogSource::LAUNCHER, "Building root shell");
     root_          = new vk::Shell();
@@ -430,6 +526,21 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
         if (page_ == PAGE_KEYARTS) {
             showPage(PAGE_PROFILE);
             focusLanding(PAGE_PROFILE);
+            return true;
+        }
+        if (page_ == PAGE_PROFILES) {
+            showPage(PAGE_PLAY);
+            focusLanding(PAGE_PLAY);
+            return true;
+        }
+        if (page_ == PAGE_GAMESERVER) {
+            showPage(PAGE_SERVERS);
+            focusLanding(PAGE_SERVERS);
+            return true;
+        }
+        if (page_ == PAGE_BOTPRESETS) {
+            showPage(PAGE_GAMESERVER);
+            focusLanding(PAGE_GAMESERVER);
             return true;
         }
         if (page_ == PAGE_VERSIONS) {
@@ -690,6 +801,7 @@ void AlkuoneActivity::finishOnboarding() {
         cu::error("Profile", "Cannot save config.ini on the SD card.");
         return;
     }
+    syncActiveProfileFromConfig();
     addLog(LogSource::LAUNCHER, "Profile created: " + effectiveUsername(config_));
     onboardingBox_->setVisibility(a::Visibility::GONE);
     if (!isEpicMode(config_) && config_.loadedSlotCount == 0) {
@@ -909,6 +1021,12 @@ a::Box* AlkuoneActivity::buildContent() {
     pageBox_[PAGE_SELFCHECK]    = buildSelfCheckPage();
     addLog(LogSource::LAUNCHER, "buildContent: Repair page");
     pageBox_[PAGE_REPAIR]       = buildRepairPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Player profiles page");
+    pageBox_[PAGE_PROFILES]     = buildProfilesPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Game server page");
+    pageBox_[PAGE_GAMESERVER]   = buildGameServerPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Bot presets page");
+    pageBox_[PAGE_BOTPRESETS]   = buildBotPresetsPage();
     addLog(LogSource::LAUNCHER, "buildContent: all pages built");
     for (int i = 0; i < kPageCount; ++i) {
         pageBox_[i]->setGrow(1.0f);
@@ -1040,6 +1158,13 @@ a::Box* AlkuoneActivity::buildPlayPage() {
     auto* acct = new a::Box(a::Axis::ROW);
     acct->setAlignItems(a::AlignItems::CENTER);
     acct->setGap(10.0f);
+    // Account chip: one press on Home opens the quick profile switcher.
+    playProfileChip_ = new vk::Panel(8.0f, true);
+    playProfileChip_->setHeight(38.0f);
+    playProfileChip_->setPadding(0.0f, 12.0f, 0.0f, 6.0f);
+    playProfileChip_->setGap(8.0f);
+    playProfileChip_->setAlignItems(a::AlignItems::CENTER);
+    playProfileChip_->setAccessibilityRole(a::AccessibilityRole::BUTTON);
     playAvatarImg_ = new vk::RoundedImage();
     playAvatarImg_->setWidth(28.0f);
     playAvatarImg_->setHeight(28.0f);
@@ -1047,13 +1172,19 @@ a::Box* AlkuoneActivity::buildPlayPage() {
     playAvatarImg_->setRing(vk::kAccent, vk::kAccent, 1.5f);
     playAvatarImg_->setScalingType(a::ImageScalingType::FILL);
     playAvatarImg_->setImageFromRes(std::string("img/avatars/") + config_.avatar);
-    acct->addView(playAvatarImg_);
+    playProfileChip_->addView(playAvatarImg_);
 
     playUserVal_ = vk::makeTitle(effectiveUsername(config_), 14.0f, vk::kInk);
-    acct->addView(playUserVal_);
-    acct->addView(vk::makeLabel("·", 13.0f, vk::kInkMuted, true));
+    playProfileChip_->addView(playUserVal_);
+    playProfileChip_->addView(vk::makeLabel("·", 13.0f, vk::kInkMuted, true));
     playPassVal_ = vk::makeLabel("(default)", 12.5f, vk::kInkMuted, true);
-    acct->addView(playPassVal_);
+    playProfileChip_->addView(playPassVal_);
+    playProfileChip_->addView(chevron());
+    playProfileChip_->registerClickAction([this](a::View*) {
+        openProfileSwitcher();
+        return true;
+    });
+    acct->addView(playProfileChip_);
     acct->addView(growSpacer());
 
     auto* optsBtn = new vk::AuroraButton("Options", false, "settings", 36.0f);
@@ -1286,6 +1417,15 @@ a::Box* AlkuoneActivity::buildServersPage() {
     serversMeta_ = vk::makeLabel("Battle Royale · local servers & matchmaking", 13.0f, vk::kInkSoft, true);
     topRow->addView(serversMeta_);
     topRow->addView(growSpacer());
+    auto* gsCtrlBtn = new vk::AuroraButton("Game server", false, "server", 42.0f);
+    gsCtrlBtn->setWidth(192.0f);
+    gsCtrlBtn->setMarginRight(8.0f);
+    gsCtrlBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_GAMESERVER);
+        focusLanding(PAGE_GAMESERVER);
+        return true;
+    });
+    topRow->addView(gsCtrlBtn);
     serversScanBtn_ = new vk::AuroraButton("Scan", false, "refresh", 42.0f);
     serversScanBtn_->setWidth(164.0f);
     serversScanBtn_->registerClickAction([this](a::View*) {
@@ -2726,15 +2866,25 @@ a::Box* AlkuoneActivity::buildProfilePage() {
     page->addView(lobbyRow);
 
     page->addView(growSpacer());
+    auto* footerRow = new a::Box(a::Axis::ROW);
+    footerRow->setGap(10.0f);
+    footerRow->setMarginTop(8.0f);
+    auto* profilesBtn = new vk::AuroraButton("Player profiles", false, "users", 44.0f);
+    profilesBtn->setGrow(1.0f);
+    profilesBtn->registerClickAction([this](a::View*) {
+        openProfiles();
+        return true;
+    });
+    footerRow->addView(profilesBtn);
     auto* keyartBtn = new vk::AuroraButton("Key art manager", false, "palette", 44.0f);
-    keyartBtn->setWidth(240.0f);
-    keyartBtn->setMarginTop(8.0f);
+    keyartBtn->setGrow(1.0f);
     keyartBtn->registerClickAction([this](a::View*) {
         showPage(PAGE_KEYARTS);
         focusLanding(PAGE_KEYARTS);
         return true;
     });
-    page->addView(keyartBtn);
+    footerRow->addView(keyartBtn);
+    page->addView(footerRow);
     return page;
 }
 
@@ -3088,6 +3238,12 @@ void AlkuoneActivity::refreshSearchPage() {
           "self check selfcheck verify test diagnose sd keyart backend github clock config space ok fail", PAGE_SELFCHECK, 0, false },
         { "Repair", "Reset config, re-download key art, clear caches", "tools",
           "repair reset fix clear cache config key art reinstall", PAGE_REPAIR, 0, false },
+        { "Player profiles", "Local accounts: switch, create, delete, avatars and stats", "users",
+          "profiles player account local switch create delete avatar stats active", PAGE_PROFILES, 0, false },
+        { "Game server", "Start, stop, restart the local game server, port and players", "server",
+          "game server start stop restart port players control local online stopped error", PAGE_GAMESERVER, 0, true },
+        { "Bot presets", "Browse difficulty presets, values and apply one", "users",
+          "bots presets difficulty apply active files values", PAGE_BOTPRESETS, 0, true },
         { "Setup wizard", "3 steps: choose the backend, test it, finish", "server",
           "wizard setup first run backend connect steps", -1, 6, false },
         { "Switch account type", "Epic Games account or local account", "restore",
@@ -3212,8 +3368,11 @@ int AlkuoneActivity::navIndexForPage(int page) const {
         case PAGE_PLAY_OPTIONS:
         case PAGE_EPIC:
         case PAGE_VERSIONS:
+        case PAGE_PROFILES:
             return 0;
         case PAGE_SERVERS:
+        case PAGE_GAMESERVER:
+        case PAGE_BOTPRESETS:
             return 1;
         case PAGE_BACKEND:
         case PAGE_BACKEND_SETUP:
@@ -3240,7 +3399,8 @@ int AlkuoneActivity::navIndexForPage(int page) const {
 }
 
 bool AlkuoneActivity::isLocalOnlyPage(int page) const {
-    return page == PAGE_SERVERS || page == PAGE_BACKEND || page == PAGE_SHOP || page == PAGE_BACKEND_SETUP;
+    return page == PAGE_SERVERS || page == PAGE_BACKEND || page == PAGE_SHOP || page == PAGE_BACKEND_SETUP ||
+           page == PAGE_GAMESERVER || page == PAGE_BOTPRESETS;
 }
 
 void AlkuoneActivity::updateNavVisibility() {
@@ -3396,6 +3556,29 @@ void AlkuoneActivity::refreshActivePage() {
         case PAGE_REPAIR:
             refreshRepairPage();
             break;
+        case PAGE_PROFILES:
+            refreshProfilesPage();
+            break;
+        case PAGE_GAMESERVER:
+            refreshGameServerPage();
+            if (!isEpicMode(config_) && netConnected() && !gameServerStatusBusy_ && !gameServerActionBusy_) {
+                const auto now = std::chrono::steady_clock::now();
+                if (!gameServerStatusFetched_ || now >= gameServerNextPoll_) {
+                    gameServerNextPoll_ = now + std::chrono::seconds(2);
+                    startGameServerStatus(false);
+                }
+            }
+            break;
+        case PAGE_BOTPRESETS:
+            refreshBotPresetsPage();
+            if (!isEpicMode(config_) && !botsBusy_ && !botsApplyingBusy_) {
+                if (!botsFetched_) {
+                    startBotsFetch(false);
+                } else if (botsFromCache_ && netConnected()) {
+                    startBotsFetch(false);
+                }
+            }
+            break;
         default:
             break;
     }
@@ -3430,6 +3613,9 @@ void AlkuoneActivity::refreshAll() {
     refreshKeyartPage();
     refreshSelfCheckPage();
     refreshRepairPage();
+    refreshProfilesPage();
+    refreshGameServerPage();
+    refreshBotPresetsPage();
     refreshWizard();
     updateKeyartScene();
 }
@@ -3518,6 +3704,17 @@ void AlkuoneActivity::tickFrame() {
             artworkRetryAt_ = now;
             if (netConnected()) {
                 startArtworkDownload();
+            }
+        }
+    }
+
+    // Game server page: poll the backend state every 2 seconds (worker thread only).
+    if (page_ == PAGE_GAMESERVER && config_.profileCreated && !wizardVisible_) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= gameServerNextPoll_) {
+            gameServerNextPoll_ = now + std::chrono::seconds(netConnected() ? 2 : 5);
+            if (netConnected() && !isEpicMode(config_) && !gameServerStatusBusy_ && !gameServerActionBusy_) {
+                startGameServerStatus(false);
             }
         }
     }
@@ -4132,6 +4329,17 @@ void AlkuoneActivity::loadCaches() {
             gameServersFetched_ = true;
             addLog(LogSource::LAUNCHER, "Cache: game servers loaded (" + std::to_string(gameServers_.size()) +
                                              ", updated " + servers.updatedText + ")");
+        }
+        const cache::BotsSnapshot botsSnap = cache::loadBots();
+        if (botsSnap.valid) {
+            bots_.presets = botsSnap.presets;
+            bots_.activeId = botsSnap.activeId;
+            bots_.ok = true;
+            botsFromCache_ = true;
+            botsCacheText_ = botsSnap.updatedText;
+            botsFetched_ = true;
+            addLog(LogSource::LAUNCHER, "Cache: bot presets loaded (" + std::to_string(bots_.presets.size()) +
+                                             ", updated " + botsSnap.updatedText + ")");
         }
     }
     addLog(LogSource::LAUNCHER, "Cache: " + std::to_string(cache::totalBytes() / 1024) + " KB in sdcard cache");
@@ -5296,6 +5504,13 @@ void AlkuoneActivity::clearCachesNow() {
     gameServersCacheText_.clear();
     gameServersError_.clear();
     gameServersSig_.clear();
+    bots_ = BotsPresets{};
+    botsFetched_ = false;
+    botsFromCache_ = false;
+    botsCacheText_.clear();
+    botsError_.clear();
+    botsNotice_.clear();
+    botsSig_.clear();
     addLog(LogSource::LAUNCHER, "Repair: caches cleared (" + formatBytes(appBytes) + " app cache, " + formatBytes(art.bytes) +
                                      " key art, " + std::to_string(art.cached) + " seasons)");
 }
@@ -5324,6 +5539,11 @@ void AlkuoneActivity::clearAllCaches() {
 
 void AlkuoneActivity::resetConfigNow() {
     config_ = Config{};
+    if (profilesLoaded_) {
+        if (PlayerProfile* act = activeProfile(profiles_)) {
+            applyProfileToConfig(*act);
+        }
+    }
     if (!config_.save()) {
         addLog(LogSource::LAUNCHER, "[E-CFG-02] Repair: cannot write config.ini");
         cu::error("Configuration", "Cannot save config.ini on the SD card.");
@@ -5744,6 +5964,7 @@ void AlkuoneActivity::saveConfig() {
         cu::error("Configuration", "Cannot save to sdmc:/switch/Alkuone/config.ini.");
         return;
     }
+    syncActiveProfileFromConfig();
     syncInstalled();
     addLog(LogSource::LAUNCHER, "Configuration saved");
     refreshAll();
@@ -5964,6 +6185,20 @@ void AlkuoneActivity::openQuickMenu() {
                                      focusLanding(PAGE_BACKEND_SETUP);
                                  },
                                  "list", "3 steps to connect", "ACCOUNT");
+            choices.emplace_back("Player profiles", [this]() { openProfiles(); }, "users", "Local accounts & stats",
+                                 "ACCOUNT");
+            choices.emplace_back("Game server",
+                                 [this]() {
+                                     showPage(PAGE_GAMESERVER);
+                                     focusLanding(PAGE_GAMESERVER);
+                                 },
+                                 "server", "Start, stop, restart", "ACCOUNT");
+            choices.emplace_back("Bot presets",
+                                 [this]() {
+                                     showPage(PAGE_BOTPRESETS);
+                                     focusLanding(PAGE_BOTPRESETS);
+                                 },
+                                 "users", "Difficulty presets", "ACCOUNT");
         }
         choices.emplace_back("Check for updates",
                              [this]() {
@@ -6117,6 +6352,15 @@ void AlkuoneActivity::contextAction() {
         case PAGE_PROFILE:
             editUsername(false);
             break;
+        case PAGE_PROFILES:
+            createProfileFlow();
+            break;
+        case PAGE_GAMESERVER:
+            startGameServerStatus(true);
+            break;
+        case PAGE_BOTPRESETS:
+            startBotsFetch(true);
+            break;
         default:
             break;
     }
@@ -6171,6 +6415,15 @@ void AlkuoneActivity::focusLanding(int page) {
             break;
         case PAGE_REPAIR:
             target = repairAllBtn_;
+            break;
+        case PAGE_PROFILES:
+            target = profilesNewBtn_;
+            break;
+        case PAGE_GAMESERVER:
+            target = gsStartBtn_;
+            break;
+        case PAGE_BOTPRESETS:
+            target = botsRefreshBtn_;
             break;
         case PAGE_SHOP:
             target = shopRefreshBtn_;
@@ -6269,6 +6522,15 @@ void AlkuoneActivity::updateHints() {
             break;
         case PAGE_KEYARTS:
             hint = "X: download · B: back";
+            break;
+        case PAGE_PROFILES:
+            hint = "X: new profile · B: back";
+            break;
+        case PAGE_GAMESERVER:
+            hint = "X: refresh · B: back";
+            break;
+        case PAGE_BOTPRESETS:
+            hint = "X: refresh · B: back";
             break;
         case PAGE_WHATS_NEW:
             hint = "B: back";
@@ -7429,6 +7691,7 @@ void AlkuoneActivity::startLaunch() {
         cu::error("Cannot launch", joinLines(out.log));
         return;
     }
+    bumpActiveProfileLaunch();
     launchFortniteNow();
 }
 
@@ -7699,6 +7962,1251 @@ void AlkuoneActivity::restartApp() {
     } else {
         cu::info("Restart Alkuone from hbmenu to use the new version.");
     }
+}
+
+// ---------------------------------------------------------------------------
+// v0.9.0: Player profiles
+// ---------------------------------------------------------------------------
+
+void AlkuoneActivity::loadProfilesAtStartup() {
+    profiles_ = loadProfiles();
+    if (profiles_.profiles.empty()) {
+        PlayerProfile p;
+        p.id = "p1";
+        const std::string login = trim(config_.username).empty() ? std::string("Player") : trim(config_.username);
+        p.name = login;
+        p.username = config_.username.empty() ? login : config_.username;
+        p.password = config_.password;
+        p.avatar = config_.avatar.empty() ? "og01.png" : config_.avatar;
+        p.created = static_cast<long long>(std::time(nullptr));
+        profiles_.profiles.push_back(p);
+        profiles_.activeId = p.id;
+        profilesLoaded_ = true;
+        if (saveProfiles(profiles_)) {
+            addLog(LogSource::LAUNCHER, "Profiles: first profile created (" + p.name + ")");
+        } else {
+            addLog(LogSource::LAUNCHER, "[E-CFG-02] Profiles: cannot write profiles.json");
+        }
+        return;
+    }
+    const PlayerProfile* match = findProfileByUsername(profiles_, config_.username);
+    if (match != nullptr && match->id != profiles_.activeId) {
+        profiles_.activeId = match->id;
+        saveProfiles(profiles_);
+    }
+    PlayerProfile* act = activeProfile(profiles_);
+    if (act == nullptr) {
+        profiles_.activeId = profiles_.profiles.front().id;
+        act = &profiles_.profiles.front();
+        saveProfiles(profiles_);
+    }
+    profilesLoaded_ = true;
+    const bool changed = config_.username != act->username || config_.password != act->password ||
+                         config_.avatar != act->avatar;
+    applyProfileToConfig(*act);
+    if (changed && !config_.save()) {
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] Profiles: cannot save config.ini");
+    }
+    addLog(LogSource::LAUNCHER, "Profiles: " + std::to_string(profiles_.profiles.size()) + " saved, active " + act->name);
+}
+
+void AlkuoneActivity::applyProfileToConfig(const PlayerProfile& profile) {
+    config_.username = profile.username;
+    config_.password = profile.password;
+    if (!profile.avatar.empty()) {
+        config_.avatar = profile.avatar;
+    }
+    shownPlayAvatar_.clear();
+    shownProfileAvatar_.clear();
+    shownSidebarAvatar_.clear();
+}
+
+void AlkuoneActivity::syncActiveProfileFromConfig() {
+    if (!profilesLoaded_) {
+        return;
+    }
+    PlayerProfile* act = activeProfile(profiles_);
+    if (act == nullptr) {
+        return;
+    }
+    const std::string login = trim(config_.username);
+    act->username = config_.username;
+    act->password = config_.password;
+    if (!config_.avatar.empty()) {
+        act->avatar = config_.avatar;
+    }
+    if (!login.empty()) {
+        act->name = login;
+    }
+    if (!saveProfiles(profiles_)) {
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] Profiles: cannot write profiles.json");
+    }
+    profilesSig_.clear();
+}
+
+void AlkuoneActivity::openProfiles() {
+    showPage(PAGE_PROFILES);
+    focusLanding(PAGE_PROFILES);
+}
+
+void AlkuoneActivity::switchProfile(const std::string& id) {
+    if (!profilesLoaded_) {
+        return;
+    }
+    PlayerProfile* p = nullptr;
+    for (auto& it : profiles_.profiles) {
+        if (it.id == id) {
+            p = &it;
+            break;
+        }
+    }
+    if (p == nullptr) {
+        return;
+    }
+    const std::string name = p->name;
+    if (profiles_.activeId == id) {
+        refreshProfilesPage();
+        cu::notify("Profile already active: " + name, cu::Toast::Info);
+        return;
+    }
+    profiles_.activeId = id;
+    applyProfileToConfig(*p);
+    if (!saveProfiles(profiles_)) {
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] Profiles: cannot write profiles.json");
+    }
+    addLog(LogSource::LAUNCHER, "Profile switched: " + name + " (" + effectiveUsername(config_) + ")");
+    if (!config_.save()) {
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] config.ini save error");
+        cu::error("Profile", "Cannot save config.ini on the SD card.");
+        return;
+    }
+    syncInstalled();
+    profilesSig_.clear();
+    refreshAll();
+    cu::notify("Profile: " + name + " · backend account " + effectiveUsername(config_), cu::Toast::Done);
+}
+
+void AlkuoneActivity::openProfileSwitcher() {
+    if (root_ == nullptr || !config_.profileCreated) {
+        return;
+    }
+    if (isEpicMode(config_)) {
+        showPage(PAGE_EPIC);
+        focusLanding(PAGE_EPIC);
+        return;
+    }
+    std::vector<cu::Choice> choices;
+    for (const auto& p : profiles_.profiles) {
+        const bool active = p.id == profiles_.activeId;
+        const std::string sub = p.launches > 0
+                                    ? (std::to_string(p.launches) + (p.launches == 1 ? " game launched" : " games launched"))
+                                    : std::string("Never played");
+        const std::string id = p.id;
+        choices.emplace_back(p.name + (active ? " · active" : ""), [this, id]() { switchProfile(id); }, "user", sub,
+                             "PLAYER PROFILES");
+    }
+    choices.emplace_back("Manage profiles", [this]() { openProfiles(); }, "list", "Create, switch or delete",
+                         "PLAYER PROFILES");
+    choices.emplace_back("New profile", [this]() { createProfileFlow(); }, "plus", "", "PLAYER PROFILES");
+    cu::pick_actions("Player profile", choices, "Switch account without opening Settings");
+}
+
+void AlkuoneActivity::createProfileFlow() {
+    if (root_ == nullptr || !profilesLoaded_) {
+        return;
+    }
+    auto alive = root_->aliveToken();
+    cu::prompt_text("New profile name", "", 24, [this, alive](std::string value) {
+        if (alive.expired()) {
+            return;
+        }
+        value = trim(value);
+        if (value.empty()) {
+            cu::error("New profile", "Enter a profile name.");
+            return;
+        }
+        for (char c : value) {
+            if (static_cast<unsigned char>(c) < 32) {
+                cu::error("New profile", "The name contains unsupported characters.");
+                return;
+            }
+        }
+        for (const auto& p : profiles_.profiles) {
+            if (toLower(trim(p.name)) == toLower(value)) {
+                cu::error("New profile", "A profile named \"" + value + "\" already exists.");
+                return;
+            }
+        }
+        PlayerProfile p;
+        p.id = newProfileId(profiles_);
+        p.name = value;
+        p.username = value;
+        p.password = "";
+        char av[16];
+        std::snprintf(av, sizeof(av), "og%02d.png", static_cast<int>(profiles_.profiles.size() % 23) + 1);
+        p.avatar = av;
+        p.created = static_cast<long long>(std::time(nullptr));
+        const std::string id = p.id;
+        profiles_.profiles.push_back(p);
+        if (!saveProfiles(profiles_)) {
+            profiles_.profiles.pop_back();
+            addLog(LogSource::LAUNCHER, "[E-CFG-02] Profiles: cannot write profiles.json");
+            cu::error("New profile", "Cannot save sdmc:/switch/Alkuone/profiles.json.");
+            return;
+        }
+        addLog(LogSource::LAUNCHER, "Profile created: " + value);
+        profilesSig_.clear();
+        switchProfile(id);
+    });
+}
+
+void AlkuoneActivity::deleteProfileFlow(const std::string& id) {
+    if (root_ == nullptr || !profilesLoaded_) {
+        return;
+    }
+    const PlayerProfile* p = findProfile(profiles_, id);
+    if (p == nullptr) {
+        return;
+    }
+    if (profiles_.profiles.size() <= 1) {
+        cu::error("Delete profile", "Keep at least one profile. Create another profile first.");
+        return;
+    }
+    const std::string name = p->name;
+    auto alive = root_->aliveToken();
+    cu::confirm_danger("Delete the profile \"" + name +
+                           "\"?\n\nIts local stats (games launched, last played) are removed from the Switch. "
+                           "Patches, Fortnite and backend data are not touched.",
+                       "Delete", [this, alive, id, name]() {
+        if (alive.expired()) {
+            return;
+        }
+        auto& list = profiles_.profiles;
+        for (auto it = list.begin(); it != list.end(); ++it) {
+            if (it->id == id) {
+                list.erase(it);
+                break;
+            }
+        }
+        const bool wasActive = profiles_.activeId == id;
+        if (wasActive && !list.empty()) {
+            profiles_.activeId = list.front().id;
+            applyProfileToConfig(list.front());
+        }
+        if (!saveProfiles(profiles_)) {
+            addLog(LogSource::LAUNCHER, "[E-CFG-02] Profiles: cannot write profiles.json");
+        }
+        if (wasActive) {
+            if (!config_.save()) {
+                addLog(LogSource::LAUNCHER, "[E-CFG-02] config.ini save error");
+            } else {
+                syncInstalled();
+            }
+        }
+        profilesSig_.clear();
+        addLog(LogSource::LAUNCHER, "Profile deleted: " + name + (wasActive ? " · active profile switched" : ""));
+        refreshAll();
+        cu::notify("Profile deleted: " + name, cu::Toast::Done);
+    });
+}
+
+void AlkuoneActivity::bumpActiveProfileLaunch() {
+    if (!profilesLoaded_) {
+        return;
+    }
+    PlayerProfile* act = activeProfile(profiles_);
+    if (act == nullptr) {
+        return;
+    }
+    act->launches += 1;
+    act->lastPlayed = static_cast<long long>(std::time(nullptr));
+    if (!saveProfiles(profiles_)) {
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] Profiles: cannot write profiles.json");
+    }
+    profilesSig_.clear();
+    addLog(LogSource::LAUNCHER, "Profile launch: " + act->name + " (" + std::to_string(act->launches) + ")");
+}
+
+a::Box* AlkuoneActivity::buildProfilesPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+    page->setGap(10.0f);
+
+    auto* head = new vk::Panel(12.0f, false, a::Axis::ROW);
+    head->setPadding(16.0f, 20.0f, 16.0f, 20.0f);
+    head->setGap(14.0f);
+    head->setAlignItems(a::AlignItems::CENTER);
+    head->setAccentStrip(vk::kAmber, true);
+    profilesActiveAvatar_ = new vk::RoundedImage();
+    profilesActiveAvatar_->setWidth(64.0f);
+    profilesActiveAvatar_->setHeight(64.0f);
+    profilesActiveAvatar_->setCornerRadius(32.0f);
+    profilesActiveAvatar_->setRing(vk::kAccent, vk::kAccent, 2.2f);
+    profilesActiveAvatar_->setScalingType(a::ImageScalingType::FILL);
+    profilesActiveAvatar_->setImageFromRes(std::string("img/avatars/") + config_.avatar);
+    head->addView(profilesActiveAvatar_);
+    auto* ht = new a::Box(a::Axis::COLUMN);
+    ht->setGrow(1.0f);
+    ht->setGap(2.0f);
+    ht->addView(vk::makeKicker("ACTIVE PROFILE · USED BY THE BACKEND AT LAUNCH", vk::kAmber));
+    profilesActiveName_ = vk::makeTitle("Player", 21.0f, vk::kInk);
+    ht->addView(profilesActiveName_);
+    profilesActiveMeta_ = vk::makeLabel("", 12.0f, vk::kInkSoft, true);
+    ht->addView(profilesActiveMeta_);
+    head->addView(ht);
+    head->addView(new vk::StatusPill("Active", vk::kTeal));
+    page->addView(head);
+
+    auto* listHead = new a::Box(a::Axis::ROW);
+    listHead->setAlignItems(a::AlignItems::CENTER);
+    listHead->addView(vk::makeKicker("LOCAL PROFILES", vk::kAmber));
+    listHead->addView(growSpacer());
+    profilesCount_ = vk::makeLabel("", 11.5f, vk::kInkMuted, true);
+    listHead->addView(profilesCount_);
+    page->addView(listHead);
+
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    profilesList_ = new a::Box(a::Axis::COLUMN);
+    profilesList_->setGap(8.0f);
+    profilesList_->setPadding(0.0f, 2.0f, 0.0f, 2.0f);
+    scroll->setContentView(profilesList_);
+    page->addView(scroll);
+
+    auto* footer = new a::Box(a::Axis::ROW);
+    footer->setGap(10.0f);
+    profilesNewBtn_ = new vk::AuroraButton("New profile", true, "plus", 44.0f);
+    profilesNewBtn_->setGrow(1.0f);
+    profilesNewBtn_->registerClickAction([this](a::View*) {
+        createProfileFlow();
+        return true;
+    });
+    footer->addView(profilesNewBtn_);
+    auto* backBtn = new vk::AuroraButton("Back", false, nullptr, 44.0f);
+    backBtn->setWidth(140.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_PLAY);
+        focusLanding(PAGE_PLAY);
+        return true;
+    });
+    footer->addView(backBtn);
+    page->addView(footer);
+    return page;
+}
+
+void AlkuoneActivity::refreshProfilesPage() {
+    if (page_ != PAGE_PROFILES) {
+        return;
+    }
+    const PlayerProfile* act = findProfile(profiles_, profiles_.activeId);
+    if (profilesActiveName_ != nullptr) {
+        profilesActiveName_->setText(act != nullptr ? act->name : std::string("No profile"));
+    }
+    if (profilesActiveMeta_ != nullptr) {
+        if (act != nullptr) {
+            std::string meta = effectiveUsername(config_);
+            meta += " · " + std::to_string(act->launches) +
+                    (act->launches == 1 ? " game launched" : " games launched");
+            meta += " · last played " + (act->lastPlayed > 0 ? dateOnlyText(act->lastPlayed) : std::string("never"));
+            profilesActiveMeta_->setText(meta);
+        } else {
+            profilesActiveMeta_->setText("Create a profile to play with a local account");
+        }
+    }
+    if (profilesActiveAvatar_ != nullptr && act != nullptr && profilesShownAvatar_ != act->avatar) {
+        profilesShownAvatar_ = act->avatar;
+        profilesActiveAvatar_->setImageFromRes("img/avatars/" + act->avatar);
+    }
+    if (profilesCount_ != nullptr) {
+        profilesCount_->setText(std::to_string(profiles_.profiles.size()) +
+                                (profiles_.profiles.size() == 1 ? " profile" : " profiles"));
+    }
+    if (profilesList_ == nullptr) {
+        return;
+    }
+    std::string sig = profiles_.activeId;
+    for (const auto& p : profiles_.profiles) {
+        sig += "|" + p.id + ":" + p.name + ":" + p.username + ":" + p.avatar + ":" + std::to_string(p.launches) +
+               ":" + std::to_string(p.lastPlayed);
+    }
+    if (sig == profilesSig_) {
+        return;
+    }
+    profilesSig_ = sig;
+    profilesList_->clearViews(true);
+    for (const auto& p : profiles_.profiles) {
+        const bool active = p.id == profiles_.activeId;
+        auto* card = new vk::Panel(10.0f, false, a::Axis::ROW);
+        card->setPadding(12.0f, 14.0f, 12.0f, 14.0f);
+        card->setGap(12.0f);
+        card->setAlignItems(a::AlignItems::CENTER);
+        card->setAccentStrip(active ? vk::kTeal : vk::kInkMuted, true);
+        auto* img = new vk::RoundedImage();
+        img->setWidth(48.0f);
+        img->setHeight(48.0f);
+        img->setCornerRadius(24.0f);
+        img->setRing(active ? vk::kTeal : vk::kLineSoft, active ? vk::kTeal : vk::kLineSoft, 1.6f);
+        img->setScalingType(a::ImageScalingType::FILL);
+        img->setImageFromRes("img/avatars/" + p.avatar);
+        card->addView(img);
+        auto* col = new a::Box(a::Axis::COLUMN);
+        col->setGrow(1.0f);
+        col->setGap(2.0f);
+        auto* nameRow = new a::Box(a::Axis::ROW);
+        nameRow->setAlignItems(a::AlignItems::CENTER);
+        nameRow->setGap(8.0f);
+        nameRow->addView(vk::makeTitle(p.name, 16.5f, vk::kInk));
+        if (active) {
+            nameRow->addView(new vk::StatusPill("Active", vk::kTeal));
+        }
+        col->addView(nameRow);
+        const std::string login = p.password.empty()
+                                      ? (trim(p.username).empty() ? std::string("Player") : trim(p.username)) +
+                                            "@projectreboot.dev"
+                                      : trim(p.username);
+        col->addView(vk::makeLabel("Account: " + login, 11.5f, vk::kInkSoft, true));
+        std::string stats = std::to_string(p.launches) + (p.launches == 1 ? " game launched" : " games launched");
+        stats += " · last played " + (p.lastPlayed > 0 ? dateOnlyText(p.lastPlayed) : std::string("never"));
+        stats += " · created " + dateOnlyText(p.created);
+        col->addView(vk::makeLabel(stats, 11.5f, vk::kInkMuted, true));
+        card->addView(col);
+        const std::string id = p.id;
+        if (!active) {
+            auto* useBtn = new vk::AuroraButton("Use", true, "check", 38.0f);
+            useBtn->setWidth(118.0f);
+            useBtn->registerClickAction([this, id](a::View*) {
+                switchProfile(id);
+                return true;
+            });
+            card->addView(useBtn);
+        }
+        auto* delBtn = new vk::AuroraButton("Delete", false, "trash", 38.0f);
+        delBtn->setWidth(128.0f);
+        delBtn->registerClickAction([this, id](a::View*) {
+            deleteProfileFlow(id);
+            return true;
+        });
+        card->addView(delBtn);
+        profilesList_->addView(card);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// v0.9.0: Local game server control
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildGameServerPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+    page->setGap(10.0f);
+
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    auto* body = new a::Box(a::Axis::COLUMN);
+    body->setGap(10.0f);
+    body->setPadding(0.0f, 2.0f, 0.0f, 2.0f);
+
+    auto* head = new vk::Panel(12.0f, false, a::Axis::COLUMN);
+    head->setPadding(16.0f, 20.0f, 16.0f, 20.0f);
+    head->setGap(8.0f);
+    head->setAccentStrip(vk::kTeal, true);
+    auto* top = new a::Box(a::Axis::ROW);
+    top->setAlignItems(a::AlignItems::CENTER);
+    top->setGap(12.0f);
+    top->addView(vk::makeIconTile("server", vk::kTeal, 44.0f));
+    auto* titles = new a::Box(a::Axis::COLUMN);
+    titles->setGrow(1.0f);
+    titles->setGap(2.0f);
+    titles->addView(vk::makeKicker("LOCAL GAME SERVER", vk::kTeal));
+    titles->addView(vk::makeTitle("Server state", 20.0f, vk::kInk));
+    top->addView(titles);
+    gsPill_ = new vk::StatusPill("Checking...", vk::kIce);
+    top->addView(gsPill_);
+    head->addView(top);
+    gsEndpoint_ = vk::makeLabel("", 12.5f, vk::kInkSoft, true);
+    head->addView(gsEndpoint_);
+    gsMessage_ = vk::makeLabel("", 12.5f, vk::kInkSoft);
+    gsMessage_->setLineHeight(1.3f);
+    head->addView(gsMessage_);
+    body->addView(head);
+
+    auto* stats = new vk::Panel(10.0f, false, a::Axis::ROW);
+    stats->setPadding(14.0f, 18.0f, 14.0f, 18.0f);
+    stats->setGap(16.0f);
+    stats->setAlignItems(a::AlignItems::CENTER);
+    stats->addView(vk::makeIconTile("users", vk::kAccent, 40.0f));
+    auto* pcol = new a::Box(a::Axis::COLUMN);
+    pcol->setGrow(1.0f);
+    pcol->setGap(2.0f);
+    pcol->addView(vk::makeKicker("PLAYERS CONNECTED", vk::kAccent));
+    gsPlayers_ = vk::makeTitle("-", 24.0f, vk::kInk);
+    pcol->addView(gsPlayers_);
+    auto* updCol = new a::Box(a::Axis::COLUMN);
+    updCol->setGap(2.0f);
+    updCol->addView(vk::makeKicker("LAST UPDATE", vk::kIris));
+    gsUpdated_ = vk::makeLabel("-", 13.0f, vk::kInkSoft, true);
+    updCol->addView(gsUpdated_);
+    stats->addView(pcol);
+    stats->addView(updCol);
+    auto* portCol = new a::Box(a::Axis::COLUMN);
+    portCol->setGap(2.0f);
+    portCol->addView(vk::makeKicker("SERVER PORT", vk::kGold));
+    gsPortVal_ = vk::makeTitle(std::to_string(config_.localServerPort), 24.0f, vk::kInk);
+    portCol->addView(gsPortVal_);
+    auto* portBtn = new vk::AuroraButton("Change port", false, "pencil", 36.0f);
+    portBtn->setWidth(170.0f);
+    portBtn->registerClickAction([this](a::View*) {
+        changeLocalServerPort();
+        return true;
+    });
+    portCol->addView(portBtn);
+    stats->addView(portCol);
+    body->addView(stats);
+
+    auto* info = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+    info->setPadding(14.0f, 18.0f, 14.0f, 18.0f);
+    info->setGap(6.0f);
+    info->addView(vk::makeKicker("HOW IT WORKS", vk::kIris));
+    auto* info1 = vk::makeLabel(
+        "The game server runs on your PC with the local backend. Alkuone reads its state every 2 seconds, so starting, "
+        "stopping and restarting update by themselves while the UI stays fluid.",
+        12.0f, vk::kInkSoft);
+    info1->setLineHeight(1.3f);
+    info->addView(info1);
+    auto* info2 = vk::makeLabel(
+        "Backend API: GET /api/game-server/status, POST /api/game-server/start, /stop and /restart (body {\"port\": N}).",
+        11.5f, vk::kInkMuted);
+    info2->setLineHeight(1.3f);
+    info->addView(info2);
+    auto* botsBtn = new vk::AuroraButton("Bot presets", false, "users", 38.0f);
+    botsBtn->setWidth(190.0f);
+    botsBtn->setMarginTop(2.0f);
+    botsBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_BOTPRESETS);
+        focusLanding(PAGE_BOTPRESETS);
+        return true;
+    });
+    info->addView(botsBtn);
+    body->addView(info);
+
+    scroll->setContentView(body);
+    page->addView(scroll);
+
+    auto* footer = new a::Box(a::Axis::ROW);
+    footer->setGap(10.0f);
+    gsStartBtn_ = new vk::AuroraButton("Start server", false, "bolt", 44.0f);
+    gsStartBtn_->setGrow(1.0f);
+    gsStartBtn_->registerClickAction([this](a::View*) {
+        startGameServerAction("start");
+        return true;
+    });
+    footer->addView(gsStartBtn_);
+    gsRestartBtn_ = new vk::AuroraButton("Restart", false, "refresh", 44.0f);
+    gsRestartBtn_->setGrow(1.0f);
+    gsRestartBtn_->registerClickAction([this](a::View*) {
+        startGameServerAction("restart");
+        return true;
+    });
+    footer->addView(gsRestartBtn_);
+    gsStopBtn_ = new vk::AuroraButton("Stop", false, "stop", 44.0f);
+    gsStopBtn_->setGrow(1.0f);
+    gsStopBtn_->registerClickAction([this](a::View*) {
+        startGameServerAction("stop");
+        return true;
+    });
+    footer->addView(gsStopBtn_);
+    auto* backBtn = new vk::AuroraButton("Back", false, nullptr, 44.0f);
+    backBtn->setWidth(128.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_SERVERS);
+        focusLanding(PAGE_SERVERS);
+        return true;
+    });
+    footer->addView(backBtn);
+    page->addView(footer);
+    return page;
+}
+
+void AlkuoneActivity::refreshGameServerPage() {
+    if (page_ != PAGE_GAMESERVER) {
+        return;
+    }
+    const bool online = netConnected();
+    const bool epic = isEpicMode(config_);
+    std::string state = "checking";
+    if (epic) {
+        state = "unavailable";
+    } else if (!online) {
+        state = "offline";
+    } else if (gameServerActionBusy_) {
+        state = gameServerOp_ == "stop" ? "stopping" : (gameServerOp_ == "restart" ? "restarting" : "starting");
+    } else if (gameServerStatus_.unsupported) {
+        state = "unavailable";
+    } else if (gameServerStatus_.ok) {
+        state = gameServerStatus_.state.empty() ? std::string("unknown") : gameServerStatus_.state;
+    } else if (!gameServerLastError_.empty()) {
+        state = "error";
+    } else if (!gameServerStatusFetched_) {
+        state = "checking";
+    }
+
+    const std::string sig = state + "|" + gameServerLastError_ + "|" + gameServerOp_ + "|" +
+                            gameServerStatus_.message + "|" + std::to_string(gameServerStatus_.port) + "|" +
+                            std::to_string(gameServerStatus_.players) + "|" +
+                            std::to_string(gameServerStatus_.maxPlayers) + "|" + gameServerUpdatedText_ + "|" +
+                            std::to_string(config_.localServerPort) + "|" + (online ? "1" : "0");
+    if (sig == gameServerSig_) {
+        return;
+    }
+    gameServerSig_ = sig;
+
+    if (gsPill_ != nullptr) {
+        gsPill_->set(serverStateLabel(state), serverStateColor(state));
+    }
+    const int showPort = gameServerStatus_.port > 0 ? gameServerStatus_.port : config_.localServerPort;
+    if (gsEndpoint_ != nullptr) {
+        gsEndpoint_->setText("Backend " + config_.serverIp + ":" + std::to_string(config_.backendPort) +
+                             " · game server port " + std::to_string(showPort));
+    }
+    std::string msg;
+    if (epic) {
+        msg = "Game server control is available with a local account. Switch the account type on Play to use it.";
+    } else if (!online) {
+        msg = "The server runs on your PC. Connect the Switch to Wi-Fi and start the backend; this page refreshes by itself.";
+    } else if (state == "unavailable") {
+        msg = "This backend does not provide the game server control routes. Expected: GET /api/game-server/status and "
+              "POST /api/game-server/start, /stop, /restart.";
+    } else if (gameServerActionBusy_) {
+        msg = "Sending " + gameServerOp_ + " to the backend... The state updates by itself.";
+    } else if (state == "error") {
+        msg = gameServerLastError_.empty() ? std::string("The backend did not report a server state.") : gameServerLastError_;
+    } else if (state == "online") {
+        msg = "Server is online. Players and state refresh every 2 seconds.";
+    } else if (state == "stopped") {
+        msg = "Server is stopped. Press Start server to launch it on port " +
+              std::to_string(config_.localServerPort) + ".";
+    } else if (state == "starting") {
+        msg = "Server is starting. The state updates by itself.";
+    } else if (!gameServerStatus_.message.empty()) {
+        msg = gameServerStatus_.message;
+    } else {
+        msg = "Reading the server state from the backend...";
+    }
+    if (gsMessage_ != nullptr) {
+        gsMessage_->setText(msg);
+        gsMessage_->setTextColor(state == "error" ? vk::kCoral : vk::kInkSoft);
+    }
+    if (gsPlayers_ != nullptr) {
+        if (!epic && online && gameServerStatus_.ok && gameServerStatus_.players >= 0) {
+            std::string txt = std::to_string(gameServerStatus_.players);
+            if (gameServerStatus_.maxPlayers >= 0) {
+                txt += " / " + std::to_string(gameServerStatus_.maxPlayers);
+            }
+            txt += gameServerStatus_.players == 1 ? " player connected" : " players connected";
+            gsPlayers_->setText(txt);
+            gsPlayers_->setTextColor(state == "online" ? vk::kTeal : vk::kInk);
+        } else {
+            gsPlayers_->setText("-");
+            gsPlayers_->setTextColor(vk::kInk);
+        }
+    }
+    if (gsPortVal_ != nullptr) {
+        gsPortVal_->setText(std::to_string(config_.localServerPort));
+    }
+    if (gsUpdated_ != nullptr) {
+        gsUpdated_->setText(gameServerUpdatedText_.empty() ? std::string("-") : gameServerUpdatedText_);
+    }
+    if (gsStartBtn_ != nullptr) {
+        gsStartBtn_->setPrimary(state == "stopped" || state == "error");
+        gsStartBtn_->setText(gameServerActionBusy_ && gameServerOp_ == "start" ? "Starting..." : "Start server");
+    }
+    if (gsStopBtn_ != nullptr) {
+        gsStopBtn_->setPrimary(state == "online");
+        gsStopBtn_->setText(gameServerActionBusy_ && gameServerOp_ == "stop" ? "Stopping..." : "Stop");
+    }
+    if (gsRestartBtn_ != nullptr) {
+        gsRestartBtn_->setText(gameServerActionBusy_ && gameServerOp_ == "restart" ? "Restarting..." : "Restart");
+    }
+}
+
+void AlkuoneActivity::startGameServerStatus(bool userRequested) {
+    if (isEpicMode(config_) || gameServerActionBusy_ || gameServerStatusBusy_) {
+        refreshGameServerPage();
+        return;
+    }
+    if (!netConnected()) {
+        if (userRequested) {
+            cu::error("No connection", "Connect the Switch to Wi-Fi and start the backend, then refresh the server state.");
+        }
+        refreshGameServerPage();
+        return;
+    }
+    gameServerStatusBusy_ = true;
+    if (userRequested) {
+        gameServerLastError_.clear();
+        gameServerSig_.clear();
+    }
+    const Config cfg = config_;
+    auto alive = root_->aliveToken();
+    std::thread([this, alive, cfg, userRequested]() {
+        GameServerStatus st;
+        try {
+            st = mcpGameServerStatus(cfg);
+        } catch (...) {
+            st.error = "Request failed";
+        }
+        a::sync([this, alive, st, userRequested]() {
+            if (alive.expired()) {
+                return;
+            }
+            gameServerStatusBusy_ = false;
+            gameServerStatusFetched_ = true;
+            if (st.ok) {
+                gameServerStatus_ = st;
+                gameServerLastError_.clear();
+                gameServerUpdatedText_ = clockText(static_cast<long long>(std::time(nullptr)));
+                if (userRequested) {
+                    addLog(LogSource::BACKEND, "Game server state: " + st.state);
+                }
+            } else {
+                gameServerStatus_ = st;
+                if (st.unsupported) {
+                    gameServerLastError_.clear();
+                } else {
+                    gameServerLastError_ = st.error.empty() ? std::string("No answer from the backend") : st.error;
+                }
+                if (userRequested) {
+                    addLog(LogSource::BACKEND, "Game server state unavailable: " + gameServerLastError_);
+                }
+            }
+            gameServerSig_.clear();
+            refreshGameServerPage();
+            if (userRequested && st.ok) {
+                cu::notify("Server state: " + serverStateLabel(st.state), cu::Toast::Info);
+            } else if (userRequested && !st.unsupported) {
+                cu::error("Game server", gameServerLastError_);
+            }
+            a::Application::requestRedraw();
+        });
+    }).detach();
+}
+
+void AlkuoneActivity::startGameServerAction(const std::string& action) {
+    if (gameServerActionBusy_) {
+        return;
+    }
+    if (isEpicMode(config_)) {
+        cu::error("Game server", "Game server control is available with a local account.");
+        return;
+    }
+    if (!netConnected()) {
+        cu::error("No connection", "Connect the Switch to Wi-Fi and start the backend, then try again.");
+        return;
+    }
+    const int port = config_.localServerPort > 0 ? config_.localServerPort : 7777;
+    gameServerActionBusy_ = true;
+    gameServerOp_ = action;
+    gameServerLastError_.clear();
+    gameServerSig_.clear();
+    addLog(LogSource::BACKEND, "Game server: " + action + " requested on port " + std::to_string(port));
+    refreshGameServerPage();
+    const Config cfg = config_;
+    auto alive = root_->aliveToken();
+    std::thread([this, alive, cfg, action, port]() {
+        GameServerAction res;
+        try {
+            res = mcpGameServerAction(cfg, action, port);
+        } catch (...) {
+            res.error = "Request failed";
+        }
+        a::sync([this, alive, res, action, port]() {
+            if (alive.expired()) {
+                return;
+            }
+            gameServerActionBusy_ = false;
+            gameServerOp_.clear();
+            if (res.ok) {
+                gameServerStatus_.unsupported = false;
+                gameServerLastError_.clear();
+                gameServerStatus_.ok = true;
+                if (!res.state.empty()) {
+                    gameServerStatus_.state = res.state;
+                } else {
+                    gameServerStatus_.state = action == "stop" ? "stopped" : "starting";
+                }
+                addLog(LogSource::BACKEND, "Game server: " + action + " accepted on port " + std::to_string(port) +
+                                               (res.message.empty() ? "" : " · " + res.message));
+                cu::notify(res.message.empty() ? ("Game server: " + action + " sent") : res.message, cu::Toast::Done);
+            } else {
+                gameServerLastError_ = res.error.empty() ? std::string("Action refused by the backend") : res.error;
+                if (res.unsupported) {
+                    gameServerStatus_.unsupported = true;
+                    gameServerStatus_.ok = false;
+                }
+                addLog(LogSource::BACKEND, "Game server: " + action + " failed · " + gameServerLastError_);
+                cu::error("Game server", gameServerLastError_);
+            }
+            gameServerSig_.clear();
+            refreshGameServerPage();
+            gameServerNextPoll_ = std::chrono::steady_clock::now();
+            if (netConnected() && !gameServerStatusBusy_) {
+                startGameServerStatus(false);
+            }
+            a::Application::requestRedraw();
+        });
+    }).detach();
+}
+
+void AlkuoneActivity::changeLocalServerPort() {
+    auto alive = root_->aliveToken();
+    cu::prompt_text("Game server port (1024-65535)", std::to_string(config_.localServerPort), 5,
+                    [this, alive](std::string value) {
+        if (alive.expired()) {
+            return;
+        }
+        int port = 0;
+        if (!parsePortStrict(value, port)) {
+            cu::error("Invalid port", "Enter a port between 1024 and 65535, for example 7777.");
+            return;
+        }
+        config_.localServerPort = port;
+        if (!config_.save()) {
+            addLog(LogSource::LAUNCHER, "[E-CFG-02] config.ini save error");
+            cu::error("Game server", "Cannot save config.ini on the SD card.");
+            return;
+        }
+        addLog(LogSource::BACKEND, "Game server port set to " + std::to_string(port));
+        gameServerSig_.clear();
+        refreshAll();
+        cu::notify("Game server port: " + std::to_string(port) + " · restart the server to use it", cu::Toast::Done);
+    });
+}
+
+// ---------------------------------------------------------------------------
+// v0.9.0: Bot difficulty presets
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildBotPresetsPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+    page->setGap(10.0f);
+
+    auto* head = new vk::Panel(12.0f, false, a::Axis::ROW);
+    head->setPadding(14.0f, 20.0f, 14.0f, 20.0f);
+    head->setGap(12.0f);
+    head->setAlignItems(a::AlignItems::CENTER);
+    head->setAccentStrip(vk::kIris, true);
+    head->addView(vk::makeIconTile("users", vk::kIris, 42.0f));
+    auto* ht = new a::Box(a::Axis::COLUMN);
+    ht->setGrow(1.0f);
+    ht->setGap(2.0f);
+    ht->addView(vk::makeKicker("BOT DIFFICULTY PRESETS", vk::kIris));
+    botsSummary_ = vk::makeTitle("Not loaded", 18.0f, vk::kInk);
+    ht->addView(botsSummary_);
+    botsStatus_ = vk::makeLabel("Press Refresh presets to load the presets from the backend.", 12.0f, vk::kInkSoft, true);
+    ht->addView(botsStatus_);
+    head->addView(ht);
+    page->addView(head);
+
+    botsBanner_ = new vk::Panel(8.0f, false, a::Axis::ROW);
+    botsBanner_->setAlignItems(a::AlignItems::CENTER);
+    botsBanner_->setPadding(8.0f, 12.0f, 8.0f, 14.0f);
+    botsBanner_->setGap(10.0f);
+    botsBanner_->setAccentStrip(vk::kAmber, true);
+    botsBanner_->addView(vk::makeIconTile("alert", vk::kAmber, 28.0f));
+    botsBannerLabel_ = vk::makeLabel("Offline, showing cached data", 13.0f, vk::kInk);
+    botsBannerLabel_->setGrow(1.0f);
+    botsBanner_->addView(botsBannerLabel_);
+    botsBanner_->setVisibility(a::Visibility::GONE);
+    page->addView(botsBanner_);
+
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    botsList_ = new a::Box(a::Axis::COLUMN);
+    botsList_->setGap(8.0f);
+    botsList_->setPadding(0.0f, 2.0f, 0.0f, 2.0f);
+    scroll->setContentView(botsList_);
+    page->addView(scroll);
+
+    auto* footer = new a::Box(a::Axis::ROW);
+    footer->setGap(10.0f);
+    botsRefreshBtn_ = new vk::AuroraButton("Refresh presets", true, "refresh", 44.0f);
+    botsRefreshBtn_->setGrow(1.0f);
+    botsRefreshBtn_->registerClickAction([this](a::View*) {
+        startBotsFetch(true);
+        return true;
+    });
+    footer->addView(botsRefreshBtn_);
+    auto* serverBtn = new vk::AuroraButton("Game server", false, "server", 44.0f);
+    serverBtn->setWidth(190.0f);
+    serverBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_GAMESERVER);
+        focusLanding(PAGE_GAMESERVER);
+        return true;
+    });
+    footer->addView(serverBtn);
+    auto* backBtn = new vk::AuroraButton("Back", false, nullptr, 44.0f);
+    backBtn->setWidth(128.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_GAMESERVER);
+        focusLanding(PAGE_GAMESERVER);
+        return true;
+    });
+    footer->addView(backBtn);
+    page->addView(footer);
+    return page;
+}
+
+void AlkuoneActivity::refreshBotPresetsPage() {
+    if (page_ != PAGE_BOTPRESETS) {
+        return;
+    }
+    const bool offline = !netConnected();
+    std::string activeName;
+    for (const auto& p : bots_.presets) {
+        if (p.id == bots_.activeId) {
+            activeName = p.name;
+            break;
+        }
+    }
+    if (botsSummary_ != nullptr) {
+        if (!bots_.presets.empty()) {
+            botsSummary_->setText(std::to_string(bots_.presets.size()) +
+                                  (bots_.presets.size() == 1 ? " preset" : " presets") + " · Active: " +
+                                  (activeName.empty() ? (bots_.activeId.empty() ? std::string("none") : bots_.activeId)
+                                                      : activeName));
+        } else if (botsBusy_) {
+            botsSummary_->setText("Loading presets...");
+        } else {
+            botsSummary_->setText("No presets loaded");
+        }
+    }
+    std::string status;
+    NVGcolor statusColor = vk::kInkSoft;
+    if (botsBusy_) {
+        status = "Loading bot presets from the backend...";
+        statusColor = vk::kIce;
+    } else if (botsApplyingBusy_) {
+        status = "Applying preset... The backend will use it at the next match.";
+        statusColor = vk::kIce;
+    } else if (!botsError_.empty()) {
+        status = "Error: " + botsError_;
+        statusColor = vk::kCoral;
+    } else if (!botsNotice_.empty()) {
+        status = botsNotice_;
+        statusColor = vk::kTeal;
+    } else if (bots_.unsupported) {
+        status = "This backend does not expose bot difficulty presets.";
+        statusColor = vk::kAmber;
+    } else if (offline && !bots_.presets.empty()) {
+        status = "Offline · cached presets (apply needs Wi-Fi and the backend)";
+        statusColor = vk::kAmber;
+    } else if (!bots_.presets.empty()) {
+        status = "Loaded from the backend · the active preset is used at the next match launch";
+    } else {
+        status = "Press Refresh presets to load the difficulty presets from the backend.";
+    }
+    if (botsStatus_ != nullptr) {
+        botsStatus_->setText(status);
+        botsStatus_->setTextColor(statusColor);
+    }
+    const bool showBanner = offline && !bots_.presets.empty();
+    if (botsBanner_ != nullptr && botsBannerLabel_ != nullptr) {
+        botsBanner_->setVisibility(showBanner ? a::Visibility::VISIBLE : a::Visibility::GONE);
+        if (showBanner) {
+            botsBannerLabel_->setText("Offline, showing cached data" +
+                                      (botsCacheText_.empty() ? std::string() : " · Updated " + botsCacheText_));
+        }
+    }
+    if (botsRefreshBtn_ != nullptr) {
+        botsRefreshBtn_->setText(botsBusy_ ? "Loading..." : "Refresh presets");
+    }
+    if (botsList_ == nullptr) {
+        return;
+    }
+    std::string sig = std::string(botsBusy_ ? "b" : "-") + (botsApplyingBusy_ ? "a" : "-") + "|" + bots_.activeId +
+                      "|" + botsError_ + "|" + (bots_.unsupported ? "u" : "-") + "|" + (showBanner ? "1" : "0") +
+                      "|" + botsCacheText_;
+    for (const auto& p : bots_.presets) {
+        sig += "|" + p.id + ":" + p.name + ":" + (p.active ? "1" : "0");
+        for (const auto& kv : p.values) {
+            sig += ";" + kv.first + "=" + kv.second;
+        }
+    }
+    if (sig == botsSig_) {
+        return;
+    }
+    botsSig_ = sig;
+    botsList_->clearViews(true);
+
+    auto addEmptyCard = [this](const char* kicker, const char* title, const std::string& body,
+                               const std::vector<std::string>& lines) {
+        auto* card = new vk::Panel(12.0f, false, a::Axis::COLUMN);
+        card->setAlignItems(a::AlignItems::CENTER);
+        card->setJustifyContent(a::JustifyContent::CENTER);
+        card->setPadding(20.0f, 26.0f, 20.0f, 26.0f);
+        card->setGap(6.0f);
+        card->addView(vk::makeKicker(kicker, vk::kIris));
+        card->addView(vk::makeDisplay(title, 26.0f, vk::kInk));
+        auto* b = vk::makeLabel(body, 12.5f, vk::kInkSoft);
+        b->setLineHeight(1.35f);
+        card->addView(b);
+        for (const auto& line : lines) {
+            auto* l = vk::makeLabel(line, 11.5f, vk::kInkMuted);
+            l->setLineHeight(1.3f);
+            card->addView(l);
+        }
+        botsList_->addView(card);
+    };
+
+    if (bots_.presets.empty()) {
+        if (botsBusy_) {
+            addEmptyCard("BOT PRESETS", "LOADING BOT PRESETS",
+                         "Reading the difficulty preset files from the backend...", {});
+        } else if (bots_.unsupported) {
+            addEmptyCard("BOT PRESETS NOT PROVIDED", "NO PRESET FILES",
+                         "This backend does not expose bot difficulty presets yet.",
+                         { "Expected API on the local backend:",
+                           "GET /api/bots/presets with active id and a presets list (id, name, description, values).",
+                           "POST /api/bots/presets/apply with body {\"id\": \"<preset>\"}; the backend keeps it for the next match launch." });
+        } else if (!botsError_.empty()) {
+            addEmptyCard("BOT PRESETS", "CANNOT LOAD PRESETS",
+                         offline ? "Connect the Switch to Wi-Fi and start the backend, then press Refresh presets."
+                                 : (botsError_ + "\nPress Refresh presets to try again."),
+                         { "The backend lists its difficulty preset files on GET /api/bots/presets." });
+        } else {
+            addEmptyCard("BOT PRESETS", "NO PRESETS YET",
+                         "Press Refresh presets to load the difficulty presets from the backend.",
+                         { "Each preset file is shown with its main difficulty values, and the active one is marked." });
+        }
+        return;
+    }
+
+    for (const auto& p : bots_.presets) {
+        auto* card = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+        card->setPadding(12.0f, 16.0f, 12.0f, 16.0f);
+        card->setGap(5.0f);
+        card->setAccentStrip(p.active ? vk::kTeal : vk::kIris, true);
+        auto* top = new a::Box(a::Axis::ROW);
+        top->setAlignItems(a::AlignItems::CENTER);
+        top->setGap(10.0f);
+        auto* tcol = new a::Box(a::Axis::COLUMN);
+        tcol->setGrow(1.0f);
+        tcol->setGap(2.0f);
+        auto* nameRow = new a::Box(a::Axis::ROW);
+        nameRow->setAlignItems(a::AlignItems::CENTER);
+        nameRow->setGap(8.0f);
+        nameRow->addView(vk::makeTitle(p.name, 17.0f, vk::kInk));
+        if (p.active) {
+            nameRow->addView(new vk::StatusPill("Active", vk::kTeal));
+        }
+        tcol->addView(nameRow);
+        if (!p.description.empty()) {
+            auto* desc = vk::makeLabel(p.description, 12.0f, vk::kInkSoft);
+            desc->setLineHeight(1.25f);
+            tcol->addView(desc);
+        }
+        top->addView(tcol);
+        const std::string id = p.id;
+        const std::string name = p.name;
+        const bool active = p.active;
+        auto* applyBtn = new vk::AuroraButton(active ? "Active" : "Apply", !active, "check", 38.0f);
+        applyBtn->setWidth(154.0f);
+        applyBtn->registerClickAction([this, id, active, name](a::View*) {
+            if (active) {
+                cu::notify("Preset already active: " + name, cu::Toast::Info);
+            } else {
+                startBotsApply(id);
+            }
+            return true;
+        });
+        top->addView(applyBtn);
+        card->addView(top);
+
+        if (p.values.empty()) {
+            card->addView(vk::makeLabel("No difficulty values in this preset file.", 11.5f, vk::kInkMuted, true));
+        } else {
+            for (size_t i = 0; i < p.values.size(); i += 2) {
+                auto* row = new a::Box(a::Axis::ROW);
+                row->setGap(12.0f);
+                for (size_t j = i; j < i + 2 && j < p.values.size(); ++j) {
+                    auto* cell = new a::Box(a::Axis::COLUMN);
+                    cell->setGrow(1.0f);
+                    cell->setGap(1.0f);
+                    cell->addView(vk::makeLabel(prettyKeyLabel(p.values[j].first), 10.5f, vk::kInkMuted, true));
+                    cell->addView(vk::makeLabel(p.values[j].second, 13.5f, vk::kInk, true));
+                    row->addView(cell);
+                }
+                if (i + 1 >= p.values.size()) {
+                    row->addView(growSpacer());
+                }
+                card->addView(row);
+            }
+        }
+        botsList_->addView(card);
+    }
+}
+
+void AlkuoneActivity::startBotsFetch(bool announce) {
+    if (botsBusy_ || botsApplyingBusy_) {
+        return;
+    }
+    if (isEpicMode(config_)) {
+        cu::notify("Bot presets are available with a local account", cu::Toast::Info);
+        refreshBotPresetsPage();
+        return;
+    }
+    if (!netConnected()) {
+        if (bots_.presets.empty()) {
+            const cache::BotsSnapshot snap = cache::loadBots();
+            if (snap.valid) {
+                bots_.presets = snap.presets;
+                bots_.activeId = snap.activeId;
+                bots_.ok = true;
+                botsFromCache_ = true;
+                botsCacheText_ = snap.updatedText;
+                botsFetched_ = true;
+                botsError_.clear();
+                bots_.unsupported = false;
+            } else if (botsError_.empty()) {
+                botsError_ = "Offline · connect the Switch to Wi-Fi and start the backend";
+            }
+        }
+        botsSig_.clear();
+        refreshBotPresetsPage();
+        if (announce) {
+            cu::error("No connection", "Connect the Switch to Wi-Fi and start the backend to load bot presets.");
+        }
+        return;
+    }
+    botsBusy_ = true;
+    botsError_.clear();
+    botsNotice_.clear();
+    botsSig_.clear();
+    refreshBotPresetsPage();
+    const Config cfg = config_;
+    auto alive = root_->aliveToken();
+    std::thread([this, alive, cfg]() {
+        BotsPresets res;
+        try {
+            res = mcpBotsPresets(cfg);
+        } catch (...) {
+            res.error = "Request failed";
+        }
+        a::sync([this, alive, res]() {
+            if (alive.expired()) {
+                return;
+            }
+            botsBusy_ = false;
+            botsFetched_ = true;
+            if (res.ok) {
+                bots_ = res;
+                botsError_.clear();
+                botsFromCache_ = false;
+                cache::BotsSnapshot snap;
+                snap.updated = static_cast<long long>(std::time(nullptr));
+                snap.activeId = bots_.activeId;
+                snap.presets = bots_.presets;
+                if (cache::saveBots(snap)) {
+                    const cache::BotsSnapshot saved = cache::loadBots();
+                    if (saved.valid) {
+                        botsCacheText_ = saved.updatedText;
+                    }
+                } else {
+                    addLog(LogSource::LAUNCHER, "[E-CACHE-01] Cache: bot presets write error");
+                }
+                addLog(LogSource::BACKEND, "Bot presets: " + std::to_string(bots_.presets.size()) +
+                                               " preset(s), active " +
+                                               (bots_.activeId.empty() ? std::string("none") : bots_.activeId));
+            } else if (res.unsupported) {
+                bots_ = res;
+                botsError_.clear();
+                botsFromCache_ = false;
+                addLog(LogSource::BACKEND, "Bot presets: not provided by backend");
+            } else {
+                botsError_ = res.error.empty() ? std::string("No answer from the backend") : res.error;
+                addLog(LogSource::BACKEND, "Bot presets unavailable: " + botsError_);
+            }
+            botsSig_.clear();
+            refreshBotPresetsPage();
+            a::Application::requestRedraw();
+        });
+    }).detach();
+}
+
+void AlkuoneActivity::startBotsApply(const std::string& id) {
+    if (botsApplyingBusy_ || botsBusy_) {
+        return;
+    }
+    if (isEpicMode(config_)) {
+        cu::error("Bot preset", "Bot presets are available with a local account.");
+        return;
+    }
+    std::string name = id;
+    for (const auto& p : bots_.presets) {
+        if (p.id == id) {
+            name = p.name;
+            break;
+        }
+    }
+    if (bots_.activeId == id) {
+        cu::notify("Preset already active: " + name, cu::Toast::Info);
+        return;
+    }
+    if (!netConnected()) {
+        cu::error("No connection", "Connect the Switch to Wi-Fi and start the backend to apply a preset.");
+        return;
+    }
+    botsApplyingBusy_ = true;
+    botsError_.clear();
+    botsNotice_.clear();
+    botsSig_.clear();
+    addLog(LogSource::BACKEND, "Bot preset apply: " + id);
+    refreshBotPresetsPage();
+    const Config cfg = config_;
+    auto alive = root_->aliveToken();
+    std::thread([this, alive, cfg, id, name]() {
+        std::string activeId;
+        std::string err;
+        bool ok = false;
+        try {
+            ok = mcpBotsApply(cfg, id, activeId, err);
+        } catch (...) {
+            err = "Request failed";
+        }
+        a::sync([this, alive, ok, id, name, activeId, err]() {
+            if (alive.expired()) {
+                return;
+            }
+            botsApplyingBusy_ = false;
+            if (ok) {
+                bots_.activeId = activeId.empty() ? id : activeId;
+                for (auto& p : bots_.presets) {
+                    p.active = (p.id == bots_.activeId);
+                }
+                botsFromCache_ = false;
+                cache::BotsSnapshot snap;
+                snap.updated = static_cast<long long>(std::time(nullptr));
+                snap.activeId = bots_.activeId;
+                snap.presets = bots_.presets;
+                if (cache::saveBots(snap)) {
+                    const cache::BotsSnapshot saved = cache::loadBots();
+                    if (saved.valid) {
+                        botsCacheText_ = saved.updatedText;
+                    }
+                } else {
+                    addLog(LogSource::LAUNCHER, "[E-CACHE-01] Cache: bot presets write error");
+                }
+                botsNotice_ = "Active preset: " + name + " · the backend uses it at the next match launch";
+                addLog(LogSource::BACKEND, "Bot preset applied: " + id);
+                cu::notify("Preset applied: " + name + " (next match)", cu::Toast::Done);
+            } else {
+                botsError_ = err.empty() ? std::string("The backend refused the preset") : err;
+                addLog(LogSource::BACKEND, "Bot preset apply failed: " + botsError_);
+                cu::error("Bot preset", botsError_);
+            }
+            botsSig_.clear();
+            refreshBotPresetsPage();
+            a::Application::requestRedraw();
+        });
+    }).detach();
 }
 
 } // namespace alkuone

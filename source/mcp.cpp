@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 
@@ -79,6 +80,63 @@ std::string joinNames(const std::vector<std::string>& names, size_t limit) {
         out += ", ...";
     }
     return out;
+}
+
+std::string normalizeServerState(const std::string& raw) {
+    const std::string s = toLowerCopy(raw);
+    if (s == "online" || s == "running" || s == "up" || s == "ready" || s == "listening") {
+        return "online";
+    }
+    if (s == "starting" || s == "booting" || s == "launching" || s == "pending") {
+        return "starting";
+    }
+    if (s == "stopped" || s == "offline" || s == "down" || s == "exited" || s == "idle") {
+        return "stopped";
+    }
+    if (s == "error" || s == "failed" || s == "crashed") {
+        return "error";
+    }
+    return "unknown";
+}
+
+std::string formatPresetValue(const Json& v) {
+    if (v.isString()) {
+        return v.str();
+    }
+    if (v.isBool()) {
+        return v.boolean() ? "Yes" : "No";
+    }
+    if (v.isNumber()) {
+        const double d = v.number();
+        char buf[40];
+        if (d == static_cast<double>(static_cast<long long>(d)) && d > -1e12 && d < 1e12) {
+            std::snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(d));
+        } else {
+            std::snprintf(buf, sizeof(buf), "%.4g", d);
+        }
+        return buf;
+    }
+    return "";
+}
+
+void collectPresetValues(const Json& obj, const std::string& prefix, int depth,
+                         std::vector<std::pair<std::string, std::string>>& out) {
+    for (const auto& kv : obj.members()) {
+        if (depth == 0 && (kv.first == "id" || kv.first == "name" || kv.first == "title" || kv.first == "label" ||
+                           kv.first == "description" || kv.first == "desc" || kv.first == "summary" ||
+                           kv.first == "active" || kv.first == "file")) {
+            continue;
+        }
+        const std::string key = prefix.empty() ? kv.first : (prefix + "." + kv.first);
+        if (kv.second.isObject() && depth < 2) {
+            collectPresetValues(kv.second, key, depth + 1, out);
+            continue;
+        }
+        const std::string value = formatPresetValue(kv.second);
+        if (!value.empty()) {
+            out.emplace_back(key, value);
+        }
+    }
 }
 
 } // namespace
@@ -553,6 +611,158 @@ LockerResult mcpLocker(const Config& cfg) {
     }
     out.ok = true;
     return out;
+}
+
+GameServerStatus mcpGameServerStatus(const Config& cfg) {
+    GameServerStatus out;
+    McpClient client(configEndpoint(cfg), 4);
+    McpClient::Result r = client.get(mcpPaths::kGameServerStatus);
+    if (!r.ok) {
+        if (r.httpStatus == 404 || r.httpStatus == 501) {
+            out.unsupported = true;
+            out.error = "Game server control is not provided by this backend (HTTP " + std::to_string(r.httpStatus) + ")";
+        } else {
+            out.error = r.error.empty() ? ("HTTP " + std::to_string(r.httpStatus)) : r.error;
+        }
+        return out;
+    }
+    if (!r.data.isObject()) {
+        out.error = "No server state in API response";
+        return out;
+    }
+    std::string rawState = stringFlexible(r.data.any({ "state", "status" }));
+    if (rawState.empty() && r.data.contains("running")) {
+        rawState = r.data["running"].boolean(false) ? "online" : "stopped";
+    }
+    out.state = normalizeServerState(rawState);
+    out.port = parseIntFlexible(r.data.any({ "port", "gamePort" }), 0);
+    if (r.data.contains("players")) {
+        out.players = parseIntFlexible(r.data["players"], -1);
+    } else if (r.data.contains("currentPlayers")) {
+        out.players = parseIntFlexible(r.data["currentPlayers"], -1);
+    } else if (r.data.contains("playerCount")) {
+        out.players = parseIntFlexible(r.data["playerCount"], -1);
+    }
+    out.maxPlayers = parseIntFlexible(r.data.any({ "maxPlayers", "max", "capacity" }), -1);
+    out.message = stringFlexible(r.data.any({ "message", "detail", "reason", "error" }));
+    out.ok = true;
+    return out;
+}
+
+GameServerAction mcpGameServerAction(const Config& cfg, const std::string& action, int port) {
+    GameServerAction out;
+    const char* path = mcpPaths::kGameServerStart;
+    if (action == "stop") {
+        path = mcpPaths::kGameServerStop;
+    } else if (action == "restart") {
+        path = mcpPaths::kGameServerRestart;
+    }
+    McpClient client(configEndpoint(cfg), 8);
+    Json body = Json::object();
+    if (port > 0) {
+        body["port"] = port;
+    }
+    McpClient::Result r = client.post(path, body);
+    if (!r.ok) {
+        if (r.httpStatus == 404 || r.httpStatus == 501) {
+            out.unsupported = true;
+            out.error = "Game server control is not provided by this backend (HTTP " + std::to_string(r.httpStatus) + ")";
+        } else {
+            out.error = r.error.empty() ? apiErrorMessage(r.data, "HTTP " + std::to_string(r.httpStatus)) : r.error;
+        }
+        return out;
+    }
+    if (r.data.isObject() && r.data.contains("success") && !r.data["success"].boolean(true)) {
+        out.error = apiErrorMessage(r.data, "The backend refused the action");
+        return out;
+    }
+    const std::string rawState = stringFlexible(r.data.any({ "state", "status" }));
+    out.state = rawState.empty() ? "" : normalizeServerState(rawState);
+    out.message = stringFlexible(r.data.any({ "message", "detail" }));
+    out.ok = true;
+    return out;
+}
+
+BotsPresets mcpBotsPresets(const Config& cfg) {
+    BotsPresets out;
+    McpClient client(configEndpoint(cfg), 5);
+    McpClient::Result r = client.get(mcpPaths::kBotsPresets);
+    if (!r.ok) {
+        if (r.httpStatus == 404 || r.httpStatus == 501) {
+            out.unsupported = true;
+            out.error = "Bot presets are not provided by this backend (HTTP " + std::to_string(r.httpStatus) + ")";
+        } else {
+            out.error = r.error.empty() ? ("HTTP " + std::to_string(r.httpStatus)) : r.error;
+        }
+        return out;
+    }
+    const Json& active = r.data.any({ "active", "activeId", "activePreset" });
+    if (active.isString()) {
+        out.activeId = active.str();
+    } else if (active.isObject()) {
+        out.activeId = stringFlexible(active.any({ "id", "preset", "name" }));
+    }
+    const Json& list = r.data.isArray() ? r.data : r.data.any({ "presets", "bots", "items", "files" });
+    if (!list.isArray()) {
+        out.error = "No preset list in bot presets response";
+        return out;
+    }
+    for (const auto& it : list.items()) {
+        if (!it.isObject()) {
+            continue;
+        }
+        BotPreset p;
+        p.id = stringFlexible(it.any({ "id", "file", "key", "name" }));
+        if (p.id.empty()) {
+            continue;
+        }
+        p.name = it.any({ "name", "title", "label" }).str(p.id);
+        p.description = it.any({ "description", "desc", "summary" }).str();
+        const Json& values = it.contains("values") ? it["values"]
+                             : it.contains("settings") ? it["settings"]
+                             : it.contains("difficulty") ? it["difficulty"]
+                             : it;
+        if (values.isObject()) {
+            collectPresetValues(values, "", 0, p.values);
+        }
+        p.active = it.contains("active") ? it["active"].boolean(false) : (p.id == out.activeId);
+        if (out.activeId.empty() && p.active) {
+            out.activeId = p.id;
+        }
+        out.presets.push_back(std::move(p));
+    }
+    for (auto& p : out.presets) {
+        p.active = (p.id == out.activeId) || p.active;
+    }
+    out.ok = true;
+    return out;
+}
+
+bool mcpBotsApply(const Config& cfg, const std::string& id, std::string& activeId, std::string& error) {
+    activeId.clear();
+    error.clear();
+    McpClient client(configEndpoint(cfg), 6);
+    Json body = Json::object();
+    body["id"] = id;
+    McpClient::Result r = client.post(mcpPaths::kBotsApply, body);
+    if (!r.ok) {
+        if (r.httpStatus == 404 || r.httpStatus == 501) {
+            error = "Bot preset apply route not available (HTTP " + std::to_string(r.httpStatus) + ")";
+        } else {
+            error = r.error.empty() ? apiErrorMessage(r.data, "HTTP " + std::to_string(r.httpStatus)) : r.error;
+        }
+        return false;
+    }
+    if (r.data.isObject() && r.data.contains("success") && !r.data["success"].boolean(true)) {
+        error = apiErrorMessage(r.data, "The backend refused the preset");
+        return false;
+    }
+    const Json& active = r.data.any({ "active", "activeId", "activePreset", "id" });
+    activeId = active.isString() ? active.str() : (active.isObject() ? stringFlexible(active.any({ "id", "preset" })) : "");
+    if (activeId.empty()) {
+        activeId = id;
+    }
+    return true;
 }
 
 } // namespace alkuone
