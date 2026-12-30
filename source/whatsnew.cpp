@@ -4,6 +4,7 @@ namespace alkuone::whatsnew {
 
 const std::vector<std::string>& currentNotes() {
     static const std::vector<std::string> notes = {
+        "Fortnite build detection: a network scan reads the Fortnite version served by each backend (health, game servers API, game server status, /fortnite/api/version) and shows it on the server card, in the scan log and in the connection test. LAN game servers take the version of their backend, and a scan fetches the game servers right away.",
         "Themes and text sizes: Settings has a Theme row (Graphite dark or Daylight light) and a Text size row (Normal, Large, Very large for reading on a TV). The choice is saved in config.ini and applied at startup before the first frame, without a flash of the other theme. Every page, dialog and custom panel follows the active theme, including the wordmark.",
         "Backup and restore: a new Backup and restore page (Settings, quick menu, search) exports config.ini, profiles.json and the caches in one dated file in sdmc:/switch/Alkuone/backup/ and lists every backup on the SD card. Restore asks for confirmation with the exact list of what is replaced, notes the Alkuone version in the file, and refuses a backup made by a newer version with a clear message. Export and restore run on a worker thread.",
         "Safer first start: a short welcome page shows in three lines what Alkuone does, with a Skip button, before the existing account wizard. The page is shown once and never comes back after Continue or Skip.",

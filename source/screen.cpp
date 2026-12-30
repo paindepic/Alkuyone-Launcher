@@ -1807,6 +1807,9 @@ a::Box* AlkuoneActivity::makeServerCard(const BackendInfo& info, bool forBackend
         launcherTag = "LAN";
     }
     top->addView(new vk::StatusPill(launcherTag, vk::kAccent));
+    if (!info.fortniteBuild.empty()) {
+        top->addView(new vk::StatusPill("Fortnite " + info.fortniteBuild, vk::kGold));
+    }
     if (info.hasGameServer && info.gamePort > 0) {
         top->addView(new vk::StatusPill("Game:" + std::to_string(info.gamePort), vk::kTeal));
     }
@@ -5159,6 +5162,9 @@ void AlkuoneActivity::refreshServersPage() {
         for (auto& m : merged) {
             if (m.host == b.ip && m.port == port) {
                 m.fromLan = true;
+                if (m.version.empty() && !b.fortniteBuild.empty()) {
+                    m.version = b.fortniteBuild;
+                }
                 found = true;
                 break;
             }
@@ -5168,6 +5174,7 @@ void AlkuoneActivity::refreshServersPage() {
             gs.name = b.kind == "game" ? b.name + " (" + b.ip + ")" : b.name + " game server";
             gs.host = b.ip;
             gs.port = port;
+            gs.version = b.fortniteBuild;
             gs.online = true;
             gs.fromLan = true;
             merged.push_back(gs);
@@ -8084,6 +8091,10 @@ void AlkuoneActivity::startScanBackends() {
                                                     ":" + std::to_string(config_.backendPort) + ")");
                 }
             }
+            // Refresh the local game servers from the backend that was just found.
+            if (!found.empty() && netConnected()) {
+                startGameServersFetch(false);
+            }
             refreshAll();
             if (found.empty()) {
                 cu::refuse("No backend found. Check Wi-Fi and the PC firewall, then rescan.");
@@ -8145,6 +8156,7 @@ void AlkuoneActivity::selectBackend(const BackendInfo& info) {
     lastReport_.wsPort           = config_.wsPort;
     lastReport_.gamePort         = info.gamePort;
     lastReport_.backendName      = info.name;
+    lastReport_.fortniteBuild    = info.fortniteBuild;
     hasReport_                   = true;
     addLog(LogSource::BACKEND, "Backend selected: " + info.name + " (" + info.ip + ":" +
                                    std::to_string(config_.backendPort) + ")");

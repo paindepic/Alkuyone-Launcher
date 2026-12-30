@@ -31,6 +31,7 @@ constexpr const char* kPlayers = "/api/players";
 constexpr const char* kMcp = "/mcp";
 constexpr const char* kRoot = "/";
 constexpr const char* kVersionCheck = "/fortnite/api/v2/versioncheck/Windows";
+constexpr const char* kFortniteVersion = "/fortnite/api/version";
 constexpr const char* kLightswitchStatus = "/lightswitch/api/service/Fortnite/status";
 constexpr const char* kLegacyHealth = "/__alkuone_health";
 } // namespace mcpPaths
@@ -164,6 +165,11 @@ bool resolveIPv4(const std::string& host, std::string& ipOut);
 
 // Probe health and MCP tool discovery (blocking; call from a worker thread).
 SlotHealth mcpProbe(const McpEndpoint& endpoint, long timeoutSeconds = 4);
+
+// Normalize a Fortnite build string to its version ("10.40", "Release-18.30",
+// "++Fortnite+Release-27.10-CL-1234" -> "10.40", "18.30", "27.10"). Empty
+// when the text contains no plausible version (major 1-99, up to 3 parts).
+std::string normalizeFortniteBuild(const std::string& raw);
 
 // Local game servers exposed by the backend API (GET /api/game-servers).
 bool mcpGameServers(const Config& cfg, std::vector<GameServerInfo>& out, std::string& error);

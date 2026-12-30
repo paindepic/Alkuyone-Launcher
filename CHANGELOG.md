@@ -2,6 +2,26 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 1.3.0
+
+- **Fortnite build detection**: a network scan now reads the Fortnite version
+  served by each detected backend and shows it on the server card (`Fortnite
+  10.40` pill), in the scan log and detail line (`· Fortnite 10.40`) and in the
+  connection test (`Fortnite build: 10.40`). Sources, in order: `GET /api/health`
+  (`fortniteVersion`, `fortniteBuild`, `gameVersion`, `builds`...), `GET
+  /api/game-servers`, `GET /api/game-server/status`, then the Lawin / Reboot
+  route `GET /fortnite/api/version` (`version`, `branch`). Build strings are
+  normalized (`Release-10.40-CL-9380822` → `10.40`), build numbers alone
+  (`444`) are ignored, and a backend that does not say shows no pill.
+- **Local game servers**: LAN-only game servers take the version of the backend
+  on the same host, `GET /api/game-servers` entries accept `fortniteVersion`,
+  `fortniteBuild`, `buildVersion` and `build` as well as `version`, and a scan
+  that finds a backend immediately fetches its game servers.
+- **Scan verification**: the backend and game server scan (HTTP backends,
+  versioncheck-only backends, marker backends, TCP game servers, MCP tools,
+  game server status, full /24 scan) was checked against local mock servers;
+  all checks pass.
+
 ## 1.2.0
 
 - **Themes** (Settings > Theme, `theme=dark|light`): **Graphite** dark and

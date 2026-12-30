@@ -18,6 +18,7 @@ struct BackendInfo {
     bool hasXmpp = false;
     bool hasMcp = false;
     bool hasGameServer = false;
+    std::string fortniteBuild; // Fortnite version served by the backend (e.g. "10.40"), empty if unknown
     int latencyMs = 0;
     std::string statusText; // e.g. "Online", "Partial", "Game detected"
     std::string detail;     // short technical summary
@@ -33,6 +34,7 @@ struct ConnectionReport {
     int wsPort = 0;
     int gamePort = 0;
     std::string backendName;
+    std::string fortniteBuild; // Fortnite version detected on the backend, empty if unknown
     std::string summary;
     std::vector<std::string> lines;
 };

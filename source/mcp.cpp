@@ -395,6 +395,60 @@ McpClient::Result McpClient::callTool(const std::string& name, const Json& args)
     return r;
 }
 
+std::string normalizeFortniteBuild(const std::string& raw) {
+    const std::string s = trim(raw);
+    size_t i = 0;
+    while (i < s.size()) {
+        if (s[i] < '0' || s[i] > '9') {
+            ++i;
+            continue;
+        }
+        // Only start on the first digit of a number, not in the middle of one ("9380822").
+        if (i > 0 && ((s[i - 1] >= '0' && s[i - 1] <= '9') || s[i - 1] == '.')) {
+            ++i;
+            continue;
+        }
+        size_t j = i;
+        int parts[3] = { 0, 0, 0 };
+        int count = 0;
+        bool valid = true;
+        while (count < 3) {
+            const size_t start = j;
+            int value = 0;
+            while (j < s.size() && s[j] >= '0' && s[j] <= '9') {
+                if (j - start >= 4) {
+                    valid = false;
+                }
+                value = value * 10 + (s[j] - '0');
+                ++j;
+            }
+            if (j == start) {
+                valid = false;
+                break;
+            }
+            parts[count++] = value;
+            if (j + 1 < s.size() && s[j] == '.' && s[j + 1] >= '0' && s[j + 1] <= '9') {
+                ++j;
+                continue;
+            }
+            break;
+        }
+        if (valid && count > 0 && parts[0] >= 1 && parts[0] <= 99) {
+            bool ok = true;
+            for (int k = 1; k < count; ++k) {
+                if (parts[k] > 999) {
+                    ok = false;
+                }
+            }
+            if (ok) {
+                return s.substr(i, j - i);
+            }
+        }
+        i = j > i ? j : i + 1;
+    }
+    return "";
+}
+
 SlotHealth mcpProbe(const McpEndpoint& endpoint, long timeoutSeconds) {
     SlotHealth h;
     h.tested = true;
@@ -462,7 +516,10 @@ bool mcpGameServers(const Config& cfg, std::vector<GameServerInfo>& out, std::st
         gs.host = s.any({ "host", "ip", "address" }).str(cfg.serverIp);
         gs.port = parseIntFlexible(s.any({ "port", "gamePort" }), 7777);
         gs.name = s.any({ "name", "title", "id" }).str(gs.host + ":" + std::to_string(gs.port));
-        gs.version = stringFlexible(s.any({ "version", "fortniteVersion" }));
+        const std::string rawVersion =
+            stringFlexible(s.any({ "version", "fortniteVersion", "fortniteBuild", "buildVersion", "build" }));
+        const std::string normVersion = normalizeFortniteBuild(rawVersion);
+        gs.version = normVersion.empty() ? trim(rawVersion) : normVersion;
         gs.players = s.contains("players") ? parseIntFlexible(s["players"], -1) : parseIntFlexible(s["currentPlayers"], -1);
         gs.maxPlayers = parseIntFlexible(s.any({ "maxPlayers", "max" }), -1);
         gs.online = s.contains("online") ? s["online"].boolean(true) : true;

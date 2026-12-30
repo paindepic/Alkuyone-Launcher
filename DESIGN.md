@@ -230,7 +230,11 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
 2. **Servers** (local account only) — meta line + Scan in a scrolling column:
    server cards with accent strip, tags, status, Select / Use / Test XMPP/MCP, then
    **Local game servers** (LAN ports merged with the API): name, host:port, version,
-   players, online pill, "Use for Play" target button and Fetch button.
+   players, online pill, "Use for Play" target button and Fetch button. Backend
+   cards show the detected Fortnite build as a gold `Fortnite 10.40` pill and the
+   scan detail line ends with `· Fortnite 10.40`; LAN-only game servers take the
+   build of their backend, and a scan that finds a backend fetches its game
+   servers at once.
 3. **Backend** (local account only) — scrolling column: active backend panel with
    HTTP / TLS 443 / MCP / XMPP pills, MCP status line (online, latency, version,
    tool count and names), Test MCP button, Setup guide + Scan network + Install patches & proxy,

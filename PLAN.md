@@ -1,6 +1,6 @@
 # Alkuone — plan (Nintendo Switch version of Reboot Launcher)
 
-Status: **v1.2.0** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
+Status: **v1.3.0** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
 Graphite style: solid panels, shadows, Burbank titles, per-section colour
 accents, official Fortnite season key art per build cached on the SD card
 (`data/images`, none in the binary; small 320×180 images for lists, crisp
@@ -77,6 +77,11 @@ newer version refused), a three-line first-run welcome page with Skip shown
 once, a Self check that marks network checks SKIPPED instead of FAIL when no
 backend answers, worker-thread cache stats and diagnostics export, and no cut
 text even at Very large.
+v1.3.0 adds Fortnite build detection: a network scan reads the Fortnite version
+served by each backend (health, game servers API, game server status or
+`/fortnite/api/version`) and shows it as a gold pill on the server card, in the
+scan log and in the connection test; LAN-only game servers take the build of
+their backend and a scan immediately fetches the backend's game servers.
 The backend and the game server still run on the PC for now (relay
 `pc/reboot-lan-proxy.py` for port 443 -> backend port, e.g. `--backend-port 5595`).
 

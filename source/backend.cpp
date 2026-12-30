@@ -391,6 +391,122 @@ bool isGamePort(int p) {
     return p == 7777 || p == 7778 || p == 7779 || p == 7770 || p == 7000;
 }
 
+std::string buildFromText(const Json& v) {
+    if (v.isString()) {
+        return normalizeFortniteBuild(v.str());
+    }
+    if (v.isNumber()) {
+        char buf[32];
+        std::snprintf(buf, sizeof(buf), "%d", v.integer());
+        return normalizeFortniteBuild(buf);
+    }
+    return "";
+}
+
+// Fortnite version exposed by a JSON object: explicit build fields, a nested
+// fortnite / game / build object or list, and (when allowVersion) the plain
+// version / branch fields used by /fortnite/api/version and /api/game-servers.
+std::string buildFromObject(const Json& obj, bool allowVersion) {
+    if (!obj.isObject()) {
+        return "";
+    }
+    static const char* kBuildKeys[] = { "fortniteVersion", "fortnite_version", "fortniteBuild", "fortnite_build",
+                                        "gameVersion",     "game_version",     "gameBuild",     "game_build",
+                                        "buildVersion",    "build_version" };
+    for (const char* key : kBuildKeys) {
+        const Json& value = obj[key];
+        const std::string build = value.isObject() ? buildFromObject(value, true) : buildFromText(value);
+        if (!build.empty()) {
+            return build;
+        }
+    }
+    static const char* kNestedKeys[] = { "fortnite", "game", "build" };
+    for (const char* key : kNestedKeys) {
+        const Json& nested = obj[key];
+        const std::string build = nested.isObject() ? buildFromObject(nested, true) : buildFromText(nested);
+        if (!build.empty()) {
+            return build;
+        }
+    }
+    const Json& builds = obj["builds"];
+    if (builds.isArray()) {
+        for (const auto& item : builds.items()) {
+            const std::string build = item.isObject() ? buildFromObject(item, true) : buildFromText(item);
+            if (!build.empty()) {
+                return build;
+            }
+        }
+    }
+    if (allowVersion) {
+        static const char* kVersionKeys[] = { "version", "branch" };
+        for (const char* key : kVersionKeys) {
+            const std::string build = buildFromText(obj[key]);
+            if (!build.empty()) {
+                return build;
+            }
+        }
+    }
+    return "";
+}
+
+std::string jsonBuildFromRoute(const std::string& url, bool allowSelfSigned, bool allowVersion) {
+    LanHttpResult r = lanHttpGet(url, allowSelfSigned, 650);
+    if (!r.ok || r.status != 200 || r.body.empty()) {
+        return "";
+    }
+    Json data;
+    if (!Json::parse(r.body, data)) {
+        return "";
+    }
+    if (data.isArray()) {
+        for (const auto& item : data.items()) {
+            const std::string build = item.isObject() ? buildFromObject(item, allowVersion) : buildFromText(item);
+            if (!build.empty()) {
+                return build;
+            }
+        }
+        return "";
+    }
+    if (!data.isObject()) {
+        return "";
+    }
+    static const char* kListKeys[] = { "servers", "gameServers", "items", "builds" };
+    for (const char* key : kListKeys) {
+        const Json& list = data[key];
+        if (!list.isArray()) {
+            continue;
+        }
+        for (const auto& item : list.items()) {
+            const std::string build = item.isObject() ? buildFromObject(item, allowVersion) : buildFromText(item);
+            if (!build.empty()) {
+                return build;
+            }
+        }
+    }
+    return buildFromObject(data, allowVersion);
+}
+
+// Fortnite build served by a backend found on the LAN: the Reboot API routes
+// first (/api/health, /api/game-servers, /api/game-server/status), then the
+// Lawin / Reboot route /fortnite/api/version. Empty when it does not say.
+std::string detectFortniteBuild(const std::string& ip, int httpPort, bool tls) {
+    if (httpPort <= 0) {
+        return "";
+    }
+    const std::string base = (tls ? "https://" : "http://") + ip + ":" + std::to_string(httpPort);
+    std::string build = jsonBuildFromRoute(base + mcpPaths::kHealth, tls, false);
+    if (build.empty()) {
+        build = jsonBuildFromRoute(base + mcpPaths::kGameServers, tls, true);
+    }
+    if (build.empty()) {
+        build = jsonBuildFromRoute(base + mcpPaths::kGameServerStatus, tls, true);
+    }
+    if (build.empty()) {
+        build = jsonBuildFromRoute(base + mcpPaths::kFortniteVersion, tls, true);
+    }
+    return build;
+}
+
 } // namespace
 
 std::string getLocalIpAddress() {
@@ -651,6 +767,7 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs,
     }
 
     if (out.httpPort > 0) {
+        out.fortniteBuild = detectFortniteBuild(ip, out.httpPort, out.httpPort == 443);
         classifyBackend(combined, out.kind, out.name);
         if (out.kind == "lawin" || out.kind == "unknown") {
             // A backend that answered on a known port without a brand marker is still a Reboot backend.
@@ -679,6 +796,9 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs,
     }
     if (out.hasGameServer && out.gamePort > 0) {
         d += " · game:" + std::to_string(out.gamePort);
+    }
+    if (!out.fortniteBuild.empty()) {
+        d += " · Fortnite " + out.fortniteBuild;
     }
     if (!gameOnly) {
         d += out.hasTlsProxy ? " · TLS OK" : " · no TLS";
@@ -833,6 +953,7 @@ ConnectionReport verifyBackendConnection(const std::string& ip, int backendPort,
         if (rep.backendName.empty() && info.kind != "game" && !info.name.empty()) {
             rep.backendName = info.name;
         }
+        rep.fortniteBuild = info.fortniteBuild;
     }
     if (rep.backendName.empty()) {
         std::string kind;
@@ -893,6 +1014,8 @@ ConnectionReport verifyBackendConnection(const std::string& ip, int backendPort,
                         (rep.backendReachable ? "OK" : "Unreachable"));
     rep.lines.push_back(std::string("Game server (:") + std::to_string(gamePort > 0 ? gamePort : 7777) + "): " +
                         (rep.gameServerOk ? "OK" : "Missing"));
+    rep.lines.push_back(std::string("Fortnite build: ") +
+                        (rep.fortniteBuild.empty() ? "Unknown" : rep.fortniteBuild));
     rep.lines.push_back(std::string("TLS proxy (:443): ") +
                         (rep.proxyReachable ? "OK" : "Missing. Run pc/reboot-lan-proxy.py"));
     rep.lines.push_back(std::string("MCP API (/fortnite/api): ") + (rep.mcpOk ? "OK" : "Unconfirmed"));
