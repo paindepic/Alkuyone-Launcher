@@ -157,6 +157,13 @@ bool Config::load() {
             autoStartGameServer = parseBool(value);
         } else if (key == "sound_enabled") {
             soundEnabled = parseBool(value);
+        } else if (key == "local_api_enabled") {
+            localApiEnabled = parseBool(value);
+        } else if (key == "local_api_port") {
+            int p = std::atoi(value.c_str());
+            if (p >= 1024 && p <= 65535) {
+                localApiPort = p;
+            }
         } else if (key.rfind("slot", 0) == 0) {
             // slot<N>_name, slot<N>_host, slot<N>_port, slot<N>_key, slot<N>_notes
             size_t us = key.find('_');
@@ -287,6 +294,9 @@ bool Config::save() const {
     text += "reduce_motion=" + std::string(reduceMotion ? "true" : "false") + "\n";
     text += "# Discreet navigation sounds.\n";
     text += "sound_enabled=" + std::string(soundEnabled ? "true" : "false") + "\n";
+    text += "# Local API exposed on the LAN by the console (Settings > Local API).\n";
+    text += "local_api_enabled=" + std::string(localApiEnabled ? "true" : "false") + "\n";
+    text += "local_api_port=" + std::to_string(localApiPort) + "\n";
     return writeFile(kConfigPath, text);
 }
 

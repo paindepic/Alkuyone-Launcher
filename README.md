@@ -6,7 +6,7 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 1.0.0:
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 1.1.0:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the **Graphite**
 style (solid dark panels with drop shadows, Fortnite titles in Burbank, gold PLAY
 button, Alkuone emblem, per-section colour accents), official Fortnite season key
@@ -23,7 +23,11 @@ adds one-button Play (progress bar, current step, Cancel, clear failure card), t
 quick-resume card of the last profile on Home, salted-hash profile passwords
 (no plain password on the SD card, asked at launch only when needed, never
 logged), lighter page transitions and discreet navigation sounds with an on/off
-switch in Settings.
+switch in Settings. Version 1.1.0 adds a Local API exposed by the console on
+the local network (state and launch, on/off in Settings), a Players & friends
+page (players online on the backend with name and state, Refresh button) and a
+screenshot gallery (capture, preview, save on the SD card, delete with
+confirmation).
 
 Alkuone has two account types, chosen at first run and switchable on the Play
 page or in Settings:
@@ -65,10 +69,13 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 | Navigation sounds | Short, quiet tones generated on the console (no audio files): focus move, select, back and error play through the Switch audio output. **Navigation sounds** in Settings (`sound_enabled=true` in `config.ini`) turns them off and on immediately. If the audio output cannot be opened the launcher stays silent and never fails. |
 | One-button Play | A single press on PLAY (or Play again on the resume card) runs the whole sequence with a progress bar and the name of the current step: **Checking profile** (local profile and password, server address), **Patches** (only installed when a patch is missing), **Game server** (only when Start with Play is on, 2 s timeout), **Launching Fortnite**. A **Cancel** button stops the sequence cleanly at the next checkpoint. If a step fails, the card names the step, gives the hint to fix it, the PLAY button returns and a dialog shows the same detail. Epic mode runs Checking profile, Epic sign-in, Launching Fortnite. The launch request is sent in under 2 seconds once patches are ready and the game server is not started. |
 | Quick resume | The last used local profile stays on the Play page in a **LAST PROFILE** card with its avatar, name, last played date and time, games launched and a **Play again as <name>** button that switches to that profile and starts the one-button sequence. |
+| Local API (console) | Small HTTP API exposed by the console on the local network (default port 8765, `local_api_port`). **Local API** and **API address** rows in Settings show the address (`http://<console-ip>:8765`) and switch the API on or off (`local_api_enabled`). `GET /api/status` returns version, active profile, game server state, V-Bucks balance and shop catalog; `POST /api/launch` starts the Play sequence. When off, every request answers HTTP 403 with a JSON message that says how to turn it on. See the Local API contract below. |
+| Players & friends (Local account only) | **Players online** page (quick menu, search, Game server footer): lists the players online on the backend with their name, state (online, in lobby, in match, away, offline), level and platform, with a **Refresh players** button. Clean empty states when no one is online, when the backend does not expose `GET /api/players` (HTTP 404/501) or when the console is offline. |
+| Screenshot gallery | **Screenshots** page (quick menu, search): **Capture screenshot** takes a picture of the current screen through the console capture service and saves it as a JPEG in `sdmc:/switch/Alkuone/screenshots` (`alkuone-YYYYMMDD-HHMMSS.jpg`). The list shows thumbnails, date and size; **View** opens a large preview, **Delete** asks for confirmation before removing the file from the SD card. Clear message if the console refuses the capture. |
 | Network robustness | Every network failure becomes one short English sentence — `Server not found (DNS)`, `Server not responding (timeout)`, `Connection refused (backend off or wrong port)`, `API key refused`, `Backend error (HTTP 5xx)`, `No connection` — shown with a useful next step. Every request has a maximum delay (connect ≤ 3 s, whole request 4–6 s; downloads capped at 300 s and aborted after 30 s without progress) and GET requests retry once on a transient failure (curl error, HTTP 5xx) after 250 ms. Requests always run in a worker thread, a watchdog clears any stuck probe after 30 s, and errors in the main loop or worker threads are caught so a network failure never closes the launcher. |
 | Offline mode | With Wi-Fi off the launcher opens normally and stays usable: cached key art, the last known shop and locker (`Offline, showing cached data` banner with the update date), cached game servers, local patches and PLAY still work; the Play page reads `Offline · ready to play` / `No Internet · local play still works`, the sidebar shows `Offline mode`, and network actions answer immediately with what to do instead of waiting on a request. No empty page, no endless spinner; cached data refreshes in the background when the network returns. Epic mode explains that it needs Internet and points to the local account for offline play. |
 | SD cache | `sdmc:/switch/Alkuone/cache` holds `shop.json` and `servers.json`, each with the cache format version, the app version and the update date. Purged automatically when a file is from another version, older than 7 days or when the folder exceeds 512 KB (oldest first). Total cache size is shown on Diagnostics. |
-| Quick menu (+) | **+** opens a controller sheet on every screen: Switch account type, Scan the network, Backend setup, Player profiles, Game server and Bot presets (local mode), Check for updates, What's new, Diagnostics, Key art manager, Settings, Reduced motion switch, Restart Alkuone, Quit Alkuone. A runs, B closes. |
+| Quick menu (+) | **+** opens a controller sheet on every screen: Switch account type, Scan the network, Backend setup, Player profiles, Game server, Bot presets and Players online (local mode), Screenshots, Check for updates, What's new, Diagnostics, Key art manager, Settings, Reduced motion switch, Restart Alkuone, Quit Alkuone. A runs, B closes. |
 | Performance telemetry | `PERF` lines in `sdmc:/switch/Alkuone/alkuone.log` (file only, not the Logs page): startup to first frame and to the interactive UI (`PERF startup`), startup stages (`PERF stage`), page open time last / max (`PERF page`), frame interval windows (average / p95 / max over 300 rendered frames), and memory (heap + key art textures) at startup, when the Play hero key art is loaded, when it is released, and as the small key arts load. The Diagnostics page shows the average frame time of the last 120 rendered frames. The Versions page (31 season cards, 123 version buttons) is built on first open and season key arts decode on first draw, keeping startup short. |
 | Backend & game server detection (Local account only) | Scans the /24 LAN, 127.0.0.1 and the configured IP on all common backend ports (3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 4000, 4567, 5050, 50000, 80, 443...) and game server ports (7777, 7778, 7779, 5595...). The configured IP is always probed on every candidate port even behind a firewall. The best backend is auto-selected and its real HTTP port/WS port saved; every HTTP backend found fills the backend slots. |
 | Backend slots | Add up to 16 slots (name, URL/IP or host, port, API key, notes). Switch active slot with Use, mark one with Set default, test health (online/offline, version, latency, MCP tool count), remove slots. Slots are saved in `config.ini`. At startup every saved slot is probed in the background (parallel, 3 s timeout, UI never blocked) and its latency is shown next to it. With **Fastest backend** on (Settings, `auto_select_fastest=true`), the fastest online slot is selected at startup. |
@@ -103,6 +110,7 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 /switch/Alkuone/epic_auth.txt        Epic Games device auth account (created by the Epic login)
 /switch/Alkuone/data/images/         season key art cache (<season>.jpg, <season>.bg.jpg, .failed markers)
 /switch/Alkuone/profiles.json        local player profiles (accounts, avatars, stats, salted password hashes, active profile; never a plain password)
+/switch/Alkuone/screenshots/         screenshot gallery captures (alkuone-YYYYMMDD-HHMMSS.jpg)
 /switch/Alkuone/cache/              offline cache: shop.json, servers.json, bots.json (version + date, auto-purged)
 /switch/Alkuone/alkuone.log          startup, PERF (startup / frames / memory) and operation log, rotated at 256 KB
 /switch/Alkuone/alkuone.log.old      previous log file (log rotation keeps at most 2 files)
@@ -174,6 +182,8 @@ local_server_port=7777     # port used by Game server > Start / Restart (1024-65
 auto_start_game_server=false  # Start with Play on the Game server page: start the local server before launching
 sound_enabled=true         # discreet navigation sounds (Settings > Navigation sounds)
 reduce_motion=false        # cut page, keyart, lift, pulse and spinner animations (Settings > Reduced motion)
+local_api_enabled=false    # Local API on the LAN (Settings > Local API)
+local_api_port=8765        # port of the console Local API (1024-65535)
 lobby=alkuone.jpg          # lobby background
 ```
 
@@ -207,7 +217,12 @@ the Play page / in Settings). Open Servers or Backend and scan; the detected bac
    with the last used profile. A custom profile password is asked at launch only,
    kept in RAM and never logged. Turn on **Start with Play** on the Game server page
    to start the local server as part of PLAY, and switch **Navigation sounds** on or
-   off in Settings.
+   off in Settings. Open **Players online** (quick menu or search) to list the players
+   connected to the backend and refresh their state. Open **Screenshots** (quick menu
+   or search) to capture the current screen, preview a capture and delete it with
+   confirmation; files are saved in `sdmc:/switch/Alkuone/screenshots`. Turn on
+   **Local API** in Settings to read the console state and launch a game from another
+   device on the same Wi-Fi (address shown on the API address row).
 5. **Epic Games account** (current Fortnite): select "Epic Games account" on the first-run
    screen (or on the Play page / in Settings). Open Epic Games account and press
    "Sign in with Epic": scan the QR code or open the link on a phone or PC and validate
@@ -264,6 +279,29 @@ worker thread). If the slot has an API key, the launcher sends `X-API-Key: <key>
 | `/api/game-server/restart` | POST | body `{"port":7777}` → `{"status":"ok","state":"starting"}` |
 | `/api/bots/presets` | GET | `{"active":"normal","presets":[{"id":"normal","name":"Normal","description":"...","values":{"aimSkill":0.5,"reactionMs":300}}]}` (flat preset objects also accepted; 404 = not provided yet) |
 | `/api/bots/presets/apply` | POST | body `{"id":"normal"}` → `{"status":"ok","active":"normal"}`; the backend keeps this preset for the next match launch |
+| `/api/players` | GET | `{"players":[{"name":"Player","state":"online\|in_lobby\|in_match\|away\|offline","level":12,"platform":"Switch"}]}` (a bare array is also accepted; 404 = not provided yet) |
+
+## Local API exposed by the console (v1.1.0)
+
+The console itself exposes a small HTTP API on the local network, so another
+device on the same Wi-Fi can read its state and start a game. It listens on
+TCP port 8765 by default (`local_api_port` in `config.ini`) and is switched on
+or off in **Settings > Local API** (`local_api_enabled`). Settings shows the
+address on the **API address** row: `http://<console-ip>:8765`.
+
+| Route | Method | Response |
+|---|---|---|
+| `/` | GET | `{"ok":true,"name":"Alkuone","endpoints":["GET /api/status","POST /api/launch"]}` |
+| `/api/status` | GET | `{"ok":true,"name":"Alkuone","version":"1.1.0","accountType":"local\|epic","profile":{"id":"p1","name":"Player","username":"Player@projectreboot.dev","passwordRequired":false},"gameServer":{"state":"online\|starting\|stopped\|error\|unknown","port":7777,"players":2,"maxPlayers":16,"startWithPlay":false},"backend":{"online":true,"host":"192.168.1.50","port":3551},"shop":{"balance":2800,"catalog":[{"id":"...","name":"...","price":1200,"rarity":"rare","owned":false}]},"launch":{"running":false,"step":""},"localApi":{"enabled":true,"port":8765,"address":"http://192.168.1.20:8765"}}` |
+| `/api/launch` | POST | starts the one-button Play sequence on the console → `{"ok":true,"message":"Launch sequence started on the console."}`; refuses with `{"ok":false,"error":"..."}` when a launch is already running or when the active profile needs its password on the console |
+| any route | any | when the Local API is off: HTTP 403 `{"ok":false,"disabled":true,"error":"Local API is disabled. Turn it on in Alkuone: Settings > Local API."}` |
+
+Unknown routes answer HTTP 404 with a JSON error that lists the two valid
+routes. Responses are JSON (`Content-Type: application/json; charset=utf-8`),
+sent with `Connection: close` and CORS headers (`Access-Control-Allow-Origin: *`).
+A wrong method on `/api/launch` answers HTTP 405. The server runs on its own
+thread and never blocks the UI; the launch request is posted to the UI thread.
+If the port is busy, the log says so and the rest of the launcher keeps working.
 
 ## OTA
 
@@ -319,9 +357,9 @@ blue marks selection and focus. No glassmorphism, no translucent panels, no
 neon gradients, no emoji.
 
 **Controller shortcuts:** **+** quick menu (switch account type, scan the
-network, Backend setup, Player profiles, Game server, Bot presets, check for
-updates, What's new, Diagnostics, Key art manager, Settings, Reduced motion,
-restart, quit), A select,
+network, Backend setup, Player profiles, Game server, Bot presets, Players
+online, Screenshots, check for updates, What's new, Diagnostics, Key art
+manager, Settings, Reduced motion, restart, quit), A select,
 B back (always returns; dialogs and the quick menu close with B), **L/R**
 previous/next section (focus lands on the page's main control and hidden
 sections are skipped), **X** context action (options, scan, filter, install,
@@ -335,7 +373,10 @@ and actions (Servers, Backend, Backend setup, Shop, Game server, Bot presets,
 Scan the network, Test backend, Refresh shop) are filtered out. The v1.0.0
 additions (one-button Play progress and failure cards, quick-resume card with an
 amber strip, Navigation sounds row in Settings, Start with Play on Game server)
-follow the same Graphite cards, accent strips, status pills and empty states.
+and the v1.1.0 pages (Players online = teal cards with state pills, Screenshots =
+blue accent cards with thumbnails and a gold-strip preview, Local API rows in
+Settings) follow the same Graphite cards, accent strips, status pills and empty
+states.
 The sidebar footer shows the active buttons for the
 current page (`A: select · B: back` and `L/R: sections · Y: search · +: menu`).
 

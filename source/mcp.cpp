@@ -765,4 +765,64 @@ bool mcpBotsApply(const Config& cfg, const std::string& id, std::string& activeI
     return true;
 }
 
+PlayersList mcpPlayers(const Config& cfg) {
+    PlayersList out;
+    McpClient client(configEndpoint(cfg), 5);
+    McpClient::Result r = client.get(mcpPaths::kPlayers);
+    if (!r.ok) {
+        if (r.httpStatus == 404 || r.httpStatus == 501) {
+            out.unsupported = true;
+            out.error = "Online players are not provided by this backend (HTTP " + std::to_string(r.httpStatus) + ")";
+        } else {
+            out.error = r.error.empty() ? apiErrorMessage(r.data, "HTTP " + std::to_string(r.httpStatus)) : r.error;
+        }
+        return out;
+    }
+    const Json& list = r.data.isArray() ? r.data : r.data.any({ "players", "friends", "online", "users", "list" });
+    if (!list.isArray()) {
+        out.error = "No player list in the players response";
+        return out;
+    }
+    for (const auto& it : list.items()) {
+        OnlinePlayer p;
+        if (it.isString()) {
+            p.name = it.str();
+        } else if (it.isObject()) {
+            p.name = stringFlexible(it.any({ "name", "displayName", "username", "accountName", "playerName" }));
+            const std::string s = toLowerCopy(trim(stringFlexible(it.any({ "state", "status", "presence", "availability" }))));
+            if (s == "lobby" || s == "menu" || s == "in_lobby" || s == "in-lobby") {
+                p.state = "in lobby";
+            } else if (s == "online" || s == "available" || s == "ready" || s == "connected") {
+                p.state = "online";
+            } else if (s == "in_match" || s == "in-match" || s == "in match" || s == "playing" || s == "ingame" ||
+                       s == "in_game" || s == "match") {
+                p.state = "in match";
+            } else if (s == "away" || s == "idle" || s == "afk" || s == "brb") {
+                p.state = "away";
+            } else if (s == "offline") {
+                p.state = "offline";
+            } else if (!s.empty()) {
+                p.state = s;
+            } else if (it.contains("online")) {
+                p.state = it["online"].boolean(true) ? "online" : "offline";
+            }
+            if (it.contains("level")) {
+                const Json& lvl = it["level"];
+                if (lvl.isNumber() || lvl.isString()) {
+                    p.level = parseIntFlexible(lvl, 0);
+                }
+            }
+            p.platform = stringFlexible(it.any({ "platform", "device", "console" }));
+        } else {
+            continue;
+        }
+        if (p.name.empty()) {
+            continue;
+        }
+        out.players.push_back(std::move(p));
+    }
+    out.ok = true;
+    return out;
+}
+
 } // namespace alkuone

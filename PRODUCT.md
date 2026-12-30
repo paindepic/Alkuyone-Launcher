@@ -42,7 +42,14 @@ profile stays on Play with a Play again button. Profiles store only a salted
 SHA-256 password hash, never a plain password on the SD card; a custom password
 is asked at launch only when needed, stays in RAM and is never logged. Page
 transitions are light and discreet navigation sounds can be switched off in
-Settings. The interface is English-only.
+Settings. The console exposes a small Local API on the local network
+(Settings > Local API, on/off and address shown): another device reads the
+console state (version, active profile, game server state, balance, catalog)
+with GET /api/status and starts a game with POST /api/launch; when disabled,
+every request answers HTTP 403 with a clear message. A Players online page
+lists the backend players with name and state and a Refresh button, and a
+Screenshot gallery captures the current screen to the SD card, shows a
+preview and deletes captures with confirmation. The interface is English-only.
 
 **For whom.** Players with a Switch running Atmosphère (offline emuMMC
 preferred) and a PC that hosts the Reboot server. The console is plugged into

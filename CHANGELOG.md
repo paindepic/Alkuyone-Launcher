@@ -2,6 +2,32 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 1.1.0
+
+- **Local API on the LAN** (Settings > Local API, `local_api_enabled`,
+  `local_api_port`): the console exposes a small HTTP API on port 8765. Settings
+  shows the address (`http://<console-ip>:8765`) and switches the API on or off.
+  `GET /api/status` returns version, active profile, game server state, V-Bucks
+  balance, shop catalog and launch state; `POST /api/launch` starts the Play
+  sequence on the console (refused with a clear message while a launch runs or
+  when the profile password must be typed on the console). When the API is off,
+  every request answers HTTP 403 with a JSON message that says how to turn it
+  on. The server runs on its own thread and never blocks the UI.
+- **Players & friends** (Local account only): Players online page (quick menu,
+  search, Game server footer) lists the players online on the backend with name,
+  state (online, in lobby, in match, away, offline), level and platform, with a
+  Refresh players button and clean empty states (nobody online, route missing
+  HTTP 404/501, offline). Backend contract: `GET /api/players`.
+- **Screenshot gallery** (quick menu, search): Capture screenshot takes a
+  picture of the current screen (caps:sc JPEG capture) and saves it in
+  `sdmc:/switch/Alkuone/screenshots/alkuone-YYYYMMDD-HHMMSS.jpg`. Thumbnails with
+  date and size, View opens a large preview, Delete asks for confirmation and
+  removes the file from the SD card. Clear message if the console refuses the
+  capture.
+- **Finishing**: same Graphite style, English text checked, no TODO, README with
+  the full API contract (backend routes and the console Local API), CHANGELOG
+  and docs updated.
+
 ## 1.0.0
 
 - **One-button Play** (Home): a single press runs the whole sequence with a

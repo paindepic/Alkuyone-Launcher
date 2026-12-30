@@ -66,6 +66,9 @@ struct Config {
     bool reduceMotion = false;
     // Discreet navigation sounds (UI tones), switchable in Settings.
     bool soundEnabled = true;
+    // Local API exposed on the LAN by the console (Settings > Local API).
+    bool localApiEnabled = false;
+    int localApiPort = 8765;
 
     // Slots found in config.ini by the last load() (before the default slot is
     // seeded). 0 on a fresh install: the first-run backend wizard is then shown.

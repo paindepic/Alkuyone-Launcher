@@ -2,8 +2,10 @@
 
 #include "cache.hpp"
 #include "fsutil.hpp"
+#include "gallery.hpp"
 #include "http.hpp"
 #include "launch.hpp"
+#include "localapi.hpp"
 #include "paths.hpp"
 #include "perf.hpp"
 #include "sound.hpp"
@@ -380,9 +382,12 @@ NVGcolor AlkuoneActivity::sectionAccent(int page) const {
             return vk::kGold;
         case PAGE_SERVERS:
         case PAGE_GAMESERVER:
+        case PAGE_PLAYERS:
             return vk::kTeal;
         case PAGE_BOTPRESETS:
             return vk::kIris;
+        case PAGE_GALLERY:
+            return vk::kIce;
         case PAGE_BACKEND:
         case PAGE_BACKEND_SETUP:
             return vk::kAccent;
@@ -439,6 +444,8 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     epicAuth_ = loadEpicAuth();
     addLog(LogSource::LAUNCHER, std::string("Epic account: ") + (epicAuth_.valid() ? "signed in" : "not signed in"));
     loadProfilesAtStartup();
+    localapi::start(config_.localApiPort);
+    localapi::setEnabled(config_.localApiEnabled);
     addLog(LogSource::LAUNCHER, std::string("Alkuone ") + kAppVersion + " initialized");
     addLog(LogSource::BACKEND, "Backend configured: " + config_.serverIp + ":" + std::to_string(config_.backendPort));
     perf::noteStage("activity_init", perf::msSinceStart());
@@ -466,6 +473,8 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     pageTitles_[PAGE_PROFILES]     = "PLAYER PROFILES";
     pageTitles_[PAGE_GAMESERVER]   = "GAME SERVER";
     pageTitles_[PAGE_BOTPRESETS]   = "BOT PRESETS";
+    pageTitles_[PAGE_PLAYERS]      = "PLAYERS ONLINE";
+    pageTitles_[PAGE_GALLERY]      = "SCREENSHOTS";
 
     addLog(LogSource::LAUNCHER, "Building root shell");
     root_          = new vk::Shell();
@@ -477,6 +486,28 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     root_->addView(mainLayout_);
     root_->addView(onboardingBox_);
     root_->addView(wizardBox_);
+
+    // Local API: POST /api/launch posts the Play sequence on the UI thread.
+    auto apiAlive = root_->aliveToken();
+    localapi::setLaunchHandler([this, apiAlive]() -> std::string {
+        if (apiAlive.expired()) {
+            return "{\"ok\":false,\"error\":\"Alkuone is closing.\"}";
+        }
+        if (launchRunningFlag_.load()) {
+            return "{\"ok\":false,\"error\":\"A launch sequence is already running on the console.\"}";
+        }
+        if (profileLockedFlag_.load()) {
+            return "{\"ok\":false,\"error\":\"The active profile needs its password. Enter it on the console, then launch again.\"}";
+        }
+        addLog(LogSource::LAUNCHER, "Local API: launch requested from the network");
+        a::sync([this, apiAlive]() {
+            if (apiAlive.expired()) {
+                return;
+            }
+            startLaunch();
+        });
+        return "{\"ok\":true,\"message\":\"Launch sequence started on the console.\"}";
+    });
 
     const bool needOnboarding = !config_.profileCreated;
     addLog(LogSource::LAUNCHER, needOnboarding ? "Showing onboarding (no profile yet)"
@@ -1038,6 +1069,10 @@ a::Box* AlkuoneActivity::buildContent() {
     pageBox_[PAGE_GAMESERVER]   = buildGameServerPage();
     addLog(LogSource::LAUNCHER, "buildContent: Bot presets page");
     pageBox_[PAGE_BOTPRESETS]   = buildBotPresetsPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Players online page");
+    pageBox_[PAGE_PLAYERS]      = buildPlayersPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Screenshots page");
+    pageBox_[PAGE_GALLERY]      = buildGalleryPage();
     addLog(LogSource::LAUNCHER, "buildContent: all pages built");
     for (int i = 0; i < kPageCount; ++i) {
         pageBox_[i]->setGrow(1.0f);
@@ -1973,6 +2008,10 @@ a::Box* AlkuoneActivity::buildSettingsPage() {
             cfgMotion_, "Off", false, [this]() { toggleReduceMotion(); });
     makeRow("bell", vk::kIris, "Navigation sounds", "Discreet tones on focus, select and back", cfgSound_, "On",
             false, [this]() { toggleSound(); });
+    makeRow("chip", vk::kTeal, "Local API", "Expose console state and launch to the local network", cfgApi_, "Off",
+            false, [this]() { toggleLocalApi(); });
+    makeRow("globe", vk::kTeal, "API address", "GET /api/status · POST /api/launch", cfgApiAddr_, "", true,
+            [this]() { showLocalApiInfo(); });
     makeRow("bolt", vk::kTeal, "Fastest backend", "Check every slot at startup and select the fastest", cfgFastest_,
             "On", false, [this]() { toggleAutoSelectFastest(); });
     makeRow("download", vk::kTeal, "OTA update", "GitHub repository and automatic check", cfgRepo_, "", true,
@@ -3341,6 +3380,12 @@ void AlkuoneActivity::refreshSearchPage() {
           "game server start stop restart port players control local online stopped error", PAGE_GAMESERVER, 0, true },
         { "Bot presets", "Browse difficulty presets, values and apply one", "users",
           "bots presets difficulty apply active files values", PAGE_BOTPRESETS, 0, true },
+        { "Players online", "Players connected to the backend, with name and state", "users",
+          "players online friends backend lobby match refresh state", PAGE_PLAYERS, 0, true },
+        { "Screenshots", "Take a capture, view it, save on the SD card or delete it", "shelf",
+          "screenshots captures gallery picture screen save delete sd", PAGE_GALLERY, 0, false },
+        { "Local API", "Console state and launch from the local network (Settings)", "chip",
+          "local api lan network http status launch remote server", PAGE_SETTINGS, 0, false },
         { "Setup wizard", "3 steps: choose the backend, test it, finish", "server",
           "wizard setup first run backend connect steps", -1, 6, false },
         { "Switch account type", "Epic Games account or local account", "restore",
@@ -3470,6 +3515,7 @@ int AlkuoneActivity::navIndexForPage(int page) const {
         case PAGE_SERVERS:
         case PAGE_GAMESERVER:
         case PAGE_BOTPRESETS:
+        case PAGE_PLAYERS:
             return 1;
         case PAGE_BACKEND:
         case PAGE_BACKEND_SETUP:
@@ -3489,6 +3535,7 @@ int AlkuoneActivity::navIndexForPage(int page) const {
         case PAGE_OTA:
         case PAGE_PROFILE:
         case PAGE_KEYARTS:
+        case PAGE_GALLERY:
             return 6;
         default:
             return -1;
@@ -3497,7 +3544,7 @@ int AlkuoneActivity::navIndexForPage(int page) const {
 
 bool AlkuoneActivity::isLocalOnlyPage(int page) const {
     return page == PAGE_SERVERS || page == PAGE_BACKEND || page == PAGE_SHOP || page == PAGE_BACKEND_SETUP ||
-           page == PAGE_GAMESERVER || page == PAGE_BOTPRESETS;
+           page == PAGE_GAMESERVER || page == PAGE_BOTPRESETS || page == PAGE_PLAYERS;
 }
 
 void AlkuoneActivity::updateNavVisibility() {
@@ -3677,6 +3724,15 @@ void AlkuoneActivity::refreshActivePage() {
                 }
             }
             break;
+        case PAGE_PLAYERS:
+            refreshPlayersPage();
+            if (!isEpicMode(config_) && !playersBusy_ && !playersFetched_ && netConnected()) {
+                startPlayersFetch(false);
+            }
+            break;
+        case PAGE_GALLERY:
+            refreshGalleryPage();
+            break;
         default:
             break;
     }
@@ -3714,6 +3770,8 @@ void AlkuoneActivity::refreshAll() {
     refreshProfilesPage();
     refreshGameServerPage();
     refreshBotPresetsPage();
+    refreshPlayersPage();
+    refreshGalleryPage();
     refreshLaunchUi();
     refreshWizard();
     updateKeyartScene();
@@ -4195,6 +4253,8 @@ void AlkuoneActivity::refreshPlayPage() {
         playUserVal_->setText(epic ? (epicLogged ? epicName : std::string("Not signed in")) : effectiveUsername(config_));
     }
     const PlayerProfile* actProfile = profilesLoaded_ ? findProfile(profiles_, profiles_.activeId) : nullptr;
+    profileLockedFlag_.store(actProfile != nullptr && actProfile->hasPassword() &&
+                             !(profileSessionId_ == actProfile->id && !profileSessionPassword_.empty()));
     if (playPassVal_ != nullptr) {
         if (epic) {
             playPassVal_->setText(epicLogged ? std::string("Epic account") : std::string("-"));
@@ -4530,6 +4590,7 @@ void AlkuoneActivity::saveShopCache() {
 }
 
 void AlkuoneActivity::refreshShopPage() {
+    publishLocalApiState();
     const bool haveItems = shopLoaded_ && !shopItems_.empty();
     const bool offlineCache = haveItems && (!netConnected() || shopOfflineCache_);
     shopOfflineCache_ = offlineCache;
@@ -4955,6 +5016,12 @@ void AlkuoneActivity::refreshSettingsPage() {
     }
     if (cfgSound_ != nullptr) {
         cfgSound_->setText(config_.soundEnabled ? "On" : "Off");
+    }
+    if (cfgApi_ != nullptr) {
+        cfgApi_->setText(config_.localApiEnabled ? "On" : "Off");
+    }
+    if (cfgApiAddr_ != nullptr) {
+        cfgApiAddr_->setText(localApiAddressText());
     }
     if (cfgRepo_ != nullptr) {
         cfgRepo_->setText(trim(config_.otaRepo).empty() ? "Disabled" : trim(config_.otaRepo));
@@ -6404,7 +6471,19 @@ void AlkuoneActivity::openQuickMenu() {
                                      focusLanding(PAGE_BOTPRESETS);
                                  },
                                  "users", "Difficulty presets", "ACCOUNT");
+            choices.emplace_back("Players online",
+                                 [this]() {
+                                     showPage(PAGE_PLAYERS);
+                                     focusLanding(PAGE_PLAYERS);
+                                 },
+                                 "users", "Backend players & states", "ACCOUNT");
         }
+        choices.emplace_back("Screenshots",
+                             [this]() {
+                                 showPage(PAGE_GALLERY);
+                                 focusLanding(PAGE_GALLERY);
+                             },
+                             "shelf", "Capture & gallery", "SYSTEM");
         choices.emplace_back("Check for updates",
                              [this]() {
                                  showPage(PAGE_OTA);
@@ -7791,6 +7870,7 @@ void AlkuoneActivity::startRestore() {
 }
 
 void AlkuoneActivity::refreshLaunchUi() {
+    launchRunningFlag_.store(launchRunning_);
     if (launchBtn_ != nullptr) {
         launchBtn_->setText(launchRunning_ ? "Launching..." : "PLAY");
     }
@@ -7814,6 +7894,7 @@ void AlkuoneActivity::refreshLaunchUi() {
             launchErrorLabel_->setText(launchErrorStep_ + " failed. " + launchErrorHint_);
         }
     }
+    publishLocalApiState();
     a::Application::requestRedraw();
 }
 
@@ -8993,6 +9074,7 @@ a::Box* AlkuoneActivity::buildGameServerPage() {
 }
 
 void AlkuoneActivity::refreshGameServerPage() {
+    publishLocalApiState();
     if (page_ != PAGE_GAMESERVER) {
         return;
     }
@@ -9712,6 +9794,681 @@ void AlkuoneActivity::toggleAutoStartGameServer() {
     cu::notify(config_.autoStartGameServer ? "The game server starts with PLAY"
                                            : "The game server no longer starts with PLAY",
                cu::Toast::Done);
+}
+
+// ---------------------------------------------------------------------------
+// v1.1.0: Local API on the LAN
+// ---------------------------------------------------------------------------
+
+std::string AlkuoneActivity::localApiAddressText() const {
+    const std::string ip = localSwitchIp();
+    const std::string port = std::to_string(config_.localApiPort);
+    if (ip.empty()) {
+        return config_.localApiEnabled ? ("No Wi-Fi · port " + port) : ("port " + port);
+    }
+    return "http://" + ip + ":" + port;
+}
+
+void AlkuoneActivity::publishLocalApiState() {
+    if (root_ == nullptr) {
+        return;
+    }
+    const PlayerProfile* act = profilesLoaded_ ? findProfile(profiles_, profiles_.activeId) : nullptr;
+    const bool locked = act != nullptr && act->hasPassword() &&
+                        !(profileSessionId_ == act->id && !profileSessionPassword_.empty());
+    const std::string gsState = gameServerStatus_.ok ? gameServerStatus_.state
+                                                     : (isEpicMode(config_) ? "unavailable" : "unknown");
+    Json root = Json::object();
+    root["ok"] = true;
+    root["name"] = "Alkuone";
+    root["version"] = kAppVersion;
+    root["accountType"] = isEpicMode(config_) ? "epic" : "local";
+    Json profile = Json::object();
+    if (isEpicMode(config_)) {
+        profile["name"] = epicAuth_.valid() ? (epicAuth_.displayName.empty() ? std::string("Epic account") : epicAuth_.displayName)
+                                             : std::string("");
+        profile["signedIn"] = epicAuth_.valid();
+    } else if (act != nullptr) {
+        profile["id"] = act->id;
+        profile["name"] = act->name;
+        profile["username"] = locked ? act->username : effectiveUsername(config_);
+        profile["passwordRequired"] = locked;
+    }
+    root["profile"] = std::move(profile);
+    Json gs = Json::object();
+    gs["state"] = gsState;
+    gs["port"] = gameServerStatus_.port > 0 ? gameServerStatus_.port : config_.localServerPort;
+    gs["players"] = gameServerStatus_.players;
+    gs["maxPlayers"] = gameServerStatus_.maxPlayers;
+    gs["startWithPlay"] = config_.autoStartGameServer;
+    root["gameServer"] = std::move(gs);
+    Json backend = Json::object();
+    backend["online"] = mcpOnline_;
+    backend["host"] = config_.serverIp;
+    backend["port"] = config_.backendPort;
+    root["backend"] = std::move(backend);
+    Json shop = Json::object();
+    shop["balance"] = shopBalance_;
+    Json catalog = Json::array();
+    for (const auto& item : shopItems_) {
+        Json j = Json::object();
+        j["id"] = item.id;
+        j["name"] = item.name;
+        j["price"] = item.price;
+        j["rarity"] = item.rarity;
+        j["owned"] = item.owned;
+        catalog.push(std::move(j));
+    }
+    shop["catalog"] = std::move(catalog);
+    root["shop"] = std::move(shop);
+    Json launch = Json::object();
+    launch["running"] = launchRunning_;
+    launch["step"] = launchStepName_;
+    root["launch"] = std::move(launch);
+    Json api = Json::object();
+    api["enabled"] = config_.localApiEnabled;
+    api["port"] = config_.localApiPort;
+    api["address"] = localApiAddressText();
+    root["localApi"] = std::move(api);
+    const std::string json = root.dump();
+    if (json == localApiSig_) {
+        return;
+    }
+    localApiSig_ = json;
+    localapi::setStateJson(json);
+}
+
+void AlkuoneActivity::toggleLocalApi() {
+    config_.localApiEnabled = !config_.localApiEnabled;
+    localapi::setEnabled(config_.localApiEnabled);
+    addLog(LogSource::LAUNCHER, std::string("Local API: ") + (config_.localApiEnabled ? "on" : "off") + " (port " +
+                                     std::to_string(config_.localApiPort) + ")");
+    if (!config_.save()) {
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] config.ini save error");
+        cu::error("Local API", "Cannot save config.ini on the SD card.");
+        return;
+    }
+    refreshAll();
+    cu::notify(config_.localApiEnabled ? "Local API on" : "Local API off (requests answer HTTP 403)", cu::Toast::Done);
+}
+
+void AlkuoneActivity::showLocalApiInfo() {
+    const std::string ip = localSwitchIp();
+    const std::string port = std::to_string(config_.localApiPort);
+    const std::string base = ip.empty() ? ("http://<console-ip>:" + port) : ("http://" + ip + ":" + port);
+    std::string text = std::string(config_.localApiEnabled ? "Enabled" : "Disabled") + " · port " + port + "\n";
+    if (ip.empty()) {
+        text += "Connect the console to Wi-Fi to get its address.\n";
+    }
+    text += "GET " + base + "/api/status: version, active profile, game server state, balance, catalog.\n";
+    text += "POST " + base + "/api/launch: start the Play sequence on the console.\n";
+    text += "When the Local API is off, every request answers HTTP 403 with a clear message.";
+    cu::notice("globe", cu::Check::Info, "Local API", text);
+}
+
+// ---------------------------------------------------------------------------
+// v1.1.0: Players & friends
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildPlayersPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+    page->setGap(10.0f);
+
+    auto* head = new vk::Panel(12.0f, false, a::Axis::ROW);
+    head->setPadding(14.0f, 20.0f, 14.0f, 20.0f);
+    head->setGap(12.0f);
+    head->setAlignItems(a::AlignItems::CENTER);
+    head->setAccentStrip(vk::kTeal, true);
+    head->addView(vk::makeIconTile("users", vk::kTeal, 42.0f));
+    auto* ht = new a::Box(a::Axis::COLUMN);
+    ht->setGrow(1.0f);
+    ht->setGap(2.0f);
+    ht->addView(vk::makeKicker("PLAYERS & FRIENDS", vk::kTeal));
+    playersSummaryLabel_ = vk::makeTitle("Not loaded", 18.0f, vk::kInk);
+    ht->addView(playersSummaryLabel_);
+    playersStatus_ = vk::makeLabel("Press Refresh players to load the players online on the backend.", 12.0f, vk::kInkSoft, true);
+    ht->addView(playersStatus_);
+    head->addView(ht);
+    page->addView(head);
+
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    playersList_ = new a::Box(a::Axis::COLUMN);
+    playersList_->setGap(8.0f);
+    playersList_->setPadding(0.0f, 2.0f, 0.0f, 2.0f);
+    scroll->setContentView(playersList_);
+    page->addView(scroll);
+
+    auto* footer = new a::Box(a::Axis::ROW);
+    footer->setGap(10.0f);
+    playersRefreshBtn_ = new vk::AuroraButton("Refresh players", true, "refresh", 44.0f);
+    playersRefreshBtn_->setGrow(1.0f);
+    playersRefreshBtn_->registerClickAction([this](a::View*) {
+        startPlayersFetch(true);
+        return true;
+    });
+    footer->addView(playersRefreshBtn_);
+    auto* serverBtn = new vk::AuroraButton("Game server", false, "server", 44.0f);
+    serverBtn->setWidth(190.0f);
+    serverBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_GAMESERVER);
+        focusLanding(PAGE_GAMESERVER);
+        return true;
+    });
+    footer->addView(serverBtn);
+    auto* backBtn = new vk::AuroraButton("Back", false, nullptr, 44.0f);
+    backBtn->setWidth(128.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_PLAY);
+        focusLanding(PAGE_PLAY);
+        return true;
+    });
+    footer->addView(backBtn);
+    page->addView(footer);
+    return page;
+}
+
+void AlkuoneActivity::startPlayersFetch(bool announce) {
+    if (playersBusy_ || isEpicMode(config_)) {
+        return;
+    }
+    if (!netConnected()) {
+        playersError_ = "No connection";
+        if (announce) {
+            cu::notify("Offline: connect Wi-Fi to load the players", cu::Toast::Info);
+        }
+        refreshPlayersPage();
+        return;
+    }
+    playersBusy_ = true;
+    playersError_.clear();
+    if (announce) {
+        addLog(LogSource::BACKEND, "Players: refresh requested");
+    }
+    refreshPlayersPage();
+    const Config cfg = config_;
+    auto alive = root_->aliveToken();
+    a::async([this, alive, cfg]() {
+        PlayersList res = mcpPlayers(cfg);
+        a::sync([this, alive, res]() {
+            if (alive.expired()) {
+                return;
+            }
+            playersBusy_ = false;
+            playersFetched_ = true;
+            players_ = res;
+            if (res.ok) {
+                playersError_.clear();
+            } else if (res.unsupported) {
+                playersError_.clear();
+            } else {
+                playersError_ = res.error.empty() ? std::string("Cannot load the players") : res.error;
+            }
+            addLog(LogSource::BACKEND, res.ok ? ("Players online: " + std::to_string(res.players.size()))
+                                              : ("Players: " + (res.unsupported ? std::string("not provided by the backend") : playersError_)));
+            refreshPlayersPage();
+        });
+    });
+}
+
+void AlkuoneActivity::refreshPlayersPage() {
+    if (page_ != PAGE_PLAYERS) {
+        return;
+    }
+    if (playersSummaryLabel_ != nullptr) {
+        if (playersBusy_) {
+            playersSummaryLabel_->setText("Loading players...");
+        } else if (players_.ok) {
+            playersSummaryLabel_->setText(std::to_string(players_.players.size()) +
+                                          (players_.players.size() == 1 ? " player" : " players") + " on the backend");
+        } else {
+            playersSummaryLabel_->setText("No players loaded");
+        }
+    }
+    std::string status;
+    NVGcolor statusColor = vk::kInkSoft;
+    const bool offline = !netConnected();
+    if (playersBusy_) {
+        status = "Loading the players online from the backend...";
+        statusColor = vk::kIce;
+    } else if (!playersError_.empty()) {
+        status = "Error: " + playersError_ + (offline ? "" : " · Press Refresh players to try again.");
+        statusColor = vk::kCoral;
+    } else if (players_.unsupported) {
+        status = "This backend does not expose the players list.";
+        statusColor = vk::kAmber;
+    } else if (players_.ok) {
+        status = "Loaded from the backend · names and states refresh on demand";
+        statusColor = vk::kTeal;
+    } else if (offline) {
+        status = "Offline · connect Wi-Fi to load the players from the backend.";
+        statusColor = vk::kAmber;
+    } else {
+        status = "Press Refresh players to load the players online on the backend.";
+    }
+    if (playersStatus_ != nullptr) {
+        playersStatus_->setText(status);
+        playersStatus_->setTextColor(statusColor);
+    }
+    if (playersRefreshBtn_ != nullptr) {
+        playersRefreshBtn_->setText(playersBusy_ ? "Loading..." : "Refresh players");
+    }
+    if (playersList_ == nullptr) {
+        return;
+    }
+    std::string sig = std::string(playersBusy_ ? "b" : "-") + (players_.ok ? "o" : "-") +
+                      (players_.unsupported ? "u" : "-") + "|" + playersError_ + "|" + (offline ? "1" : "0");
+    for (const auto& p : players_.players) {
+        sig += "|" + p.name + ":" + p.state + ":" + std::to_string(p.level) + ":" + p.platform;
+    }
+    if (sig == playersSig_) {
+        return;
+    }
+    playersSig_ = sig;
+    playersList_->clearViews(true);
+
+    auto addEmptyCard = [this](const char* kicker, const char* title, const std::string& body,
+                               const std::vector<std::string>& lines) {
+        auto* card = new vk::Panel(12.0f, false, a::Axis::COLUMN);
+        card->setAlignItems(a::AlignItems::CENTER);
+        card->setJustifyContent(a::JustifyContent::CENTER);
+        card->setPadding(20.0f, 26.0f, 20.0f, 26.0f);
+        card->setGap(6.0f);
+        card->addView(vk::makeKicker(kicker, vk::kTeal));
+        card->addView(vk::makeDisplay(title, 26.0f, vk::kInk));
+        auto* b = vk::makeLabel(body, 12.5f, vk::kInkSoft);
+        b->setLineHeight(1.35f);
+        card->addView(b);
+        for (const auto& line : lines) {
+            auto* l = vk::makeLabel(line, 11.5f, vk::kInkMuted);
+            l->setLineHeight(1.3f);
+            card->addView(l);
+        }
+        playersList_->addView(card);
+    };
+
+    if (!players_.ok || players_.players.empty()) {
+        if (playersBusy_) {
+            addEmptyCard("PLAYERS & FRIENDS", "LOADING PLAYERS",
+                         "Reading the players online from the backend...", {});
+        } else if (players_.unsupported) {
+            addEmptyCard("PLAYERS NOT PROVIDED", "NO PLAYER LIST",
+                         "This backend does not expose the players route yet.",
+                         { "Expected API on the local backend:",
+                           "GET /api/players with a list of {\"name\": \"...\", \"state\": \"online|in_lobby|in_match|away\", \"level\": 12, \"platform\": \"Switch\"}." });
+        } else if (!playersError_.empty()) {
+            addEmptyCard("PLAYERS & FRIENDS", "CANNOT LOAD PLAYERS",
+                         offline ? "Connect the Switch to Wi-Fi and start the backend, then press Refresh players."
+                                 : (playersError_ + "\nPress Refresh players to try again."),
+                         { "The backend lists its online players on GET /api/players." });
+        } else if (players_.ok) {
+            addEmptyCard("PLAYERS & FRIENDS", "NOBODY ONLINE",
+                         "No player is connected to the backend right now.",
+                         { "Press Refresh players after a match starts or a friend joins." });
+        } else {
+            addEmptyCard("PLAYERS & FRIENDS", "NO PLAYERS YET",
+                         offline ? "Connect the Switch to Wi-Fi to load the players."
+                                 : "Press Refresh players to load the players online on the backend.",
+                         { "Each player is shown with their name, their state and their level." });
+        }
+        return;
+    }
+
+    for (const auto& p : players_.players) {
+        NVGcolor accent = vk::kTeal;
+        if (p.state == "in match") {
+            accent = vk::kGold;
+        } else if (p.state == "in lobby") {
+            accent = vk::kIce;
+        } else if (p.state == "away") {
+            accent = vk::kAmber;
+        } else if (p.state == "offline") {
+            accent = vk::kInkMuted;
+        }
+        auto* card = new vk::Panel(10.0f, false, a::Axis::ROW);
+        card->setPadding(10.0f, 16.0f, 10.0f, 16.0f);
+        card->setGap(12.0f);
+        card->setAlignItems(a::AlignItems::CENTER);
+        card->setAccentStrip(accent, true);
+        card->addView(vk::makeIconTile("user", accent, 36.0f));
+        auto* col = new a::Box(a::Axis::COLUMN);
+        col->setGrow(1.0f);
+        col->setGap(2.0f);
+        col->addView(vk::makeTitle(p.name, 16.0f, vk::kInk));
+        std::string detail;
+        if (p.level > 0) {
+            detail += "Level " + std::to_string(p.level);
+        }
+        if (!p.platform.empty()) {
+            if (!detail.empty()) {
+                detail += " · ";
+            }
+            detail += p.platform;
+        }
+        if (detail.empty()) {
+            detail = "Connected to the local backend";
+        }
+        col->addView(vk::makeLabel(detail, 11.5f, vk::kInkSoft, true));
+        card->addView(col);
+        std::string label;
+        for (char c : p.state) {
+            label += c;
+        }
+        if (!label.empty()) {
+            label[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(label[0])));
+        } else {
+            label = "Online";
+        }
+        card->addView(new vk::StatusPill(label, accent));
+        playersList_->addView(card);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// v1.1.0: Screenshot gallery
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildGalleryPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+    page->setGap(10.0f);
+
+    auto* head = new vk::Panel(12.0f, false, a::Axis::ROW);
+    head->setPadding(14.0f, 20.0f, 14.0f, 20.0f);
+    head->setGap(12.0f);
+    head->setAlignItems(a::AlignItems::CENTER);
+    head->setAccentStrip(vk::kIce, true);
+    head->addView(vk::makeIconTile("shelf", vk::kIce, 42.0f));
+    auto* ht = new a::Box(a::Axis::COLUMN);
+    ht->setGrow(1.0f);
+    ht->setGap(2.0f);
+    ht->addView(vk::makeKicker("SCREENSHOT GALLERY", vk::kIce));
+    gallerySummary_ = vk::makeTitle("No screenshots", 18.0f, vk::kInk);
+    ht->addView(gallerySummary_);
+    galleryStatus_ = vk::makeLabel("Press Capture screenshot to save a picture of this screen on the SD card.", 12.0f,
+                                   vk::kInkSoft, true);
+    ht->addView(galleryStatus_);
+    head->addView(ht);
+    page->addView(head);
+
+    galleryPreviewCard_ = new vk::Panel(10.0f, false, a::Axis::ROW);
+    galleryPreviewCard_->setPadding(12.0f, 16.0f, 12.0f, 16.0f);
+    galleryPreviewCard_->setGap(14.0f);
+    galleryPreviewCard_->setAlignItems(a::AlignItems::CENTER);
+    galleryPreviewCard_->setAccentStrip(vk::kGold, true);
+    galleryPreviewImg_ = new vk::RoundedImage();
+    galleryPreviewImg_->setWidth(420.0f);
+    galleryPreviewImg_->setHeight(236.0f);
+    galleryPreviewImg_->setCornerRadius(8.0f);
+    galleryPreviewImg_->setScalingType(a::ImageScalingType::FILL);
+    galleryPreviewImg_->setRing(vk::kLine, vk::kLine, 1.0f);
+    galleryPreviewCard_->addView(galleryPreviewImg_);
+    auto* pvCol = new a::Box(a::Axis::COLUMN);
+    pvCol->setGrow(1.0f);
+    pvCol->setGap(6.0f);
+    pvCol->addView(vk::makeKicker("PREVIEW", vk::kGold));
+    galleryPreviewInfo_ = vk::makeLabel("", 13.0f, vk::kInk);
+    galleryPreviewInfo_->setLineHeight(1.3f);
+    galleryPreviewInfo_->setGrow(1.0f);
+    pvCol->addView(galleryPreviewInfo_);
+    galleryPreviewClose_ = new vk::AuroraButton("Close preview", false, nullptr, 38.0f);
+    galleryPreviewClose_->setWidth(190.0f);
+    galleryPreviewClose_->registerClickAction([this](a::View*) {
+        galleryPreviewName_.clear();
+        galleryShownPreview_.clear();
+        refreshGalleryPage();
+        return true;
+    });
+    pvCol->addView(galleryPreviewClose_);
+    galleryPreviewCard_->addView(pvCol);
+    galleryPreviewCard_->setVisibility(a::Visibility::GONE);
+    page->addView(galleryPreviewCard_);
+
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    galleryList_ = new a::Box(a::Axis::COLUMN);
+    galleryList_->setGap(8.0f);
+    galleryList_->setPadding(0.0f, 2.0f, 0.0f, 2.0f);
+    scroll->setContentView(galleryList_);
+    page->addView(scroll);
+
+    auto* footer = new a::Box(a::Axis::ROW);
+    footer->setGap(10.0f);
+    galleryCaptureBtn_ = new vk::AuroraButton("Capture screenshot", true, "shelf", 44.0f);
+    galleryCaptureBtn_->setGrow(1.0f);
+    galleryCaptureBtn_->registerClickAction([this](a::View*) {
+        startCaptureScreenshot();
+        return true;
+    });
+    footer->addView(galleryCaptureBtn_);
+    galleryRefreshBtn_ = new vk::AuroraButton("Refresh", false, "refresh", 44.0f);
+    galleryRefreshBtn_->setWidth(160.0f);
+    galleryRefreshBtn_->registerClickAction([this](a::View*) {
+        galleryError_.clear();
+        galleryNotice_.clear();
+        refreshGalleryPage();
+        return true;
+    });
+    footer->addView(galleryRefreshBtn_);
+    auto* backBtn = new vk::AuroraButton("Back", false, nullptr, 44.0f);
+    backBtn->setWidth(128.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_PLAY);
+        focusLanding(PAGE_PLAY);
+        return true;
+    });
+    footer->addView(backBtn);
+    page->addView(footer);
+    return page;
+}
+
+void AlkuoneActivity::startCaptureScreenshot() {
+    if (galleryCapturing_) {
+        return;
+    }
+    galleryCapturing_ = true;
+    galleryError_.clear();
+    galleryNotice_.clear();
+    refreshGalleryPage();
+    auto alive = root_->aliveToken();
+    a::async([this, alive]() {
+        std::string name;
+        std::string err;
+        const bool ok = gallery::captureScreen(name, err);
+        a::sync([this, alive, ok, name, err]() {
+            if (alive.expired()) {
+                return;
+            }
+            galleryCapturing_ = false;
+            if (ok) {
+                galleryNotice_ = "Screenshot saved: " + name;
+                galleryPreviewName_ = name;
+                galleryShownPreview_.clear();
+                cu::notify("Screenshot saved: " + name, cu::Toast::Done);
+            } else {
+                galleryError_ = err;
+                addLog(LogSource::LAUNCHER, "Screenshot failed: " + err);
+                cu::error("Screenshots", err);
+            }
+            refreshGalleryPage();
+        });
+    });
+}
+
+void AlkuoneActivity::selectScreenshot(const std::string& name) {
+    galleryPreviewName_ = name;
+    galleryNotice_.clear();
+    galleryError_.clear();
+    refreshGalleryPage();
+}
+
+void AlkuoneActivity::deleteScreenshot(const std::string& name) {
+    bool removed = false;
+    for (const auto& c : galleryCaptures_) {
+        if (c.name == name) {
+            removed = gallery::deleteCapture(c);
+            break;
+        }
+    }
+    if (removed) {
+        if (galleryPreviewName_ == name) {
+            galleryPreviewName_.clear();
+            galleryShownPreview_.clear();
+        }
+        galleryNotice_ = "Screenshot deleted: " + name;
+        galleryError_.clear();
+        cu::notify("Screenshot deleted", cu::Toast::Done);
+    } else {
+        galleryError_ = "Cannot delete " + name + " from the SD card.";
+        cu::error("Screenshots", galleryError_);
+    }
+    refreshGalleryPage();
+}
+
+void AlkuoneActivity::refreshGalleryPage() {
+    if (page_ != PAGE_GALLERY) {
+        return;
+    }
+    galleryCaptures_ = gallery::listCaptures();
+    const gallery::Capture* preview = nullptr;
+    for (const auto& c : galleryCaptures_) {
+        if (c.name == galleryPreviewName_) {
+            preview = &c;
+            break;
+        }
+    }
+    if (preview == nullptr) {
+        galleryPreviewName_.clear();
+        galleryShownPreview_.clear();
+    }
+    long long totalBytes = 0;
+    for (const auto& c : galleryCaptures_) {
+        totalBytes += c.bytes;
+    }
+    if (gallerySummary_ != nullptr) {
+        if (galleryCaptures_.empty()) {
+            gallerySummary_->setText("No screenshots");
+        } else {
+            gallerySummary_->setText(std::to_string(galleryCaptures_.size()) +
+                                     (galleryCaptures_.size() == 1 ? " screenshot" : " screenshots") + " · " +
+                                     formatBytes(totalBytes) + " on the SD card");
+        }
+    }
+    std::string status;
+    NVGcolor statusColor = vk::kInkSoft;
+    if (galleryCapturing_) {
+        status = "Capturing the screen...";
+        statusColor = vk::kIce;
+    } else if (!galleryError_.empty()) {
+        status = "Error: " + galleryError_;
+        statusColor = vk::kCoral;
+    } else if (!galleryNotice_.empty()) {
+        status = galleryNotice_;
+        statusColor = vk::kTeal;
+    } else if (galleryCaptures_.empty()) {
+        status = "Press Capture screenshot to save a picture of this screen on the SD card.";
+    } else {
+        status = "Saved in sdmc:/switch/Alkuone/screenshots · View opens a preview, Delete asks for confirmation";
+    }
+    if (galleryStatus_ != nullptr) {
+        galleryStatus_->setText(status);
+        galleryStatus_->setTextColor(statusColor);
+    }
+    if (galleryCaptureBtn_ != nullptr) {
+        galleryCaptureBtn_->setText(galleryCapturing_ ? "Capturing..." : "Capture screenshot");
+    }
+    if (galleryPreviewCard_ != nullptr && galleryPreviewImg_ != nullptr && galleryPreviewInfo_ != nullptr) {
+        const bool show = preview != nullptr;
+        galleryPreviewCard_->setVisibility(show ? a::Visibility::VISIBLE : a::Visibility::GONE);
+        if (show) {
+            if (galleryShownPreview_ != preview->name) {
+                galleryShownPreview_ = preview->name;
+                galleryPreviewImg_->setImageFromFile(preview->path);
+            }
+            galleryPreviewInfo_->setText(preview->name + "\nSaved " + preview->date + " · " + formatBytes(preview->bytes) +
+                                         "\nsdmc:/switch/Alkuone/screenshots/" + preview->name);
+        }
+    }
+    if (galleryList_ == nullptr) {
+        return;
+    }
+    std::string sig = std::string(galleryCapturing_ ? "c" : "-") + (galleryCapturing_ ? "1" : "0") + "|" +
+                      galleryError_ + "|" + galleryPreviewName_;
+    for (const auto& c : galleryCaptures_) {
+        sig += "|" + c.name + ":" + std::to_string(c.bytes);
+    }
+    if (sig == gallerySig_) {
+        return;
+    }
+    gallerySig_ = sig;
+    galleryList_->clearViews(true);
+
+    if (galleryCaptures_.empty()) {
+        auto* card = new vk::Panel(12.0f, false, a::Axis::COLUMN);
+        card->setAlignItems(a::AlignItems::CENTER);
+        card->setJustifyContent(a::JustifyContent::CENTER);
+        card->setPadding(20.0f, 26.0f, 20.0f, 26.0f);
+        card->setGap(6.0f);
+        card->addView(vk::makeKicker("SCREENSHOTS", vk::kIce));
+        card->addView(vk::makeDisplay(galleryCapturing_ ? "CAPTURING..." : "NO SCREENSHOTS YET", 26.0f, vk::kInk));
+        auto* b = vk::makeLabel(galleryCapturing_ ? "Saving a picture of the current screen on the SD card."
+                                                  : "Press Capture screenshot to save a picture of this screen on the SD card.",
+                                12.5f, vk::kInkSoft);
+        b->setLineHeight(1.35f);
+        card->addView(b);
+        auto* l = vk::makeLabel("Files are stored in sdmc:/switch/Alkuone/screenshots as JPEG.", 11.5f, vk::kInkMuted);
+        l->setLineHeight(1.3f);
+        card->addView(l);
+        galleryList_->addView(card);
+        return;
+    }
+
+    for (const auto& c : galleryCaptures_) {
+        auto* card = new vk::Panel(10.0f, true, a::Axis::ROW);
+        card->setPadding(10.0f, 14.0f, 10.0f, 14.0f);
+        card->setGap(14.0f);
+        card->setAlignItems(a::AlignItems::CENTER);
+        card->setAccentStrip(galleryPreviewName_ == c.name ? vk::kGold : vk::kIce, true);
+        auto* thumb = new vk::RoundedImage();
+        thumb->setWidth(176.0f);
+        thumb->setHeight(99.0f);
+        thumb->setCornerRadius(6.0f);
+        thumb->setScalingType(a::ImageScalingType::FILL);
+        thumb->setRing(vk::kLine, vk::kLine, 1.0f);
+        thumb->setImageFromFileAsync(c.path);
+        card->addView(thumb);
+        auto* col = new a::Box(a::Axis::COLUMN);
+        col->setGrow(1.0f);
+        col->setGap(3.0f);
+        col->addView(vk::makeTitle(c.name, 15.0f, vk::kInk));
+        col->addView(vk::makeLabel("Saved " + c.date + " · " + formatBytes(c.bytes), 12.0f, vk::kInkSoft, true));
+        col->addView(vk::makeLabel(galleryPreviewName_ == c.name ? "Showing in the preview above" : "JPEG · SD card",
+                                   11.0f, vk::kInkMuted, true));
+        card->addView(col);
+        const std::string name = c.name;
+        const bool viewing = galleryPreviewName_ == c.name;
+        auto* viewBtn = new vk::AuroraButton(viewing ? "Viewing" : "View", !viewing, "eye", 36.0f);
+        viewBtn->setWidth(140.0f);
+        viewBtn->registerClickAction([this, name](a::View*) {
+            selectScreenshot(name);
+            return true;
+        });
+        card->addView(viewBtn);
+        auto* delBtn = new vk::AuroraButton("Delete", false, "trash", 36.0f);
+        delBtn->setWidth(140.0f);
+        delBtn->registerClickAction([this, name](a::View*) {
+            auto alive = root_->aliveToken();
+            cu::confirm_danger("Delete " + name + " from the SD card? This cannot be undone.", "Delete screenshot",
+                               [this, alive, name]() {
+                                   if (alive.expired()) {
+                                       return;
+                                   }
+                                   deleteScreenshot(name);
+                               });
+            return true;
+        });
+        card->addView(delBtn);
+        galleryList_->addView(card);
+    }
 }
 
 } // namespace alkuone

@@ -27,6 +27,7 @@ constexpr const char* kGameServerStop = "/api/game-server/stop";
 constexpr const char* kGameServerRestart = "/api/game-server/restart";
 constexpr const char* kBotsPresets = "/api/bots/presets";
 constexpr const char* kBotsApply = "/api/bots/presets/apply";
+constexpr const char* kPlayers = "/api/players";
 constexpr const char* kMcp = "/mcp";
 constexpr const char* kRoot = "/";
 constexpr const char* kVersionCheck = "/fortnite/api/v2/versioncheck/Windows";
@@ -135,6 +136,21 @@ struct BotsPresets {
     std::vector<BotPreset> presets;
 };
 
+// Player online on the backend (Players & friends page).
+struct OnlinePlayer {
+    std::string name;
+    std::string state = "online"; // online, in lobby, in match, away, offline or the backend value
+    int level = 0;
+    std::string platform;
+};
+
+struct PlayersList {
+    bool ok = false;
+    bool unsupported = false; // backend has no players route (HTTP 404/501)
+    std::string error;
+    std::vector<OnlinePlayer> players;
+};
+
 // Active backend endpoint (derived from config_.serverIp / backendPort / apiKey).
 McpEndpoint configEndpoint(const Config& cfg);
 // Endpoint of a saved backend slot.
@@ -166,6 +182,9 @@ GameServerAction mcpGameServerAction(const Config& cfg, const std::string& actio
 // POST /api/bots/presets/apply (body {"id": "<preset>"}).
 BotsPresets mcpBotsPresets(const Config& cfg);
 bool mcpBotsApply(const Config& cfg, const std::string& id, std::string& activeId, std::string& error);
+
+// Online players: GET /api/players -> list of {name, state, level, platform}.
+PlayersList mcpPlayers(const Config& cfg);
 
 // Raw MCP JSON-RPC client (POST /mcp), with auth headers from the endpoint.
 class McpClient {

@@ -35,7 +35,12 @@ PROFILE card on Play (amber strip, avatar, name, last played date and games
 launched, Play again button), the password state line on the Profile page, the
 Navigation sounds row in Settings, the Start with Play button on the Game
 server page, and a lighter page transition (18 px slide, 8 px lift, fade in
-0.18 s).
+0.18 s). Version 1.1.0 adds the Players online page (teal accent, player cards
+with a coloured state pill and a Refresh players footer), the Screenshots page
+(blue accent cards with 176x99 thumbnails, View / Delete buttons, a gold-strip
+preview card with a 420x236 image and Close preview, Capture screenshot and
+Refresh in the footer) and the Local API / API address rows in Settings
+(teal accent, On/Off label).
 A solid, console-grade dark UI with the Fortnite identity (Burbank display face,
 gold PLAY button, emblem).
 

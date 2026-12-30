@@ -15,6 +15,7 @@
 #include "backend.hpp"
 #include "config.hpp"
 #include "epic.hpp"
+#include "gallery.hpp"
 #include "logger.hpp"
 #include "mcp.hpp"
 #include "ota.hpp"
@@ -42,7 +43,7 @@ class AlkuoneActivity : public aurore::Activity {
 
   private:
     static constexpr int kNavCount  = 7;
-    static constexpr int kPageCount = 23;
+    static constexpr int kPageCount = 25;
     enum Page {
         PAGE_PLAY = 0,
         PAGE_SERVERS,
@@ -67,6 +68,8 @@ class AlkuoneActivity : public aurore::Activity {
         PAGE_PROFILES,
         PAGE_GAMESERVER,
         PAGE_BOTPRESETS,
+        PAGE_PLAYERS,
+        PAGE_GALLERY,
     };
 
     aurore::Box* buildMainLayout();
@@ -98,6 +101,8 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* buildProfilesPage();
     aurore::Box* buildGameServerPage();
     aurore::Box* buildBotPresetsPage();
+    aurore::Box* buildPlayersPage();
+    aurore::Box* buildGalleryPage();
     aurore::Box* buildWizard();
 
     aurore::Box* makeServerCard(const BackendInfo& info, bool forBackendPage);
@@ -140,6 +145,8 @@ class AlkuoneActivity : public aurore::Activity {
     void refreshProfilesPage();
     void refreshGameServerPage();
     void refreshBotPresetsPage();
+    void refreshPlayersPage();
+    void refreshGalleryPage();
     void refreshWizard();
     void openSelfCheck();
     void openRepair();
@@ -174,6 +181,20 @@ class AlkuoneActivity : public aurore::Activity {
     // Bot difficulty presets (v0.9.0)
     void startBotsFetch(bool announce);
     void startBotsApply(const std::string& id);
+
+    // Players online (v1.1.0)
+    void startPlayersFetch(bool announce);
+
+    // Screenshot gallery (v1.1.0)
+    void startCaptureScreenshot();
+    void selectScreenshot(const std::string& name);
+    void deleteScreenshot(const std::string& name);
+
+    // Local API on the LAN (v1.1.0)
+    void toggleLocalApi();
+    void showLocalApiInfo();
+    void publishLocalApiState();
+    std::string localApiAddressText() const;
     std::string pageTimesText() const;
     void exportDiagnostics();
     void clearKeyartCache();
@@ -486,6 +507,8 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Label* cfgRepo_ = nullptr;
     aurore::Label* cfgMotion_ = nullptr;
     aurore::Label* cfgSound_ = nullptr;
+    aurore::Label* cfgApi_ = nullptr;
+    aurore::Label* cfgApiAddr_ = nullptr;
     aurore::Label* cfgFastest_ = nullptr;
 
     // Patches / Internal files page
@@ -641,6 +664,42 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Label* botsStatus_ = nullptr;
     aurore::Box* botsList_ = nullptr;
     vk::AuroraButton* botsRefreshBtn_ = nullptr;
+
+    // Players online page (v1.1.0)
+    PlayersList players_;
+    bool playersBusy_ = false;
+    bool playersFetched_ = false;
+    std::string playersError_;
+    std::string playersSummary_;
+    std::string playersSig_ = "\x01";
+    aurore::Label* playersSummaryLabel_ = nullptr;
+    aurore::Label* playersStatus_ = nullptr;
+    aurore::Box* playersList_ = nullptr;
+    vk::AuroraButton* playersRefreshBtn_ = nullptr;
+
+    // Screenshot gallery page (v1.1.0)
+    std::vector<gallery::Capture> galleryCaptures_;
+    bool galleryBusy_ = false;
+    bool galleryCapturing_ = false;
+    std::string galleryError_;
+    std::string galleryNotice_;
+    std::string galleryPreviewName_;
+    std::string gallerySig_ = "\x01";
+    std::string galleryShownPreview_;
+    aurore::Label* gallerySummary_ = nullptr;
+    aurore::Label* galleryStatus_ = nullptr;
+    vk::Panel* galleryPreviewCard_ = nullptr;
+    vk::RoundedImage* galleryPreviewImg_ = nullptr;
+    aurore::Label* galleryPreviewInfo_ = nullptr;
+    vk::AuroraButton* galleryPreviewClose_ = nullptr;
+    aurore::Box* galleryList_ = nullptr;
+    vk::AuroraButton* galleryCaptureBtn_ = nullptr;
+    vk::AuroraButton* galleryRefreshBtn_ = nullptr;
+
+    // Local API state helpers (v1.1.0)
+    std::string localApiSig_;
+    std::atomic<bool> launchRunningFlag_{ false };
+    std::atomic<bool> profileLockedFlag_{ false };
 
     // Version picker page
     aurore::Box* versionsList_ = nullptr;
