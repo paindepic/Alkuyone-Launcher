@@ -1,9 +1,12 @@
 # Alkuone — plan (Nintendo Switch version of Reboot Launcher)
 
-Status: **v0.4.0** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
-Graphite style: solid panels, shadows, blurred lobby backdrop, Burbank titles,
-per-section colour accents, controller shortcuts X/Y/L/R and quick-search page,
-per-page refresh, parallel LAN port probing),
+Status: **v0.4.1 (v0.5.0 beta)** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
+Graphite style: solid panels, shadows, Burbank titles, per-section colour
+accents, official Fortnite season key art per build cached on the SD card
+(`data/images`, none in the binary), 60 fps shared-clock motion with page
+slide/fade, card lift, readable nav focus, busy pulse, spinner and a Reduced
+motion setting, controller shortcuts X/Y/L/R and quick-search page, per-page
+refresh, parallel LAN port probing),
 English-only interface, explicit account choice at first run and on the Play
 page (Epic Games account with QR code sign-in + exchange code on the official
 servers, or local account on a private Reboot server with switchable

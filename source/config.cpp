@@ -178,6 +178,8 @@ bool Config::load() {
             if (!value.empty()) {
                 avatar = value;
             }
+        } else if (key == "reduce_motion") {
+            reduceMotion = parseBool(value);
         } else if (key == "lobby") {
             if (!value.empty()) {
                 // Migrate the old Alcyone file name to Alkuone.
@@ -261,6 +263,8 @@ bool Config::save() const {
     text += "game_server_port=" + std::to_string(gameServerPort) + "\n";
     text += "avatar=" + avatar + "\n";
     text += "lobby=" + lobby + "\n";
+    text += "# Cut page, keyart, lift, pulse and spinner animations.\n";
+    text += "reduce_motion=" + std::string(reduceMotion ? "true" : "false") + "\n";
     return writeFile(kConfigPath, text);
 }
 

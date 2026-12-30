@@ -6,8 +6,11 @@ Version 0.3.0 made the interface English-only, added the Epic Games account / lo
 account choice with QR sign-in and per-section accents. Version 0.4.0 adds the Shop
 section (local account only), backend slots with health checks and MCP tool
 discovery on the Backend page, local game servers with Play target selection on the
-Servers page, and the unified MCP/API layer. A solid, console-grade
-dark UI with the Fortnite identity (Burbank display face, gold PLAY button, emblem).
+Servers page, and the unified MCP/API layer. Version 0.4.1 (v0.5.0 beta) dresses
+every build with official Fortnite season key art (SD-card cache, no image in the
+binary) and adds a shared-clock motion system with a Reduced motion setting.
+A solid, console-grade dark UI with the Fortnite identity (Burbank display face,
+gold PLAY button, emblem).
 
 ## Direction
 
@@ -59,24 +62,54 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
   opacity, a left-to-right scrim (`rgba(7,11,17,236)` → `132`), top and bottom
   vignettes, a soft blue rim light top-right and the Alkuone emblem watermark
   bottom-right at 5 % opacity. Fully static.
+- **Season key art** (`source/artwork.cpp`, `data/images`): 31 official Fortnite
+  season key arts (one per season of the 4.3.0–40.40 version list, 10.40 = Season X
+  by default). The NRO carries none of them: at first launch the launcher downloads
+  `<season>.jpg` (official 1600×900 key art) and `<season>.bg.jpg` (pre-blurred
+  320×180) from the `assets/keyart` folder of the GitHub repository into
+  `sdmc:/switch/Alkuone/data/images`. A season whose download fails gets a
+  `.failed` marker (never retried in a loop), the pass stops after 3 failed seasons
+  in a row, offline launches skip it, and a missing image falls back to a dark
+  gradient tinted with the season colour. Both Play and the version list show the
+  key art blurred, darkened and faded to black under the season title, cropped
+  cover-fit (never stretched).
 - **Panel** (`Panel`, `paintPanel`): opaque `#151E2B → #111823` body, soft
   drop shadow drawn with `nvgBoxGradient` (blur 18, offset 6, growing on focus),
   1 px `#2B3B51` border blending to blue on focus, 1 px top highlight, optional
-  3 px accent strip on server cards. Radii: 12 hero/onboarding, 10 sections and
-  rows, 8 compact rows and controls.
+  3 px accent strip on server cards. `Panel::setKeyart` adds the key art
+  background with a crossfade between the previous and current season, dark
+  scrims (uniform dim, left text-column fade, bottom fade to black, light top
+  shade) so text stays readable on every art. Radii: 12 hero/onboarding and
+  version cards, 10 sections and rows, 8 compact rows and controls.
 - **Sidebar**: opaque rail `#0E141D → #090D14`, 1 px right hairline and a faint
   cast shadow on the content side.
 
 ## Focus and motion
 
+- **One frame clock** (`vk::beginFrame`, fed once per Aurore run-loop iteration):
+  a single clamped delta time drives every animation. No sleeps, no per-view
+  timers; frames are requested only while something moves (`requestRedraw`).
 - Focus ring: crisp 2.2 px white core (`#F5F8FF`) with a 5 px soft blue halo,
   eased in ~150 ms (`FocusTween`); the panel border shifts to blue at the same
   time.
-- Nav item selected: translucent fill in the section accent (15 % alpha),
-  matching 1 px border and 3 px left bar, white label, brightened accent icon;
-  unselected icons use the accent mixed with muted ink.
-- No decorative animation on Switch: background and panels are static.
-  Aurore's click, modal, toast and activity transitions stay as provided.
+- Nav item selected: translucent fill in the section accent (16 % alpha),
+  matching 1 px border and 3 px left bar, white label, brightened accent icon.
+  Focused nav item: stronger accent fill (20 %), bright accent border and bar,
+  white label plus the focus ring, so the focused entry is always readable.
+- Pages appear with a short slide (26 px, cubic-out) and fade (0.22 s).
+- Cards lift 3 px with a soft shadow when focused or hovered; version cards
+  also lift when one of their version chips holds the focus.
+- Play status strip and the top-bar version pill pulse their border softly
+  while a request is in flight; the top-bar `BusySpinner` turns during the same
+  time without blocking anything. Toasts slide/fade in and out (Aurore
+  NotificationManager).
+- Key art crossfades (~0.33 s) between two seasons when moving the focus or
+  hover on the version list, and on the Play hero when the active version
+  changes.
+- **Reduced motion** (Settings row, `reduce_motion=true`): the clock delta is 0,
+  tweens snap, page transitions and key art crossfades are instant, the spinner
+  and pulse stay static, and Aurore's own transitions are cut. No animation loop
+  runs.
 
 ## Typography
 
@@ -101,11 +134,14 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
   controller hints.
 - Content padding 20/36/18/36: page title in Burbank with a 6 px section accent
   bar + version pill, hairline rule, then the page stage.
-- Home: hero panel (kicker, FORTNITE, subtitle, "ACCOUNT TYPE" switch with Epic
-  Games account / Local account, "PRIVATE SERVER / EPIC ACCOUNT" selector + scan
-  button, right column with status pill, status line, 66 px gold PLAY button and
-  ghost prepare button, bottom account row with Options / Profile), 4-column
-  status strip, recent activity list.
+- Home: hero panel over the active season key art (kicker, FORTNITE, subtitle,
+  "ACCOUNT TYPE" switch with Epic Games account / Local account, "PRIVATE
+  SERVER / EPIC ACCOUNT" selector + scan button; right column with the season
+  kicker and display title over the art, status pill, status line, 66 px gold
+  PLAY button and ghost prepare button; bottom account row with Options /
+  Profile), 4-column status strip (pulses while a request runs), recent
+  activity list. Epic mode shows the latest season; local mode follows the
+  selected Fortnite version.
 - Touch targets: every button and focusable row is at least 40–44 px high
   (primary CTAs 48–66 px).
 
@@ -131,9 +167,9 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
    panel.
 5. **Info** — emblem, wordmark, by static270, version, GPLv3 pill, short about
    panel (plain text, no marketing copy).
-6. **Settings** — 9 rows fitted for 720 px: Account type, Epic Games account,
+6. **Settings** — 10 rows fitted for 720 px: Account type, Epic Games account,
    Fortnite version, Internal files, Install folder (opens Patches & proxy),
-   Server address, Local profile, Password, OTA update.
+   Server address, Local profile, Password, Reduced motion (On/Off), OTA update.
 7. **Game options** — Fortnite version / patches, custom launch arguments, reset
    patches, back.
 8. **Patches & proxy** — five status rows with pills, install button, note.
@@ -143,8 +179,11 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
 11. **Epic Games account** — status, account, hint, sign-in well with link, code
     and 150 px QR code (`QrView`, visible while a sign-in is pending), sign
     in/out, how-it-works panel.
-12. **Fortnite version** — "All versions (auto)" + 123-version grid (44 px
-    buttons), selected state in gold.
+12. **Fortnite version** — scrolling season cards: "All versions (auto)" plus
+    one card per season (31 cards, kicker + season title + version count over
+    the season key art), with the 123 version buttons grouped in rows of 7
+    (40 px) inside their season card. Selected version in gold; focus or hover
+    lifts the card and crossfades the page key art to that season.
 13. **Search** (Y) — search field + filterable list of every page and key
     action (Switch account type, Scan the network, Test backend, Check for
     updates); A opens the page or runs the action, X edits the search, B returns
@@ -176,10 +215,17 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
 
 ## Files
 
-- `source/views.hpp` / `views.cpp`: palette, `initDisplayFont`, `paintBackdrop`,
-  `paintPanel`, `paintFocusRing`, `Shell`, `Sidebar`, `Panel`, `RoundedImage`,
-  `AuroraButton`, `NavItem`, `Dot`, `StatusPill`.
-- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its 13 pages.
+- `source/views.hpp` / `views.cpp`: palette, shared frame clock (`beginFrame`,
+  `frameTime`, `frameDelta`, `motionEnabled`, `setBusy`, `busyPulse`), key art
+  texture cache (`keyartTexture`, `clearMissingKeyart`), `initDisplayFont`,
+  `paintBackdrop`, `paintPanel`, `paintFocusRing`, `Shell`, `Sidebar`, `Panel`,
+  `RoundedImage`, `AuroraButton`, `NavItem`, `Dot`, `StatusPill`, `BusySpinner`.
+- `source/artwork.hpp` / `artwork.cpp`: 31-season catalog, version→season map,
+  SD-card cache paths and the first-launch download pass.
+- `assets/keyart/*.jpg`, `assets/keyart/bg/*.jpg`, `assets/keyart/sources.json`:
+  official key art masters and their Fandom sources, served to the console over
+  GitHub raw but never packed into the NRO.
+- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its 14 pages.
 - `resources/img/backdrops/*.jpg`: blurred lobby key art (7 selectable lobbies).
 - `resources/font/BurbankBigCondensedBold.otf`: display face.
 - `resources/img/alkuone_mark.png`, `alkuone_wordmark.png`, `icon.jpg`: emblem,

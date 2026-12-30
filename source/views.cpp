@@ -1,26 +1,132 @@
 #include "views.hpp"
 
+#include "fsutil.hpp"
+#include "paths.hpp"
+
 #include <aurore/cadran/ui/effects.hpp>
 #include <aurore/core/assets.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace alkuone::vk {
 namespace {
 
-uint64_t nowUsec() {
-    return static_cast<uint64_t>(aurore::getCPUTimeUsec());
-}
-
 int gDisplayFont = -1;
 bool gDisplayTried = false;
+
+// One animation clock for the whole app (filled once per run loop iteration).
+uint64_t gClockLast = 0;
+float gClockTime = 0.0f;
+float gClockDelta = 0.0f;
+bool gBusy = false;
+
+// SD-card key art textures, loaded on first use and kept for the app lifetime.
+std::unordered_map<std::string, int> gKeyartTex;
+std::unordered_set<std::string> gKeyartMissing;
 
 NVGcolor mixColor(NVGcolor a, NVGcolor b, float t) {
     t = std::clamp(t, 0.0f, 1.0f);
     return nvgRGBAf(a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t, a.b + (b.b - a.b) * t,
                     a.a + (b.a - a.a) * t);
+}
+
+// True when `v` is `ancestor` or one of its descendants (focus/hover lookup).
+bool viewWithin(a::View* ancestor, a::View* v) {
+    if (ancestor == nullptr) {
+        return false;
+    }
+    while (v != nullptr) {
+        if (v == ancestor) {
+            return true;
+        }
+        v = v->getParent();
+    }
+    return false;
+}
+
+// Paints a 16:9 key art texture cover-fitted inside a rounded rectangle path:
+// the picture is cropped, never stretched.
+void paintCoverImage(NVGcontext* vg, float x, float y, float w, float h, float radius, int tex,
+                     float alpha) {
+    if (tex == 0 || alpha <= 0.001f || w <= 1.0f || h <= 1.0f) {
+        return;
+    }
+    constexpr float iw = 320.0f;
+    constexpr float ih = 180.0f;
+    const float s  = std::max(w / iw, h / ih);
+    const float dw = iw * s;
+    const float dh = ih * s;
+    const float dx = x + (w - dw) * 0.5f;
+    const float dy = y + (h - dh) * 0.5f;
+    nvgSave(vg);
+    nvgGlobalAlpha(vg, std::clamp(alpha, 0.0f, 1.0f));
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, w, h, radius);
+    nvgFillPaint(vg, nvgImagePattern(vg, dx, dy, dw, dh, 0.0f, tex, 1.0f));
+    nvgFill(vg);
+    nvgRestore(vg);
+}
+
+// Fallback when a season image is not cached yet: dark tinted gradient.
+void paintTintFallback(NVGcontext* vg, float x, float y, float w, float h, float radius, NVGcolor tint) {
+    if (w <= 1.0f || h <= 1.0f) {
+        return;
+    }
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, w, h, radius);
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + w, y + h,
+                                       nvgRGBAf(tint.r * 0.40f, tint.g * 0.40f, tint.b * 0.40f, 1.0f),
+                                       nvgRGB(0x0A, 0x0E, 0x14)));
+    nvgFill(vg);
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, w, h, radius);
+    nvgFillPaint(vg, nvgRadialGradient(vg, x + w * 0.82f, y + h * 0.20f, 0.0f, std::max(w, h) * 0.58f,
+                                       nvgRGBAf(tint.r, tint.g, tint.b, 0.34f),
+                                       nvgRGBAf(tint.r, tint.g, tint.b, 0.0f)));
+    nvgFill(vg);
+}
+
+// Dark scrims over key art: overall dim, left text column fade, bottom fade
+// to black and a light top shade. Keeps text readable on every season.
+void paintKeyartScrims(NVGcontext* vg, float x, float y, float w, float h, float radius) {
+    if (w <= 1.0f || h <= 1.0f) {
+        return;
+    }
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, w, h, radius);
+    nvgFillColor(vg, nvgRGBA(6, 9, 14, 116));
+    nvgFill(vg);
+
+    // Left text column fade
+    const float split = x + w * 0.64f;
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, w, h, radius);
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, split, y, nvgRGBA(5, 8, 12, 224), nvgRGBA(5, 8, 12, 0)));
+    nvgFill(vg);
+
+    // Right edge fade (hero status column stays readable on bright art)
+    const float rightSplit = x + w * 0.62f;
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, w, h, radius);
+    nvgFillPaint(vg, nvgLinearGradient(vg, x + w, y, rightSplit, y, nvgRGBA(5, 8, 12, 190),
+                                       nvgRGBA(5, 8, 12, 0)));
+    nvgFill(vg);
+
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, w, h, radius);
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y + h * 0.35f, x, y + h, nvgRGBA(4, 7, 10, 0),
+                                       nvgRGBA(4, 7, 10, 186)));
+    nvgFill(vg);
+
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, y, w, h, radius);
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h * 0.30f, nvgRGBA(4, 6, 10, 92),
+                                       nvgRGBA(4, 6, 10, 0)));
+    nvgFill(vg);
 }
 
 // Soft shadow drawn with a box gradient: opaque near the panel edge, fading to
@@ -257,27 +363,113 @@ aurore::Box* makeIconTile(const char* iconName, NVGcolor accent, float size) {
     return tile;
 }
 
-float FocusTween::update(bool focused) {
-    const uint64_t now = nowUsec();
-    if (last == 0) {
-        last = now;
+void beginFrame() {
+    const uint64_t now = static_cast<uint64_t>(aurore::getCPUTimeUsec());
+    if (!motionEnabled()) {
+        gClockLast  = now;
+        gClockDelta = 0.0f;
+        return;
     }
-    float dt = static_cast<float>(now - last) / 1000000.0f;
+    if (gClockLast == 0) {
+        gClockLast  = now;
+        gClockDelta = 0.0f;
+        return;
+    }
+    float dt = static_cast<float>(now - gClockLast) / 1000000.0f;
+    gClockLast = now;
     if (dt < 0.0f) {
         dt = 0.0f;
     }
     if (dt > 0.05f) {
         dt = 0.05f;
     }
-    last = now;
+    gClockDelta = dt;
+    gClockTime += dt;
+}
+
+float frameTime() {
+    return gClockTime;
+}
+
+float frameDelta() {
+    return gClockDelta;
+}
+
+bool motionEnabled() {
+    return !aurore::Application::getReduceMotion();
+}
+
+void setBusy(bool busy) {
+    if (gBusy == busy) {
+        return;
+    }
+    gBusy = busy;
+    aurore::Application::requestRedraw();
+}
+
+bool isBusy() {
+    return gBusy;
+}
+
+float busyPulse() {
+    if (!gBusy) {
+        return 0.0f;
+    }
+    if (!motionEnabled()) {
+        return 1.0f;
+    }
+    return 0.5f + 0.5f * std::sin(gClockTime * 2.6f);
+}
+
+int keyartTexture(const std::string& key) {
+    if (key.empty()) {
+        return 0;
+    }
+    auto it = gKeyartTex.find(key);
+    if (it != gKeyartTex.end()) {
+        return it->second;
+    }
+    if (gKeyartMissing.find(key) != gKeyartMissing.end()) {
+        return 0;
+    }
+    NVGcontext* vg = aurore::Application::getNVGContext();
+    if (vg == nullptr) {
+        return 0;
+    }
+    const std::string path = std::string(kImageCacheDir) + "/" + key + ".bg.jpg";
+    if (!fileExists(path)) {
+        gKeyartMissing.insert(key);
+        return 0;
+    }
+    const int tex = nvgCreateImage(vg, path.c_str(), 0);
+    if (tex == 0) {
+        gKeyartMissing.insert(key);
+        return 0;
+    }
+    // Kept until the app exits (deko3d may still reference it).
+    gKeyartTex.emplace(key, tex);
+    return tex;
+}
+
+void clearMissingKeyart() {
+    gKeyartMissing.clear();
+}
+
+float FocusTween::update(bool focused) {
     const float target = focused ? 1.0f : 0.0f;
-    if (target == value) {
+    if (!motionEnabled()) {
+        value = target;
         return value;
     }
+    if (value == target) {
+        return value;
+    }
+    const float dt = frameDelta();
     value += (target - value) * (1.0f - std::exp(-dt * 18.0f));
     if (std::fabs(target - value) < 0.004f) {
         value = target;
     }
+    aurore::Application::requestRedraw();
     return value;
 }
 
@@ -334,9 +526,93 @@ void Shell::setBackdrop(const std::string& stemIn) {
     aurore::Application::requestRedraw();
 }
 
+void Shell::setKeyartScene(const std::string& key, NVGcolor tint, bool active) {
+    if (!active) {
+        if (keyartActive_) {
+            keyartActive_ = false;
+            keyartFade_   = 1.0f;
+            aurore::Application::requestRedraw();
+        }
+        return;
+    }
+    if (keyartActive_ && key == keyartKey_) {
+        keyartTint_ = tint;
+        if (keyartTex_ == 0) {
+            keyartTex_ = keyartTexture(key);
+        }
+        return;
+    }
+    const bool wasActive = keyartActive_;
+    keyartPrevTex_  = wasActive ? keyartTex_ : 0;
+    keyartKey_      = key;
+    keyartTint_     = tint;
+    keyartTex_      = keyartTexture(key);
+    keyartActive_   = true;
+    keyartFade_     = (wasActive && motionEnabled()) ? 0.0f : 1.0f;
+    aurore::Application::requestRedraw();
+}
+
+void Shell::tick() {
+    if (!keyartActive_) {
+        return;
+    }
+    if (keyartTex_ == 0) {
+        keyartTex_ = keyartTexture(keyartKey_);
+    }
+    if (keyartFade_ < 1.0f) {
+        keyartFade_ = motionEnabled() ? std::min(1.0f, keyartFade_ + frameDelta() * 3.0f) : 1.0f;
+        aurore::Application::requestRedraw();
+    }
+}
+
 void Shell::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
                  aurore::FrameContext* ctx) {
-    paintBackdrop(vg, x, y, width, height, backdropTex_, emblemTex_);
+    if (!keyartActive_) {
+        paintBackdrop(vg, x, y, width, height, backdropTex_, emblemTex_);
+    } else {
+        // Graphite ground
+        nvgBeginPath(vg);
+        nvgRect(vg, x, y, width, height);
+        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height, nvgRGB(0x0B, 0x11, 0x1A),
+                                           nvgRGB(0x07, 0x0A, 0x10)));
+        nvgFill(vg);
+
+        // Blurred season key art, cover-fitted and crossfaded
+        if (keyartTex_ != 0) {
+            paintCoverImage(vg, x, y, width, height, 0.0f, keyartTex_, 0.90f);
+        } else {
+            nvgSave(vg);
+            nvgGlobalAlpha(vg, keyartFade_);
+            paintTintFallback(vg, x, y, width, height, 0.0f, keyartTint_);
+            nvgRestore(vg);
+        }
+        if (keyartPrevTex_ != 0 && keyartFade_ < 1.0f) {
+            paintCoverImage(vg, x, y, width, height, 0.0f, keyartPrevTex_, (1.0f - keyartFade_) * 0.90f);
+        }
+
+        paintKeyartScrims(vg, x, y, width, height, 0.0f);
+
+        // Restrained blue rim light, top right
+        nvgBeginPath(vg);
+        nvgCircle(vg, x + width * 0.86f, y + height * 0.06f, width * 0.40f);
+        nvgFillPaint(vg, nvgRadialGradient(vg, x + width * 0.86f, y + height * 0.06f, 0.0f, width * 0.40f,
+                                           nvgRGBA(62, 142, 255, 30), nvgRGBA(62, 142, 255, 0)));
+        nvgFill(vg);
+
+        // Alkuone emblem watermark, bottom right
+        if (emblemTex_ != 0) {
+            const float es = height * 0.88f;
+            const float ex = x + width - es - height * 0.02f;
+            const float ey = y + height - es + height * 0.16f;
+            nvgSave(vg);
+            nvgGlobalAlpha(vg, 0.05f);
+            nvgBeginPath(vg);
+            nvgRect(vg, ex, ey, es, es);
+            nvgFillPaint(vg, nvgImagePattern(vg, ex, ey, es, es, 0.0f, emblemTex_, 1.0f));
+            nvgFill(vg);
+            nvgRestore(vg);
+        }
+    }
     aurore::Box::draw(vg, x, y, width, height, style, ctx);
 }
 
@@ -372,13 +648,119 @@ Panel::Panel(float radius, bool focusable, aurore::Axis axis)
     }
 }
 
+void Panel::setKeyart(const std::string& key, NVGcolor tint) {
+    if (this->keyartKey_ == key) {
+        this->keyartTint_ = tint;
+        if (this->keyartTex_ == 0) {
+            this->keyartTex_ = keyartTexture(key);
+        }
+        return;
+    }
+    this->keyartPrevTex_  = this->keyartTex_;
+    this->keyartKey_      = key;
+    this->keyartTint_     = tint;
+    this->keyartTex_      = keyartTexture(key);
+    this->keyartFade_     = (this->keyartTex_ != 0 && this->keyartPrevTex_ != 0 && motionEnabled()) ? 0.0f : 1.0f;
+    aurore::Application::requestRedraw();
+}
+
+void Panel::setPulse(bool enabled) {
+    if (this->pulse_ == enabled) {
+        return;
+    }
+    this->pulse_ = enabled;
+    aurore::Application::requestRedraw();
+}
+
 void Panel::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
                  aurore::FrameContext* ctx) {
-    const float f = this->focus.update(this->focusable && this->isFocused());
-    paintPanel(vg, x, y, width, height, this->radius, f);
+    const bool focused     = this->focusable && this->isFocused();
+    const bool childFocus  = this->liftOnChildFocus_ && viewWithin(this, aurore::Application::getCurrentFocus());
+    const bool hovered     = (this->focusable || this->liftOnChildFocus_) &&
+                             viewWithin(this, aurore::Application::getHoveredView());
+    const float f          = this->focus.update(focused);
+    const float liftAmount = this->lift.update(focused || childFocus || hovered);
+    const float r          = std::min(this->radius, std::min(width, height) * 0.5f);
+
+    if (!this->keyartKey_.empty() && this->keyartTex_ == 0) {
+        this->keyartTex_ = keyartTexture(this->keyartKey_);
+        if (this->keyartTex_ != 0 && this->keyartPrevTex_ == 0) {
+            this->keyartFade_ = 1.0f;
+        }
+    }
+    if (!this->keyartKey_.empty() && this->keyartFade_ < 1.0f) {
+        this->keyartFade_ = motionEnabled() ? std::min(1.0f, this->keyartFade_ + frameDelta() * 3.2f) : 1.0f;
+        aurore::Application::requestRedraw();
+    }
+
+    const float ga = std::clamp(this->getAlpha(), 0.0f, 1.0f);
+
+    nvgSave(vg);
+    if (liftAmount > 0.01f) {
+        nvgTranslate(vg, 0.0f, -3.0f * liftAmount);
+    }
+
+    nvgSave(vg);
+    nvgGlobalAlpha(vg, ga);
+    if (this->keyartKey_.empty()) {
+        paintPanel(vg, x, y, width, height, this->radius, f);
+        if (this->pulse_) {
+            const float p = busyPulse();
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, x + 0.5f, y + 0.5f, width - 1.0f, height - 1.0f, r);
+            nvgStrokeWidth(vg, 1.4f);
+            nvgStrokeColor(vg, nvgRGBAf(kAccent.r, kAccent.g, kAccent.b, 0.30f + 0.55f * p));
+            nvgStroke(vg);
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, x - 2.0f, y - 2.0f, width + 4.0f, height + 4.0f, r + 2.0f);
+            nvgStrokeWidth(vg, 2.5f);
+            nvgStrokeColor(vg, nvgRGBAf(kAccent.r, kAccent.g, kAccent.b, 0.10f + 0.18f * p));
+            nvgStroke(vg);
+        }
+    } else {
+        paintBoxShadow(vg, x, y, width, height, r, 18.0f, 6.0f + 2.0f * f + 2.0f * liftAmount,
+                       static_cast<unsigned char>(116.0f + 34.0f * f + 16.0f * liftAmount));
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x, y, width, height, r);
+        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height, nvgRGB(0x13, 0x1B, 0x26),
+                                           nvgRGB(0x0B, 0x10, 0x18)));
+        nvgFill(vg);
+        if (this->keyartTex_ != 0) {
+            paintCoverImage(vg, x, y, width, height, r, this->keyartTex_, 0.94f * ga);
+        } else if (this->keyartPrevTex_ == 0) {
+            paintTintFallback(vg, x, y, width, height, r, this->keyartTint_);
+        }
+        if (this->keyartPrevTex_ != 0 && this->keyartFade_ < 1.0f) {
+            paintCoverImage(vg, x, y, width, height, r, this->keyartPrevTex_,
+                            (1.0f - this->keyartFade_) * 0.94f * ga);
+        }
+        if (this->keyartTex_ == 0 && this->keyartPrevTex_ != 0) {
+            nvgSave(vg);
+            nvgGlobalAlpha(vg, this->keyartFade_ * ga);
+            paintTintFallback(vg, x, y, width, height, r, this->keyartTint_);
+            nvgRestore(vg);
+        }
+        paintKeyartScrims(vg, x, y, width, height, r);
+
+        const float p = this->pulse_ ? busyPulse() : 0.0f;
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x + 0.5f, y + 0.5f, width - 1.0f, height - 1.0f, r);
+        nvgStrokeWidth(vg, 1.0f);
+        nvgStrokeColor(vg, mixColor(mixColor(nvgRGB(0x2B, 0x3B, 0x51), kAccent, f), kAccent, 0.45f * p));
+        nvgStroke(vg);
+        if (this->pulse_) {
+            nvgBeginPath(vg);
+            nvgRoundedRect(vg, x - 2.0f, y - 2.0f, width + 4.0f, height + 4.0f, r + 2.0f);
+            nvgStrokeWidth(vg, 2.5f);
+            nvgStrokeColor(vg, nvgRGBAf(kAccent.r, kAccent.g, kAccent.b, 0.08f + 0.18f * p));
+            nvgStroke(vg);
+        }
+    }
+    nvgRestore(vg);
+
     if (this->hasAccent && height > 14.0f) {
         nvgSave(vg);
-        nvgScissor(vg, x, y, width, height);
+        nvgGlobalAlpha(vg, ga);
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x + 1.0f, y + 10.0f, 3.0f, height - 20.0f, 1.5f);
         nvgFillColor(vg, this->accentColor);
@@ -387,8 +769,12 @@ void Panel::draw(NVGcontext* vg, float x, float y, float width, float height, au
     }
     aurore::Box::draw(vg, x, y, width, height, style, ctx);
     if (f > 0.01f) {
-        paintFocusRing(vg, x, y, width, height, this->radius, f);
+        nvgSave(vg);
+        nvgGlobalAlpha(vg, ga);
+        paintFocusRing(vg, x, y, width, height, r, f);
+        nvgRestore(vg);
     }
+    nvgRestore(vg);
 }
 
 void RoundedImage::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
@@ -499,7 +885,10 @@ void AuroraButton::draw(NVGcontext* vg, float x, float y, float width, float hei
     }
     const float f = this->focus.update(this->isFocused());
     const float r = std::min(this->radius, height * 0.5f);
+    const float ga = std::clamp(this->getAlpha(), 0.0f, 1.0f);
 
+    nvgSave(vg);
+    nvgGlobalAlpha(vg, ga);
     if (this->primary) {
         paintBoxShadow(vg, x, y, width, height, r, 11.0f, 4.0f + 2.0f * f,
                    static_cast<unsigned char>(120.0f + 40.0f * f));
@@ -544,10 +933,14 @@ void AuroraButton::draw(NVGcontext* vg, float x, float y, float width, float hei
         nvgStrokeColor(vg, mixColor(kLine, kAccent, f));
         nvgStroke(vg);
     }
+    nvgRestore(vg);
 
     aurore::Box::draw(vg, x, y, width, height, style, ctx);
     if (f > 0.01f) {
+        nvgSave(vg);
+        nvgGlobalAlpha(vg, ga);
         paintFocusRing(vg, x, y, width, height, r, f);
+        nvgRestore(vg);
     }
 }
 
@@ -579,53 +972,77 @@ NavItem::NavItem(const char* iconName, const std::string& text, std::function<vo
     }
 }
 
+void NavItem::applyColors() {
+    const bool hot = this->selected || this->focusShown_ == 1;
+    if (this->label != nullptr) {
+        this->label->setTextColor(hot ? kInk : kInkSoft);
+    }
+    if (this->icon != nullptr) {
+        this->icon->setColor(hot ? mixColor(accent, kInk, 0.40f) : mixColor(kInkMuted, accent, 0.65f));
+    }
+}
+
 void NavItem::setSelected(bool selected) {
     if (this->selected == selected) {
         return;
     }
     this->selected = selected;
-    if (this->label != nullptr) {
-        this->label->setTextColor(selected ? kInk : kInkSoft);
-    }
-    if (this->icon != nullptr) {
-        this->icon->setColor(selected ? mixColor(accent, kInk, 0.30f) : mixColor(kInkMuted, accent, 0.65f));
-    }
+    this->applyColors();
     aurore::Application::requestRedraw();
 }
 
 void NavItem::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
                    aurore::FrameContext* ctx) {
-    if (width <= 1.0f || height <= 1.0f) {
-        return;
-    }
     const float f = this->focus.update(this->isFocused());
+    const int wantShown = f > 0.45f ? 1 : 0;
+    if (wantShown != this->focusShown_) {
+        this->focusShown_ = wantShown;
+        this->applyColors();
+    }
     const float r = 8.0f;
+
+    nvgSave(vg);
+    nvgGlobalAlpha(vg, std::clamp(this->getAlpha(), 0.0f, 1.0f));
 
     if (this->selected) {
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x, y, width, height, r);
-        nvgFillColor(vg, nvgRGBAf(accent.r, accent.g, accent.b, 0.15f));
+        nvgFillColor(vg, nvgRGBAf(accent.r, accent.g, accent.b, 0.16f));
         nvgFill(vg);
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x + 0.5f, y + 0.5f, width - 1.0f, height - 1.0f, r);
         nvgStrokeWidth(vg, 1.0f);
-        nvgStrokeColor(vg, nvgRGBAf(accent.r, accent.g, accent.b, 0.42f));
+        nvgStrokeColor(vg, nvgRGBAf(accent.r, accent.g, accent.b, 0.45f));
         nvgStroke(vg);
-
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x + 3.0f, y + (height - 22.0f) * 0.5f, 3.0f, 22.0f, 1.5f);
         nvgFillColor(vg, accent);
         nvgFill(vg);
-    } else if (f > 0.01f) {
+    }
+    if (f > 0.01f) {
+        // Stronger, readable focus: accent fill, bright border and left bar.
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x, y, width, height, r);
-        nvgFillColor(vg, nvgRGBA(255, 255, 255, static_cast<unsigned char>(11.0f * f)));
+        nvgFillColor(vg, nvgRGBAf(accent.r, accent.g, accent.b, 0.20f * f));
+        nvgFill(vg);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x + 0.5f, y + 0.5f, width - 1.0f, height - 1.0f, r);
+        nvgStrokeWidth(vg, 1.4f);
+        nvgStrokeColor(vg, nvgRGBAf(accent.r, accent.g, accent.b, 0.85f * f));
+        nvgStroke(vg);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x + 3.0f, y + (height - 22.0f) * 0.5f, 3.0f, 22.0f, 1.5f);
+        nvgFillColor(vg, nvgRGBAf(accent.r, accent.g, accent.b, f));
         nvgFill(vg);
     }
+    nvgRestore(vg);
 
     aurore::Box::draw(vg, x, y, width, height, style, ctx);
     if (f > 0.01f) {
+        nvgSave(vg);
+        nvgGlobalAlpha(vg, std::clamp(this->getAlpha(), 0.0f, 1.0f));
         paintFocusRing(vg, x, y, width, height, r, f);
+        nvgRestore(vg);
     }
 }
 
@@ -662,6 +1079,7 @@ StatusPill::StatusPill(const std::string& text, NVGcolor dotColor) : aurore::Box
     this->setBorderThickness(1.0f);
     this->setBorderColor(nvgRGBA(0x2B, 0x3B, 0x51, 255));
     this->setFocusable(false);
+    this->dotColor_ = dotColor;
     this->dot = new Dot(dotColor, 8.0f);
     this->label = makeTitle(text, 12.5f, kInk);
     this->addView(this->dot);
@@ -669,12 +1087,81 @@ StatusPill::StatusPill(const std::string& text, NVGcolor dotColor) : aurore::Box
 }
 
 void StatusPill::set(const std::string& text, NVGcolor dotColor) {
+    this->dotColor_ = dotColor;
     if (this->dot != nullptr) {
         this->dot->setColor(dotColor);
     }
     if (this->label != nullptr) {
         this->label->setText(text);
     }
+}
+
+void StatusPill::setPulse(bool enabled) {
+    if (this->pulse_ == enabled) {
+        return;
+    }
+    this->pulse_ = enabled;
+    aurore::Application::requestRedraw();
+}
+
+void StatusPill::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
+                      aurore::FrameContext* ctx) {
+    if (this->pulse_) {
+        const float p = busyPulse();
+        nvgSave(vg);
+        nvgGlobalAlpha(vg, std::clamp(this->getAlpha(), 0.0f, 1.0f));
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x - 0.5f, y - 0.5f, width + 1.0f, height + 1.0f, 6.5f);
+        nvgStrokeWidth(vg, 1.4f);
+        nvgStrokeColor(vg, nvgRGBAf(this->dotColor_.r, this->dotColor_.g, this->dotColor_.b, 0.30f + 0.55f * p));
+        nvgStroke(vg);
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, x - 3.0f, y - 3.0f, width + 6.0f, height + 6.0f, 9.0f);
+        nvgStrokeWidth(vg, 3.0f);
+        nvgStrokeColor(vg, nvgRGBAf(this->dotColor_.r, this->dotColor_.g, this->dotColor_.b, 0.08f + 0.16f * p));
+        nvgStroke(vg);
+        nvgRestore(vg);
+    }
+    aurore::Box::draw(vg, x, y, width, height, style, ctx);
+}
+
+BusySpinner::BusySpinner(float size) {
+    this->setWidth(size);
+    this->setHeight(size);
+    this->setFocusable(false);
+}
+
+void BusySpinner::setBusy(bool enabled) {
+    if (this->busy_ == enabled) {
+        return;
+    }
+    this->busy_ = enabled;
+    aurore::Application::requestRedraw();
+}
+
+void BusySpinner::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style,
+                       aurore::FrameContext*) {
+    if (!this->busy_ || width <= 4.0f || height <= 4.0f) {
+        return;
+    }
+    const float cx = x + width * 0.5f;
+    const float cy = y + height * 0.5f;
+    const float r  = std::min(width, height) * 0.5f - 2.2f;
+    nvgSave(vg);
+    nvgGlobalAlpha(vg, std::clamp(this->getAlpha(), 0.0f, 1.0f));
+    nvgLineCap(vg, NVG_ROUND);
+    nvgBeginPath(vg);
+    nvgCircle(vg, cx, cy, r);
+    nvgStrokeWidth(vg, 2.6f);
+    nvgStrokeColor(vg, nvgRGBA(0x2A, 0x3A, 0x50, 230));
+    nvgStroke(vg);
+    const float start = motionEnabled() ? std::fmod(frameTime() * 5.2f, 6.2831853f) : 0.6f;
+    nvgBeginPath(vg);
+    nvgArc(vg, cx, cy, r, start, start + 1.9f, NVG_CW);
+    nvgStrokeWidth(vg, 2.6f);
+    nvgStrokeColor(vg, kAccent);
+    nvgStroke(vg);
+    nvgRestore(vg);
 }
 
 } // namespace alkuone::vk

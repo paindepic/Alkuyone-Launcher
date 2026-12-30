@@ -1,10 +1,10 @@
 #pragma once
 
-// Alkuone "Graphite" visual system (v0.2.3): a dark, solid, console-grade
+// Alkuone "Graphite" visual system (v0.5.0): a dark, solid, console-grade
 // look inspired by the Epic Games Launcher. Opaque graphite surfaces, crisp
-// hairlines, real drop shadows, a blurred key-art backdrop and the Fortnite
-// gold used only for primary actions. No glassmorphism, no gradient text,
-// no rainbow accents.
+// hairlines, real drop shadows, official Fortnite season key art (cached on
+// the SD card), the Fortnite gold used only for primary actions and a small
+// set of 60 fps animations driven by one shared frame clock.
 
 #include <aurore.hpp>
 #include <aurore/cadran.hpp>
@@ -44,6 +44,20 @@ inline const NVGcolor kOnAccent  = nvgRGB(0x0B, 0x0F, 0x14);
 
 namespace a = aurore;
 
+// Shared animation clock. beginFrame() is called once per run loop iteration;
+// every animation uses the same clamped delta time. With reduced motion the
+// clock is frozen (delta 0) and helpers snap to their end state instead.
+void beginFrame();
+float frameTime();
+float frameDelta();
+bool motionEnabled();
+
+// Global "request in progress" state: status pills and panels pulse softly
+// while it is set. busyPulse() is a 0..1 wave (constant 1 with reduced motion).
+void setBusy(bool busy);
+bool isBusy();
+float busyPulse();
+
 // Loads the Fortnite display face (Burbank Big Condensed Bold) shipped in the
 // romfs, with fallbacks to the system / Cadran fonts for any missing glyph.
 void initDisplayFont();
@@ -52,6 +66,12 @@ void initDisplayFont();
 // selected lobby, directional scrims, a soft blue light and the Alkuone
 // emblem as a watermark. Fully static (no animation).
 void paintBackdrop(NVGcontext* vg, float x, float y, float w, float h, int backdropTex, int emblemTex);
+
+// SD-card key art cache: returns the texture of data/images/<key>.bg.jpg
+// (0 when the season is not cached yet). Missing seasons are remembered
+// until clearMissingKeyart() is called after a download pass.
+int keyartTexture(const std::string& key);
+void clearMissingKeyart();
 
 // Solid panel with a soft drop shadow, a hairline border and optional focus state.
 void paintPanel(NVGcontext* vg, float x, float y, float w, float h, float radius, float focus);
@@ -68,19 +88,24 @@ a::Label* makeKicker(const std::string& text, NVGcolor color = kInkMuted);
 // A small rounded tile with a Cadran vector icon in the accent colour.
 a::Box* makeIconTile(const char* iconName, NVGcolor accent, float size = 40.0f);
 
-// Focus glow tween (eased, independent of the frame rate).
+// Focus glow tween driven by the shared frame clock (snaps with reduced motion).
 struct FocusTween {
-    float value   = 0.0f;
-    uint64_t last = 0;
+    float value = 0.0f;
 
     float update(bool focused);
 };
 
-// Root of the activity: paints the backdrop, then lays out its children.
+// Root of the activity: paints the backdrop (or the active season key art),
+// then lays out its children.
 class Shell : public a::Box {
   public:
     Shell();
     void setBackdrop(const std::string& stem);
+    // Full-page season key art behind the content, crossfading between seasons.
+    void setKeyartScene(const std::string& key, NVGcolor tint, bool active);
+    void tick();
+    bool keyartFading() const { return keyartActive_ && keyartFade_ < 1.0f; }
+    void finishKeyartFade() { keyartFade_ = 1.0f; }
     void draw(NVGcontext* vg, float x, float y, float width, float height, a::Style style,
               a::FrameContext* ctx) override;
 
@@ -91,6 +116,13 @@ class Shell : public a::Box {
     int backdropTex_ = 0;
     int emblemTex_   = 0;
     std::vector<std::pair<std::string, int>> backdropCache_;
+
+    bool keyartActive_ = false;
+    std::string keyartKey_;
+    int keyartTex_ = 0;
+    int keyartPrevTex_ = 0;
+    NVGcolor keyartTint_ = kPanel;
+    float keyartFade_ = 1.0f;
 };
 
 // Opaque left navigation rail with a right hairline.
@@ -103,7 +135,9 @@ class Sidebar : public a::Box {
 };
 
 // Solid graphite panel, focusable or not. Optional left accent strip matches
-// server cards.
+// server cards. Optional season key art background (blurred, darkened,
+// faded to black) with a smooth crossfade, hover/focus lift, busy pulse and
+// lift when one of its children is focused.
 class Panel : public a::Box {
   public:
     explicit Panel(float radius = 10.0f, bool focusable = false, a::Axis axis = a::Axis::ROW);
@@ -112,6 +146,10 @@ class Panel : public a::Box {
         this->accentColor = color;
         this->hasAccent = enabled;
     }
+    void setKeyart(const std::string& key, NVGcolor tint);
+    const std::string& keyartKey() const { return this->keyartKey_; }
+    void setPulse(bool enabled);
+    void setLiftOnChildFocus(bool enabled) { this->liftOnChildFocus_ = enabled; }
 
     void draw(NVGcontext* vg, float x, float y, float width, float height, a::Style style,
               a::FrameContext* ctx) override;
@@ -122,6 +160,15 @@ class Panel : public a::Box {
     bool hasAccent = false;
     NVGcolor accentColor = kAccent;
     FocusTween focus;
+    FocusTween lift;
+
+    bool pulse_ = false;
+    bool liftOnChildFocus_ = false;
+    std::string keyartKey_;
+    int keyartTex_ = 0;
+    int keyartPrevTex_ = 0;
+    NVGcolor keyartTint_ = kPanel;
+    float keyartFade_ = 1.0f;
 };
 
 // Image painted inside a clean rounded rectangle with an optional ring
@@ -180,11 +227,14 @@ class NavItem : public a::Box {
               a::FrameContext* ctx) override;
 
   private:
+    void applyColors();
+
     bool selected = false;
     NVGcolor accent = kAccent;
     a::Label* label = nullptr;
     CadranIcon* icon = nullptr;
     FocusTween focus;
+    int focusShown_ = -1;
 };
 
 // A small status dot.
@@ -200,16 +250,35 @@ class Dot : public a::View {
     NVGcolor color;
 };
 
-// Small status tag with a dot and a text.
+// Small status tag with a dot and a text. Optional busy pulse on the border.
 class StatusPill : public a::Box {
   public:
     StatusPill(const std::string& text, NVGcolor dotColor);
 
     void set(const std::string& text, NVGcolor dotColor);
+    void setPulse(bool enabled);
+    void draw(NVGcontext* vg, float x, float y, float width, float height, a::Style style,
+              a::FrameContext* ctx) override;
 
   private:
     Dot* dot = nullptr;
     a::Label* label = nullptr;
+    NVGcolor dotColor_ = kInkMuted;
+    bool pulse_ = false;
+};
+
+// Non-blocking activity spinner: a quiet arc in the top bar that turns with
+// the shared frame clock and stays static with reduced motion.
+class BusySpinner : public a::View {
+  public:
+    explicit BusySpinner(float size = 22.0f);
+    void setBusy(bool enabled);
+
+    void draw(NVGcontext* vg, float x, float y, float width, float height, a::Style style,
+              a::FrameContext* ctx) override;
+
+  private:
+    bool busy_ = false;
 };
 
 } // namespace alkuone::vk

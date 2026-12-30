@@ -53,6 +53,8 @@ struct Config {
     std::string avatar = "og01.png";
     // Selected lobby background filename in resources/img/lobby/ (e.g. alkuone.jpg).
     std::string lobby = "alkuone.jpg";
+    // Reduced motion: cuts page, keyart, lift, pulse, spinner and toast animations.
+    bool reduceMotion = false;
 
     // Load config.ini. Returns false if the file was missing or unreadable
     // (fields keep their defaults).

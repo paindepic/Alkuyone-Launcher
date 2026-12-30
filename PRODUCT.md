@@ -18,15 +18,20 @@ is often used in the dark.
 
 **Surface.** "Operate" application in the Graphite style (pro Epic Games
 Launcher inspiration): rail with emblem + wordmark, profile, search and six
-sections on the left; opaque panels with drop shadows over a blurred lobby
-backdrop; Fortnite (Burbank) page titles, a section colour accent bar and a
-gold PLAY button. Pages: Play (account type switch, backend / Epic account,
+sections on the left; opaque panels with drop shadows; Fortnite (Burbank) page
+titles, a section colour accent bar and a gold PLAY button. Each build carries
+its official Fortnite season key art (blurred, darkened, faded to black, season
+title over it), downloaded once into the SD-card cache `data/images` — never
+part of the NRO — with a clean gradient fallback offline. Pages: Play (hero on
+the active season key art, account type switch, backend / Epic account,
 colour-coded status strip, recent activity), Servers and Backend (local account
 only; game servers and backend slots/MCP tools), Shop (local account only;
-catalog, V-Bucks, purchases, locker), Logs, Info, Settings, Game options,
-Patches & proxy, OTA update, Profile, Epic Games account (sign-in link, code and
-QR code), Fortnite version, plus a quick-search page (Y) listing every page and
-key action, filtered in Epic mode.
+catalog, V-Bucks, purchases, locker), Logs, Info, Settings (with Reduced
+motion), Game options, Patches & proxy, OTA update, Profile, Epic Games account
+(sign-in link, code and QR code), Fortnite version (season cards with key art
+and version chips), plus a quick-search page (Y) listing every page and key
+action, filtered in Epic mode. Motion stays light and optional: short page
+slide/fade, card lift, busy pulse and spinner, reduced motion cuts all of it.
 X runs the page's context action, L/R move between sections (skipping hidden
 ones) and focus lands on the main control; B goes back.
 

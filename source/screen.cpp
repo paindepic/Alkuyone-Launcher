@@ -91,6 +91,12 @@ a::Box* makeRule(float opacity = 1.0f) {
     return rule;
 }
 
+NVGcolor tintOf(unsigned int rgb) {
+    return nvgRGB(static_cast<unsigned char>((rgb >> 16) & 0xFF),
+                  static_cast<unsigned char>((rgb >> 8) & 0xFF),
+                  static_cast<unsigned char>(rgb & 0xFF));
+}
+
 } // namespace
 
 NVGcolor AlkuoneActivity::sectionAccent(int page) const {
@@ -133,6 +139,7 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     } else {
         addLog(LogSource::LAUNCHER, "config.ini loaded");
     }
+    a::Application::setReduceMotion(config_.reduceMotion);
     addLog(LogSource::LAUNCHER, "Config: account_type=" + config_.playMode + " server_ip=" + config_.serverIp +
                                      " backend_port=" + std::to_string(config_.backendPort) +
                                      " ws_port=" + std::to_string(config_.wsPort) +
@@ -243,7 +250,17 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
 
     addLog(LogSource::LAUNCHER, "AlkuoneActivity: showing first page");
     showPage(PAGE_PLAY);
+    tickSub_ = a::Application::getRunLoopEvent()->subscribe([this]() { tickFrame(); });
+    tickSubscribed_ = true;
     addLog(LogSource::LAUNCHER, "AlkuoneActivity: constructor done");
+}
+
+AlkuoneActivity::~AlkuoneActivity() {
+    if (tickSubscribed_) {
+        a::Application::getRunLoopEvent()->unsubscribe(tickSub_);
+        tickSubscribed_ = false;
+    }
+    vk::setBusy(false);
 }
 
 void AlkuoneActivity::willAppear(bool resetState) {
@@ -255,6 +272,7 @@ void AlkuoneActivity::willAppear(bool resetState) {
     addLog(LogSource::LAUNCHER, "Showing home screen");
     refreshAll();
     addLog(LogSource::LAUNCHER, "Data refreshed");
+    startArtworkDownload();
     if (config_.autoUpdateCheck && !trim(config_.otaRepo).empty() && isValidOtaRepo(config_.otaRepo)) {
         startOtaCheck(false);
     }
@@ -577,7 +595,11 @@ a::Box* AlkuoneActivity::buildContent() {
     titleLabel_ = vk::makeDisplay(pageTitles_[PAGE_PLAY], 42.0f, vk::kInk);
     top->addView(titleLabel_);
     top->addView(growSpacer());
-    top->addView(new vk::StatusPill(std::string("v") + kAppVersion, vk::kAccent));
+    spinner_ = new vk::BusySpinner(22.0f);
+    spinner_->setMarginRight(10.0f);
+    top->addView(spinner_);
+    topPill_ = new vk::StatusPill(std::string("v") + kAppVersion, vk::kAccent);
+    top->addView(topPill_);
     content->addView(top);
 
     auto* topRule = makeRule(0.75f);
@@ -634,10 +656,12 @@ a::Box* AlkuoneActivity::buildPlayPage() {
     page->setGap(12.0f);
 
     // Hero panel: title, mode switch, backend picker and the PLAY column
-    auto* hero = new vk::Panel(12.0f, false, a::Axis::COLUMN);
+    heroPanel_ = new vk::Panel(12.0f, false, a::Axis::COLUMN);
+    auto* hero = heroPanel_;
     hero->setAlignItems(a::AlignItems::STRETCH);
     hero->setPadding(18.0f, 22.0f, 16.0f, 22.0f);
     hero->setGap(12.0f);
+    hero->setKeyart(artworkAt(artworkDefaultIndex()).key, tintOf(artworkAt(artworkDefaultIndex()).tint));
 
     auto* upper = new a::Box(a::Axis::ROW);
     upper->setGap(24.0f);
@@ -708,6 +732,12 @@ a::Box* AlkuoneActivity::buildPlayPage() {
     rightCol->setJustifyContent(a::JustifyContent::CENTER);
     rightCol->setGap(10.0f);
 
+    heroSeasonKicker_ = vk::makeKicker("CHAPTER 1", vk::kGold);
+    rightCol->addView(heroSeasonKicker_);
+    heroSeasonTitle_ = vk::makeDisplay("SEASON X", 34.0f, vk::kInk);
+    heroSeasonTitle_->setMarginBottom(2.0f);
+    rightCol->addView(heroSeasonTitle_);
+
     auto* statusRow = new a::Box(a::Axis::ROW);
     statusRow->setAlignItems(a::AlignItems::CENTER);
     playStatusPill_ = new vk::StatusPill("Not installed", vk::kAmber);
@@ -774,14 +804,14 @@ a::Box* AlkuoneActivity::buildPlayPage() {
     page->addView(hero);
 
     // 4-column status strip
-    auto* strip = new vk::Panel(10.0f, false, a::Axis::ROW);
-    strip->setPadding(12.0f, 20.0f, 12.0f, 20.0f);
-    strip->setGap(16.0f);
-    strip->addView(makeStripCell("SERVERS", vk::kTeal, stripServersVal_, stripServersSub_));
-    strip->addView(makeStripCell("BACKEND", vk::kAccent, stripBackendVal_, stripBackendSub_));
-    strip->addView(makeStripCell("PATCHES", vk::kGold, stripPatchesVal_, stripPatchesSub_));
-    strip->addView(makeStripCell("XMPP / MCP", vk::kIris, stripXmppVal_, stripXmppSub_));
-    page->addView(strip);
+    playStrip_ = new vk::Panel(10.0f, false, a::Axis::ROW);
+    playStrip_->setPadding(12.0f, 20.0f, 12.0f, 20.0f);
+    playStrip_->setGap(16.0f);
+    playStrip_->addView(makeStripCell("SERVERS", vk::kTeal, stripServersVal_, stripServersSub_));
+    playStrip_->addView(makeStripCell("BACKEND", vk::kAccent, stripBackendVal_, stripBackendSub_));
+    playStrip_->addView(makeStripCell("PATCHES", vk::kGold, stripPatchesVal_, stripPatchesSub_));
+    playStrip_->addView(makeStripCell("XMPP / MCP", vk::kIris, stripXmppVal_, stripXmppSub_));
+    page->addView(playStrip_);
 
     // Recent activity
     auto* recentHead = new a::Box(a::Axis::ROW);
@@ -1387,6 +1417,8 @@ a::Box* AlkuoneActivity::buildSettingsPage() {
             [this]() { showPage(PAGE_PROFILE); });
     makeRow("lock", vk::kIris, "Password", "Empty = default password", cfgPass_, "", true,
             [this]() { editPassword(false); });
+    makeRow("wave", vk::kViolet, "Reduced motion", "Cuts page, keyart, lift, pulse and spinner animations",
+            cfgMotion_, "Off", false, [this]() { toggleReduceMotion(); });
     makeRow("download", vk::kTeal, "OTA update", "GitHub repository and automatic check", cfgRepo_, "", true,
             [this]() { showPage(PAGE_OTA); });
 
@@ -1812,13 +1844,13 @@ a::Box* AlkuoneActivity::buildVersionsPage() {
     auto* scroll = new a::ScrollingFrame();
     scroll->setGrow(1.0f);
     versionsList_ = new a::Box(a::Axis::COLUMN);
-    versionsList_->setGap(8.0f);
+    versionsList_->setGap(10.0f);
     scroll->setContentView(versionsList_);
     page->addView(scroll);
 
     versionButtons_.clear();
     auto addVersionBtn = [this](a::Box* target, const std::string& label, const std::string& value, float width) {
-        auto* btn = new vk::AuroraButton(label, false, nullptr, 44.0f);
+        auto* btn = new vk::AuroraButton(label, false, nullptr, 40.0f);
         btn->setWidth(width);
         btn->registerClickAction([this, value](a::View*) {
             config_.patchVersion = value;
@@ -1830,23 +1862,76 @@ a::Box* AlkuoneActivity::buildVersionsPage() {
         target->addView(btn);
         versionButtons_.emplace_back(value, btn);
     };
-    auto* allRow = new a::Box(a::Axis::ROW);
-    allRow->setGap(8.0f);
-    addVersionBtn(allRow, "All versions (auto)", "all", 280.0f);
-    versionsList_->addView(allRow);
+    auto makeCard = [](int artIdx) {
+        const ArtworkSeason& art = artworkAt(artIdx);
+        auto* card = new vk::Panel(12.0f, false, a::Axis::COLUMN);
+        card->setAlignItems(a::AlignItems::STRETCH);
+        card->setPadding(14.0f, 20.0f, 14.0f, 20.0f);
+        card->setGap(9.0f);
+        card->setKeyart(art.key, tintOf(art.tint));
+        card->setLiftOnChildFocus(true);
+        return card;
+    };
+    auto addCardHeader = [](vk::Panel* card, const std::string& kicker, const std::string& title,
+                            const std::string& count) {
+        auto* row = new a::Box(a::Axis::ROW);
+        row->setAlignItems(a::AlignItems::CENTER);
+        row->setGap(12.0f);
+        auto* titles = new a::Box(a::Axis::COLUMN);
+        titles->setGrow(1.0f);
+        titles->setGap(1.0f);
+        titles->addView(vk::makeKicker(kicker, vk::kGold));
+        titles->addView(vk::makeDisplay(title, 30.0f, vk::kInk));
+        row->addView(titles);
+        row->addView(new vk::StatusPill(count, vk::kAccent));
+        card->addView(row);
+    };
 
-    const auto& versions = availablePatchVersions();
-    const int perRow = 6;
-    const float btnW = 136.0f;
-    for (size_t base = 0; base < versions.size(); base += static_cast<size_t>(perRow)) {
+    // All versions (auto): default 10.40 / Season X key art.
+    {
+        auto* card = makeCard(artworkDefaultIndex());
+        addCardHeader(card, "AUTO SELECTION", "ALL VERSIONS",
+                      std::to_string(availablePatchVersions().size()) + " versions");
+        card->addView(vk::makeLabel("Pick the matching FortPatcher-NX patch set automatically for the installed build.",
+                                    12.0f, vk::kInkSoft, true));
         auto* row = new a::Box(a::Axis::ROW);
         row->setGap(8.0f);
-        for (size_t i = base; i < base + static_cast<size_t>(perRow) && i < versions.size(); ++i) {
-            addVersionBtn(row, versions[i].version, versions[i].version, btnW);
-        }
-        versionsList_->addView(row);
+        addVersionBtn(row, "All versions (auto)", "all", 300.0f);
+        card->addView(row);
+        versionsList_->addView(card);
     }
-    if (versions.empty()) {
+
+    // One key art card per season present in the version list.
+    const auto& versions = availablePatchVersions();
+    const int perRow = 7;
+    const float btnW = 116.0f;
+    int seasonCards = 0;
+    for (int artIdx = 0; artIdx < artworkCount(); ++artIdx) {
+        const ArtworkSeason& art = artworkAt(artIdx);
+        std::vector<std::string> group;
+        for (const auto& v : versions) {
+            if (artworkIndexForVersion(v.version) == artIdx) {
+                group.push_back(v.version);
+            }
+        }
+        if (group.empty()) {
+            continue;
+        }
+        auto* card = makeCard(artIdx);
+        addCardHeader(card, art.kicker, art.title,
+                      std::to_string(group.size()) + (group.size() == 1 ? " version" : " versions"));
+        for (size_t base = 0; base < group.size(); base += static_cast<size_t>(perRow)) {
+            auto* row = new a::Box(a::Axis::ROW);
+            row->setGap(8.0f);
+            for (size_t i = base; i < base + static_cast<size_t>(perRow) && i < group.size(); ++i) {
+                addVersionBtn(row, group[i], group[i], btnW);
+            }
+            card->addView(row);
+        }
+        versionsList_->addView(card);
+        ++seasonCards;
+    }
+    if (seasonCards == 0) {
         versionsList_->addView(vk::makeLabel("Version list unavailable (romfs:/patches_versions.txt).", 13.0f,
                                              vk::kInkMuted, true));
     }
@@ -2093,11 +2178,19 @@ void AlkuoneActivity::showPage(int page) {
     }
     updateNavVisibility();
     page_ = page;
+    pageAnim_ = vk::motionEnabled() ? 0.0f : 1.0f;
     for (int i = 0; i < kPageCount; ++i) {
         if (pageBox_[i] != nullptr) {
-            pageBox_[i]->setVisibility(i == page ? a::Visibility::VISIBLE : a::Visibility::GONE);
+            if (i == page) {
+                pageBox_[i]->setVisibility(a::Visibility::VISIBLE);
+            } else {
+                pageBox_[i]->setVisibility(a::Visibility::GONE);
+                pageBox_[i]->setAlpha(1.0f);
+                pageBox_[i]->setTranslationX(0.0f);
+            }
         }
     }
+    applyPageAnim();
     const int navIdx = navIndexForPage(page);
     for (int i = 0; i < kNavCount; ++i) {
         if (nav_[i] != nullptr) {
@@ -2113,6 +2206,8 @@ void AlkuoneActivity::showPage(int page) {
     updateHints();
     // Only refresh the page being shown: navigation stays instant.
     refreshActivePage();
+    updateKeyartScene();
+    a::Application::requestRedraw();
 }
 
 void AlkuoneActivity::refreshActivePage() {
@@ -2197,6 +2292,166 @@ void AlkuoneActivity::refreshAll() {
     refreshProfilePage();
     refreshEpicPage();
     refreshVersionsPage();
+    updateKeyartScene();
+}
+
+bool AlkuoneActivity::anyBusy() const {
+    if (mcpBusy_ || gameServersBusy_ || shopBusy_ || shopPurchaseBusy_ || scanBusy_ || testBusy_ ||
+        otaBusy_ || installBusy_ || epicBusy_ || artworkBusy_) {
+        return true;
+    }
+    for (bool checking : slotChecking_) {
+        if (checking) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void AlkuoneActivity::applyPageAnim() {
+    a::Box* box = pageBox_[page_];
+    if (box == nullptr) {
+        return;
+    }
+    if (!vk::motionEnabled() || pageAnim_ >= 1.0f) {
+        box->setAlpha(1.0f);
+        box->setTranslationX(0.0f);
+        return;
+    }
+    const float t = std::clamp(pageAnim_, 0.0f, 1.0f);
+    const float inv = 1.0f - t;
+    box->setAlpha(t);
+    box->setTranslationX(26.0f * inv * inv * inv);
+}
+
+int AlkuoneActivity::focusedSeasonIndex() {
+    a::View* v = a::Application::getHoveredView();
+    if (v == nullptr) {
+        v = a::Application::getCurrentFocus();
+    }
+    while (v != nullptr) {
+        if (auto* panel = dynamic_cast<vk::Panel*>(v)) {
+            if (!panel->keyartKey().empty()) {
+                const int idx = artworkIndexForKey(panel->keyartKey());
+                if (idx >= 0) {
+                    return idx;
+                }
+            }
+        }
+        v = v->getParent();
+    }
+    return -1;
+}
+
+void AlkuoneActivity::updateKeyartScene() {
+    if (root_ == nullptr) {
+        return;
+    }
+    if (page_ == PAGE_PLAY) {
+        const int idx = isEpicMode(config_) ? (artworkCount() - 1) : artworkIndexForVersion(config_.patchVersion);
+        const ArtworkSeason& art = artworkAt(idx);
+        root_->setKeyartScene(art.key, tintOf(art.tint), true);
+        return;
+    }
+    if (page_ == PAGE_VERSIONS && config_.profileCreated) {
+        int idx = focusedSeasonIndex();
+        if (idx < 0) {
+            idx = artworkIndexForVersion(config_.patchVersion);
+        }
+        const ArtworkSeason& art = artworkAt(idx);
+        root_->setKeyartScene(art.key, tintOf(art.tint), true);
+        return;
+    }
+    root_->setKeyartScene(std::string(), vk::kPanel, false);
+}
+
+void AlkuoneActivity::tickFrame() {
+    vk::beginFrame();
+    vk::setBusy(anyBusy());
+
+    const bool motion = vk::motionEnabled();
+    const bool pageWasAnimating = pageAnim_ < 1.0f;
+    if (pageWasAnimating) {
+        pageAnim_ = motion ? std::min(1.0f, pageAnim_ + vk::frameDelta() / 0.22f) : 1.0f;
+        applyPageAnim();
+    }
+
+    const bool fadeBefore = root_ != nullptr && root_->keyartFading();
+    if (root_ != nullptr) {
+        root_->tick();
+        if (page_ == PAGE_VERSIONS && config_.profileCreated) {
+            updateKeyartScene();
+        }
+    }
+    const bool fadeAfter = root_ != nullptr && root_->keyartFading();
+
+    const bool busy = vk::isBusy();
+    if (playStrip_ != nullptr) {
+        playStrip_->setPulse(busy);
+    }
+    if (topPill_ != nullptr) {
+        topPill_->setPulse(busy);
+    }
+    if (spinner_ != nullptr) {
+        spinner_->setBusy(busy);
+    }
+    if ((busy && motion) || pageWasAnimating || pageAnim_ < 1.0f || fadeBefore || fadeAfter) {
+        a::Application::requestRedraw();
+    }
+}
+
+void AlkuoneActivity::startArtworkDownload() {
+    if (artworkTried_) {
+        return;
+    }
+    artworkTried_ = true;
+    if (!netConnected()) {
+        addLog(LogSource::LAUNCHER, "Artwork cache: offline, download skipped");
+        return;
+    }
+    artworkBusy_ = true;
+    addLog(LogSource::LAUNCHER, "Artwork cache: checking data/images");
+    auto alive = root_->aliveToken();
+    a::async([this, alive]() {
+        int files = 0;
+        int failed = 0;
+        artworkDownloadMissing(3, [&alive]() { return alive.expired(); }, files, failed);
+        a::sync([this, alive, files, failed]() {
+            if (alive.expired()) {
+                return;
+            }
+            artworkBusy_ = false;
+            if (files > 0) {
+                vk::clearMissingKeyart();
+                addLog(LogSource::LAUNCHER, "Artwork cache: " + std::to_string(files) + " image(s) downloaded");
+                refreshPlayPage();
+                refreshVersionsPage();
+                updateKeyartScene();
+                if (failed == 0) {
+                    cu::notify("Season artwork cached", cu::Toast::Done);
+                }
+            } else if (failed > 0) {
+                addLog(LogSource::LAUNCHER, "Artwork cache: " + std::to_string(failed) + " season(s) unavailable");
+            } else {
+                addLog(LogSource::LAUNCHER, "Artwork cache: up to date");
+            }
+            a::Application::requestRedraw();
+        });
+    });
+}
+
+void AlkuoneActivity::toggleReduceMotion() {
+    config_.reduceMotion = !config_.reduceMotion;
+    a::Application::setReduceMotion(config_.reduceMotion);
+    addLog(LogSource::LAUNCHER, config_.reduceMotion ? "Reduced motion: on" : "Reduced motion: off");
+    if (!vk::motionEnabled()) {
+        pageAnim_ = 1.0f;
+        applyPageAnim();
+        if (root_ != nullptr) {
+            root_->finishKeyartFade();
+        }
+    }
+    saveConfig();
 }
 
 void AlkuoneActivity::refreshOnboarding() {
@@ -2261,6 +2516,18 @@ void AlkuoneActivity::refreshPlayPage() {
     const bool epic = isEpicMode(config_);
     const bool epicLogged = epicAuth_.valid();
     const std::string epicName = epicAuth_.displayName.empty() ? std::string("Epic") : epicAuth_.displayName;
+
+    const int artIdx = epic ? (artworkCount() - 1) : artworkIndexForVersion(config_.patchVersion);
+    const ArtworkSeason& art = artworkAt(artIdx);
+    if (heroPanel_ != nullptr) {
+        heroPanel_->setKeyart(art.key, tintOf(art.tint));
+    }
+    if (heroSeasonKicker_ != nullptr) {
+        heroSeasonKicker_->setText(epic ? (std::string("CURRENT · ") + art.kicker) : std::string(art.kicker));
+    }
+    if (heroSeasonTitle_ != nullptr) {
+        heroSeasonTitle_->setText(art.title);
+    }
 
     if (heroKicker_ != nullptr) {
         heroKicker_->setText(epic ? "EPIC GAMES ACCOUNT · OFFICIAL SERVERS" : "LOCAL ACCOUNT · PRIVATE SERVER");
@@ -2954,6 +3221,9 @@ void AlkuoneActivity::refreshSettingsPage() {
     }
     if (cfgRepo_ != nullptr) {
         cfgRepo_->setText(trim(config_.otaRepo).empty() ? "Disabled" : trim(config_.otaRepo));
+    }
+    if (cfgMotion_ != nullptr) {
+        cfgMotion_->setText(config_.reduceMotion ? "On" : "Off");
     }
 }
 

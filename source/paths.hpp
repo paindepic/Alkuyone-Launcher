@@ -7,6 +7,8 @@ namespace alkuone {
 inline constexpr const char* kAppDir = "sdmc:/switch/Alkuone";
 inline constexpr const char* kConfigPath = "sdmc:/switch/Alkuone/config.ini";
 inline constexpr const char* kEpicAuthPath = "sdmc:/switch/Alkuone/epic_auth.txt";
+inline constexpr const char* kDataDir = "sdmc:/switch/Alkuone/data";
+inline constexpr const char* kImageCacheDir = "sdmc:/switch/Alkuone/data/images";
 inline constexpr const char* kSelfPathDefault = "sdmc:/switch/Alkuone/Alkuone.nro";
 inline constexpr const char* kBackupSuffix = ".bak";
 

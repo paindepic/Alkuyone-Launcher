@@ -6,11 +6,12 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.4.0:
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.4.1:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the **Graphite**
-style (solid dark panels with drop shadows, blurred lobby backdrop, Fortnite
-titles in Burbank, gold PLAY button, Alkuone emblem, per-section colour accents),
-English-only interface, controller shortcuts and quick search. The launcher is
+style (solid dark panels with drop shadows, Fortnite titles in Burbank, gold PLAY
+button, Alkuone emblem, per-section colour accents), official Fortnite season key
+art per build downloaded once into the SD cache, 60 fps motion with a Reduced
+motion setting, English-only interface, controller shortcuts and quick search. The launcher is
 universal for local servers: saved backend slots with health checks, local game
 server detection and selection, a single MCP/API layer for every backend request,
 and a local Shop (catalog, V-Bucks balance, purchase, locker refresh).
@@ -42,6 +43,8 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 | Account type | First-run choice, Play page switch and Settings row: **Epic Games account** (current Fortnite, official servers) or **Local account** (local Reboot backend, any version). |
 | Epic account | QR code, link and code validated on epicgames.com from a phone or PC, persistent device auth in `epic_auth.txt`, fresh exchange code at each launch, `AUTH_TYPE=exchangecode` + `AuthClient`/`AuthSecret` in `UECommandLine.txt`. Epic mode removes the hosts redirection, SSL CA bypass and NIFM patch and hides the Servers and Backend tabs. |
 | Fortnite version / patches | Version picker in Play > Game options: "All versions (auto)" or one precise version (4.3.0 ... 40.40, 123 entries mapped to the official IPS build IDs). Selected version installs only its IPS files; all versions installs all 120 IPS files. |
+| Season key art | Official Fortnite key art for the 31 seasons of the version list (10.40 = Season X by default), never embedded in the NRO: downloaded once at first launch into `sdmc:/switch/Alkuone/data/images` as stable `<season>.jpg` (official 1600×900 key art) and `<season>.bg.jpg` (blurred 320×180 background), read from the SD card afterwards. `.failed` markers stop retries, the pass stops after 3 failed seasons in a row, offline launches skip it, and a tinted gradient replaces a missing image. Play hero and every build card show their blurred, darkened key art with the season title and crossfade between seasons. |
+| Motion | One shared frame clock (single clamped delta time, no sleeps): page slide + fade, card hover/focus lift, readable navigation focus, status strip and version pill pulse while a request runs, non-blocking top-bar spinner, animated toasts. **Reduced motion** in Settings cuts all of it (`reduce_motion=true` in `config.ini`). |
 | Backend & game server detection (Local account only) | Scans the /24 LAN, 127.0.0.1 and the configured IP on all common backend ports (3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 4000, 4567, 5050, 50000, 80, 443...) and game server ports (7777, 7778, 7779, 5595...). The configured IP is always probed on every candidate port even behind a firewall. The best backend is auto-selected and its real HTTP port/WS port saved; every HTTP backend found fills the backend slots. |
 | Backend slots | Add up to 16 slots (name, URL/IP or host, port, API key, notes). Switch active slot with Use, mark one with Set default, test health (online/offline, version, latency, MCP tool count), remove slots. Slots are saved in `config.ini`. Health checks run asynchronously, one slot at a time. |
 | Local game servers | LAN port detection (7777/7778/7779/5595) merged with `GET /api/game-servers` from the backend API: name, host:port, version, players/max, online state. Pick one as the local Play target (shown on the Play status strip). |
@@ -162,7 +165,7 @@ The GitHub repository must contain:
 
 - the `main` branch, file `version`:
   ```
-  0.4.0
+  0.4.1
   <sha256 of the release Alkuone.nro, 64 hex characters>
   ```
 - a release with the asset `Alkuone.nro` (the most recent one is downloaded from
@@ -218,9 +221,12 @@ seconds.
 - Aurore is vendored in `third_party/aurore` (borealis fork + Cadran look).
 - Visual system and tokens: `DESIGN.md`. Product context: `PRODUCT.md`.
 - Home-made views: `source/views.cpp` (`paintBackdrop`, `paintPanel`, `Shell`,
-  `Sidebar`, `Panel`, `RoundedImage`, `AuroraButton`, `NavItem`, `StatusPill`).
+  `Sidebar`, `Panel`, `RoundedImage`, `AuroraButton`, `NavItem`, `StatusPill`,
+  `BusySpinner`, shared frame clock, key art textures). Season key art catalog and
+  SD-card cache: `source/artwork.cpp`; the downloaded JPEG masters live outside the
+  NRO in `assets/keyart/` (index in `assets/keyart/sources.json`).
   Epic sign-in QR code: Cadran `QrView` (`QrView(url, 150)` rebuilt when the URL changes).
-  Screens: `source/screen.cpp`. Blurred backdrops: `resources/img/backdrops/`.
+  Screens: `source/screen.cpp`. Blurred lobby backdrops: `resources/img/backdrops/`.
 - Text input: on-screen Aurore keyboard (no system keyboard).
 
 ## Build

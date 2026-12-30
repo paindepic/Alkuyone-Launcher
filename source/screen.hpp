@@ -10,6 +10,7 @@
 // Controller shortcuts: A select, B back, X context action, Y quick search,
 // L/R previous/next section.
 
+#include "artwork.hpp"
 #include "backend.hpp"
 #include "config.hpp"
 #include "epic.hpp"
@@ -29,6 +30,7 @@ namespace alkuone {
 class AlkuoneActivity : public aurore::Activity {
   public:
     explicit AlkuoneActivity(std::string selfPath);
+    ~AlkuoneActivity() override;
     aurore::View* createContentView() override { return root_; }
     void willAppear(bool resetState = false) override;
 
@@ -151,6 +153,16 @@ class AlkuoneActivity : public aurore::Activity {
     void startOtaInstall();
     void restartApp();
 
+    // v0.5.0 visuals: shared frame clock, page transition, key art scene,
+    // SD-card artwork download and reduced motion.
+    void tickFrame();
+    void applyPageAnim();
+    void updateKeyartScene();
+    int focusedSeasonIndex();
+    bool anyBusy() const;
+    void startArtworkDownload();
+    void toggleReduceMotion();
+
     std::string selfPath_;
     Config config_;
     PatchStatus status_;
@@ -270,6 +282,17 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Label* playPassVal_ = nullptr;
     vk::AuroraButton* playInstallBtn_ = nullptr;
     vk::AuroraButton* launchBtn_ = nullptr;
+    vk::Panel* heroPanel_ = nullptr;
+    aurore::Label* heroSeasonKicker_ = nullptr;
+    aurore::Label* heroSeasonTitle_ = nullptr;
+    vk::Panel* playStrip_ = nullptr;
+    vk::BusySpinner* spinner_ = nullptr;
+    vk::StatusPill* topPill_ = nullptr;
+    float pageAnim_ = 1.0f;
+    bool artworkBusy_ = false;
+    bool artworkTried_ = false;
+    aurore::VoidEvent::Subscription tickSub_{};
+    bool tickSubscribed_ = false;
     aurore::Label* stripServersVal_ = nullptr;
     aurore::Label* stripServersSub_ = nullptr;
     aurore::Label* stripBackendVal_ = nullptr;
@@ -336,6 +359,7 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Label* cfgUser_ = nullptr;
     aurore::Label* cfgPass_ = nullptr;
     aurore::Label* cfgRepo_ = nullptr;
+    aurore::Label* cfgMotion_ = nullptr;
 
     // Patches / Internal files page
     vk::StatusPill* patchPill_[5] = {};
