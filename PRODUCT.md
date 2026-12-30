@@ -18,7 +18,9 @@ sections on the left; opaque panels with drop shadows over a blurred lobby
 backdrop; Fortnite (Burbank) page titles and a gold JOUER button. Pages: Jouer
 (mode switch, backend / Epic account, status strip, recent activity), Serveurs,
 Backend, Logs, Info, Paramètres, Options de jeu, Patchs & proxy, OTA, Profil,
-Compte Epic, Version Fortnite.
+Compte Epic, Version Fortnite, plus a quick-search page (Y) listing every page
+and key action. X runs the page's context action, L/R move between sections and
+focus lands on the main control; B goes back.
 
 **Product truth.** The only real actions: install/restore the patches, change
 the configuration (`config.ini`), check/install an OTA update, launch Fortnite.

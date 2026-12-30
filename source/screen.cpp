@@ -131,6 +131,7 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     pageTitles_[PAGE_PROFILE]      = "PROFIL";
     pageTitles_[PAGE_EPIC]         = "COMPTE EPIC";
     pageTitles_[PAGE_VERSIONS]     = "VERSION FORTNITE";
+    pageTitles_[PAGE_SEARCH]       = "RECHERCHE";
 
     addLog(LogSource::LAUNCHER, "Building root shell");
     root_          = new vk::Shell();
@@ -155,6 +156,10 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
         if (!config_.profileCreated) {
             return false;
         }
+        if (page_ == PAGE_SEARCH) {
+            showPage(searchReturnPage_);
+            return true;
+        }
         if (page_ == PAGE_VERSIONS) {
             showPage(PAGE_PLAY_OPTIONS);
             return true;
@@ -173,6 +178,37 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
         }
         return false;
     });
+
+    // Controller shortcuts: Y opens the quick search, X runs the page's main
+    // action, L/R move between the six sidebar sections.
+    root_->registerAction("Recherche rapide", a::BUTTON_Y, [this](a::View*) {
+        if (!config_.profileCreated) {
+            return false;
+        }
+        openQuickSearch();
+        return true;
+    }, true);
+    root_->registerAction("Action rapide", a::BUTTON_X, [this](a::View*) {
+        if (!config_.profileCreated) {
+            return false;
+        }
+        contextAction();
+        return true;
+    }, true);
+    root_->registerAction("Section précédente", a::BUTTON_LB, [this](a::View*) {
+        if (!config_.profileCreated) {
+            return false;
+        }
+        cycleSection(-1);
+        return true;
+    }, true);
+    root_->registerAction("Section suivante", a::BUTTON_RB, [this](a::View*) {
+        if (!config_.profileCreated) {
+            return false;
+        }
+        cycleSection(1);
+        return true;
+    }, true);
 
     addLog(LogSource::LAUNCHER, "AlkuoneActivity: showing first page");
     showPage(PAGE_PLAY);
@@ -444,7 +480,9 @@ a::Box* AlkuoneActivity::buildSidebar() {
     netRow->addView(vk::makeLabel(std::string("v") + kAppVersion, 11.5f, vk::kInkMuted, true));
     bar->addView(netRow);
 
-    bar->addView(vk::makeLabel("A : choisir   B : retour   + : quitter", 10.5f, vk::kInkMuted, true));
+    hintActionLabel_ = vk::makeLabel("A : choisir   B : retour", 10.5f, vk::kInkMuted, true);
+    bar->addView(hintActionLabel_);
+    bar->addView(vk::makeLabel("L/R : sections   Y : recherche   + : quitter", 10.0f, vk::kInkMuted, true));
     return bar;
 }
 
@@ -496,6 +534,8 @@ a::Box* AlkuoneActivity::buildContent() {
     pageBox_[PAGE_EPIC]         = buildEpicPage();
     addLog(LogSource::LAUNCHER, "buildContent: Versions page");
     pageBox_[PAGE_VERSIONS]     = buildVersionsPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Search page");
+    pageBox_[PAGE_SEARCH]       = buildSearchPage();
     addLog(LogSource::LAUNCHER, "buildContent: all pages built");
     for (int i = 0; i < kPageCount; ++i) {
         pageBox_[i]->setGrow(1.0f);
@@ -1639,6 +1679,161 @@ a::Box* AlkuoneActivity::buildVersionsPage() {
     return page;
 }
 
+// ---------------------------------------------------------------------------
+// Quick search page (Y): every page and key action in one filterable list
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildSearchPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+
+    auto* field = new vk::Panel(8.0f, true);
+    field->setHeight(46.0f);
+    field->setPadding(0.0f, 14.0f, 0.0f, 14.0f);
+    field->setGap(10.0f);
+    field->setMarginBottom(10.0f);
+    field->setAccessibilityRole(a::AccessibilityRole::BUTTON);
+    auto* icon = new CadranIcon();
+    icon->setIcon("search");
+    icon->setColor(vk::kInkMuted);
+    icon->setWidth(16.0f);
+    icon->setHeight(16.0f);
+    field->addView(icon);
+    searchQueryLabel_ = vk::makeLabel("Rechercher un réglage, une page ou une action…", 13.5f, vk::kInkMuted, true);
+    field->addView(searchQueryLabel_);
+    field->addView(growSpacer());
+    searchCountLabel_ = vk::makeLabel("", 11.5f, vk::kInkMuted, true);
+    field->addView(searchCountLabel_);
+    field->registerClickAction([this](a::View*) {
+        openQuickSearch();
+        return true;
+    });
+    searchField_ = field;
+    page->addView(field);
+
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    searchResultsBox_ = new a::Box(a::Axis::COLUMN);
+    searchResultsBox_->setGap(6.0f);
+    scroll->setContentView(searchResultsBox_);
+    page->addView(scroll);
+    return page;
+}
+
+void AlkuoneActivity::refreshSearchPage() {
+    struct SearchEntry {
+        const char* title;
+        const char* sub;
+        const char* icon;
+        const char* keywords;
+        int page;   // -1 when the entry runs an action
+        int action; // 0 = open page, 1 = toggle mode, 2 = scan, 3 = OTA check, 4 = test backend
+    };
+    static const SearchEntry kEntries[] = {
+        { "Jouer", "Lancer Fortnite et choisir le mode de jeu", "gamepad",
+          "jouer play home fortnite lancer mode", PAGE_PLAY, 0 },
+        { "Serveurs", "Serveurs locaux détectés sur le réseau", "server",
+          "serveurs server lan local matchmaking scanner", PAGE_SERVERS, 0 },
+        { "Backend", "Scanner et tester le backend actif", "globe",
+          "backend scanner reseau scan xmpp mcp port tester connexion", PAGE_BACKEND, 0 },
+        { "Logs", "Journal du lanceur, du backend et des patchs", "code",
+          "logs journal console activite historique filtrer", PAGE_LOGS, 0 },
+        { "Paramètres", "Langue, IP, compte, mises à jour", "settings",
+          "parametres settings configuration langue theme ip mot de passe compte ota", PAGE_SETTINGS, 0 },
+        { "Options de jeu", "Arguments de lancement personnalisés", "play",
+          "options jeu arguments lancement custom uecommandline", PAGE_PLAY_OPTIONS, 0 },
+        { "Patchs & proxy", "FortPatcher-NX, proxy TLS, hosts et fichiers internes", "shield",
+          "patchs proxy ssl nifm hosts ips fortpatcher fichiers internes installer", PAGE_PATCHES, 0 },
+        { "Mise à jour OTA", "Vérifier et installer une nouvelle version", "download",
+          "ota maj mise a jour update github verifier installer", PAGE_OTA, 0 },
+        { "Profil", "Nom, avatar et fond de lobby", "user",
+          "profil profile avatar lobby nom fond", PAGE_PROFILE, 0 },
+        { "Compte Epic", "Connexion au serveur officiel Epic Games", "lock",
+          "compte epic device auth exchange code connexion officiel", PAGE_EPIC, 0 },
+        { "Version Fortnite", "Version et patchs FortPatcher-NX", "package",
+          "version fortnite patches fortpatcher choisir", PAGE_VERSIONS, 0 },
+        { "Info", "À propos d'Alkuone et crédits", "info",
+          "info a propos credits version licence static270", PAGE_INFO, 0 },
+        { "Basculer le mode de jeu", "Serveur Epic officiel ou serveur privé local", "restore",
+          "basculer mode jeu epic officiel prive local", -1, 1 },
+        { "Scanner le réseau", "Rechercher tous les backends et serveurs de jeu", "search",
+          "scanner reseau rechercher serveurs backend local scan", -1, 2 },
+        { "Tester le backend", "Vérifier HTTP, TLS, MCP et XMPP du backend actif", "bolt",
+          "tester backend connexion http tls mcp xmpp", -1, 4 },
+        { "Vérifier les mises à jour", "Chercher une nouvelle version d'Alkuone", "refresh",
+          "verifier mise a jour ota update alkuone", -1, 3 },
+    };
+
+    const std::string q = toLower(trim(searchQuery_));
+    if (searchQueryLabel_ != nullptr) {
+        if (q.empty()) {
+            searchQueryLabel_->setText("Rechercher un réglage, une page ou une action…");
+            searchQueryLabel_->setTextColor(vk::kInkMuted);
+        } else {
+            searchQueryLabel_->setText("« " + trim(searchQuery_) + " »");
+            searchQueryLabel_->setTextColor(vk::kInk);
+        }
+    }
+    if (searchResultsBox_ == nullptr) {
+        return;
+    }
+    firstSearchRow_ = nullptr;
+    searchResultsBox_->clearViews(true);
+    int count = 0;
+    for (const auto& e : kEntries) {
+        const std::string hay = toLower(std::string(e.title) + " " + e.sub + " " + e.keywords);
+        if (!q.empty() && hay.find(q) == std::string::npos) {
+            continue;
+        }
+        ++count;
+        auto* row = new vk::Panel(8.0f, true);
+        row->setHeight(52.0f);
+        row->setPadding(0.0f, 12.0f, 0.0f, 14.0f);
+        row->setGap(12.0f);
+        row->setAlignItems(a::AlignItems::CENTER);
+        row->setAccessibilityRole(a::AccessibilityRole::BUTTON);
+        const bool gold = (e.page == PAGE_PLAY) || (e.action == 1);
+        row->addView(vk::makeIconTile(e.icon, gold ? vk::kGold : vk::kAccent, 34.0f));
+        auto* col = new a::Box(a::Axis::COLUMN);
+        col->setGrow(1.0f);
+        col->setGap(2.0f);
+        col->addView(vk::makeTitle(e.title, 14.5f, vk::kInk));
+        col->addView(vk::makeLabel(e.sub, 11.5f, vk::kInkMuted, true));
+        row->addView(col);
+        row->addView(chevron());
+        const int page = e.page;
+        const int action = e.action;
+        row->registerClickAction([this, page, action](a::View*) {
+            if (action != 0) {
+                runQuickAction(action);
+                return true;
+            }
+            if (page < 0 || page == PAGE_SEARCH) {
+                return true;
+            }
+            showPage(page);
+            focusLanding(page);
+            return true;
+        });
+        searchResultsBox_->addView(row);
+        if (firstSearchRow_ == nullptr) {
+            firstSearchRow_ = row;
+        }
+    }
+    if (count == 0) {
+        auto* empty = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+        empty->setAlignItems(a::AlignItems::CENTER);
+        empty->setPadding(22.0f, 22.0f, 22.0f, 22.0f);
+        empty->setGap(6.0f);
+        empty->addView(vk::makeDisplay("AUCUN RÉSULTAT", 28.0f, vk::kInk));
+        empty->addView(vk::makeLabel("Essaie : jouer, backend, patchs, ota, epic, profil, scanner…", 12.5f,
+                                     vk::kInkMuted, true));
+        searchResultsBox_->addView(empty);
+    }
+    if (searchCountLabel_ != nullptr) {
+        searchCountLabel_->setText(count == 1 ? "1 résultat" : std::to_string(count) + " résultats");
+    }
+}
+
 void AlkuoneActivity::selectAvatar(const std::string& filename) {
     config_.avatar = filename;
     addLog(LogSource::LAUNCHER, "Avatar sélectionné : " + filename);
@@ -1662,17 +1857,20 @@ void AlkuoneActivity::showPage(int page) {
     if (page < 0 || page >= kPageCount) {
         return;
     }
-    addLog(LogSource::LAUNCHER, "showPage: " + pageTitles_[page]);
     page_ = page;
     for (int i = 0; i < kPageCount; ++i) {
         if (pageBox_[i] != nullptr) {
             pageBox_[i]->setVisibility(i == page ? a::Visibility::VISIBLE : a::Visibility::GONE);
         }
     }
-    int navIdx = page < kNavCount ? page
-                                   : ((page == PAGE_PLAY_OPTIONS || page == PAGE_EPIC || page == PAGE_VERSIONS)
-                                          ? PAGE_PLAY
-                                          : PAGE_SETTINGS);
+    int navIdx = -1;
+    if (page < kNavCount) {
+        navIdx = page;
+    } else if (page == PAGE_PLAY_OPTIONS || page == PAGE_EPIC || page == PAGE_VERSIONS) {
+        navIdx = PAGE_PLAY;
+    } else if (page != PAGE_SEARCH) {
+        navIdx = PAGE_SETTINGS;
+    }
     for (int i = 0; i < kNavCount; ++i) {
         if (nav_[i] != nullptr) {
             nav_[i]->setSelected(i == navIdx);
@@ -1681,8 +1879,54 @@ void AlkuoneActivity::showPage(int page) {
     if (titleLabel_ != nullptr) {
         titleLabel_->setText(pageTitles_[page]);
     }
-    refreshAll();
-    addLog(LogSource::LAUNCHER, "showPage done: " + pageTitles_[page]);
+    updateHints();
+    // Only refresh the page being shown: navigation stays instant.
+    refreshActivePage();
+}
+
+void AlkuoneActivity::refreshActivePage() {
+    switch (page_) {
+        case PAGE_PLAY:
+            refreshProfile();
+            refreshNetwork();
+            refreshPlayPage();
+            break;
+        case PAGE_SERVERS:
+            refreshServersPage();
+            break;
+        case PAGE_BACKEND:
+            refreshBackendPage();
+            break;
+        case PAGE_LOGS:
+            refreshLogsPage();
+            break;
+        case PAGE_SETTINGS:
+            refreshSettingsPage();
+            break;
+        case PAGE_PLAY_OPTIONS:
+            refreshPlayOptionsPage();
+            break;
+        case PAGE_PATCHES:
+            refreshPatchesPage();
+            break;
+        case PAGE_OTA:
+            refreshOtaPage();
+            break;
+        case PAGE_PROFILE:
+            refreshProfilePage();
+            break;
+        case PAGE_EPIC:
+            refreshEpicPage();
+            break;
+        case PAGE_VERSIONS:
+            refreshVersionsPage();
+            break;
+        case PAGE_SEARCH:
+            refreshSearchPage();
+            break;
+        default:
+            break;
+    }
 }
 
 void AlkuoneActivity::refreshAll() {
@@ -1693,40 +1937,20 @@ void AlkuoneActivity::refreshAll() {
     } else {
         allInstalled_ = status_.fortnite && status_.ca && status_.nifm && status_.hosts && status_.cmdline;
     }
-    addLog(LogSource::LAUNCHER, std::string("Patch status: fortnite=") + (status_.fortnite ? "yes" : "no") +
-                                     " ca=" + (status_.ca ? "yes" : "no") +
-                                     " nifm=" + (status_.nifm ? "yes" : "no") +
-                                     " hosts=" + (status_.hosts ? "yes" : "no") +
-                                     " cmdline=" + (status_.cmdline ? "yes" : "no"));
-    traceLog("refreshAll: onboarding");
     refreshOnboarding();
-    traceLog("refreshAll: profile");
     refreshProfile();
-    traceLog("refreshAll: network");
     refreshNetwork();
-    traceLog("refreshAll: play page");
     refreshPlayPage();
-    traceLog("refreshAll: play options");
     refreshPlayOptionsPage();
-    traceLog("refreshAll: servers page");
     refreshServersPage();
-    traceLog("refreshAll: backend page");
     refreshBackendPage();
-    traceLog("refreshAll: logs page");
     refreshLogsPage();
-    traceLog("refreshAll: settings page");
     refreshSettingsPage();
-    traceLog("refreshAll: patches page");
     refreshPatchesPage();
-    traceLog("refreshAll: ota page");
     refreshOtaPage();
-    traceLog("refreshAll: profile page");
     refreshProfilePage();
-    traceLog("refreshAll: epic page");
     refreshEpicPage();
-    traceLog("refreshAll: versions page");
     refreshVersionsPage();
-    traceLog("refreshAll: done");
 }
 
 void AlkuoneActivity::refreshOnboarding() {
@@ -1750,10 +1974,9 @@ void AlkuoneActivity::refreshProfile() {
         }
         userMail_->setText(mail);
     }
-    if (avatarImg_ != nullptr && !config_.avatar.empty()) {
-        traceLog("refreshProfile: loading avatar " + config_.avatar);
+    if (avatarImg_ != nullptr && !config_.avatar.empty() && shownSidebarAvatar_ != config_.avatar) {
+        shownSidebarAvatar_ = config_.avatar;
         avatarImg_->setImageFromRes("img/avatars/" + config_.avatar);
-        traceLog("refreshProfile: avatar loaded");
     }
     if (root_ != nullptr) {
         root_->setBackdrop(config_.lobby);
@@ -1772,7 +1995,8 @@ void AlkuoneActivity::refreshProfilePage() {
         }
         profileMail_->setText(mail);
     }
-    if (profileAvatarImg_ != nullptr && !config_.avatar.empty()) {
+    if (profileAvatarImg_ != nullptr && !config_.avatar.empty() && shownProfileAvatar_ != config_.avatar) {
+        shownProfileAvatar_ = config_.avatar;
         profileAvatarImg_->setImageFromRes("img/avatars/" + config_.avatar);
     }
     if (profileLobbyVal_ != nullptr) {
@@ -1781,16 +2005,13 @@ void AlkuoneActivity::refreshProfilePage() {
 }
 
 void AlkuoneActivity::refreshNetwork() {
-    traceLog("refreshNetwork: querying nifm");
     const bool online = netConnected();
-    traceLog(online ? "refreshNetwork: online" : "refreshNetwork: offline");
     if (netPill_ != nullptr) {
         netPill_->set(online ? "Réseau OK" : "Hors ligne", online ? vk::kTeal : vk::kAmber);
     }
 }
 
 void AlkuoneActivity::refreshPlayPage() {
-    traceLog("refreshPlayPage: start");
     const bool epic = isEpicMode(config_);
     const bool epicLogged = epicAuth_.valid();
     const std::string epicName = epicAuth_.displayName.empty() ? std::string("Epic") : epicAuth_.displayName;
@@ -1861,7 +2082,8 @@ void AlkuoneActivity::refreshPlayPage() {
         playInstallBtn_->setText(installBusy_ ? "Préparation en cours…"
                                               : (epic ? "Préparer le mode Epic" : "Installer patchs & proxy"));
     }
-    if (playAvatarImg_ != nullptr && !config_.avatar.empty()) {
+    if (playAvatarImg_ != nullptr && !config_.avatar.empty() && shownPlayAvatar_ != config_.avatar) {
+        shownPlayAvatar_ = config_.avatar;
         playAvatarImg_->setImageFromRes("img/avatars/" + config_.avatar);
     }
     if (playUserVal_ != nullptr) {
@@ -1910,19 +2132,23 @@ void AlkuoneActivity::refreshPlayPage() {
     }
 
     if (recentLogsBox_ != nullptr) {
-        traceLog("refreshPlayPage: clearing recent logs box");
-        recentLogsBox_->clearViews(true);
-        traceLog("refreshPlayPage: recent logs box cleared");
         auto recent = getRecentLogs(4);
-        if (recent.empty()) {
-            recentLogsBox_->addView(vk::makeLabel("Aucune activité récente.", 12.0f, vk::kInkMuted, true));
-        } else {
-            for (const auto& e : recent) {
-                std::string line = "[" + e.timestamp + "] [" + logSourceName(e.source) + "] " + e.message;
-                recentLogsBox_->addView(vk::makeLabel(line, 11.5f, vk::kInkSoft, true));
+        std::string sig;
+        for (const auto& e : recent) {
+            sig += e.timestamp + "|" + e.message + "\n";
+        }
+        if (sig != recentLogsSig_) {
+            recentLogsSig_ = sig;
+            recentLogsBox_->clearViews(true);
+            if (recent.empty()) {
+                recentLogsBox_->addView(vk::makeLabel("Aucune activité récente.", 12.0f, vk::kInkMuted, true));
+            } else {
+                for (const auto& e : recent) {
+                    std::string line = "[" + e.timestamp + "] [" + logSourceName(e.source) + "] " + e.message;
+                    recentLogsBox_->addView(vk::makeLabel(line, 11.5f, vk::kInkSoft, true));
+                }
             }
         }
-        traceLog("refreshPlayPage: done");
     }
 }
 
@@ -1951,12 +2177,14 @@ void AlkuoneActivity::refreshServersPage() {
             serversMeta_->setText("Battle Royale · serveurs locaux & matchmaking");
         }
     }
-    if (serversEmpty_ == nullptr || serversList_ == nullptr) {
+    if (serversEmpty_ == nullptr || serversList_ == nullptr || scanBusy_ || !serversDirty_) {
         return;
     }
+    serversDirty_ = false;
     if (backends_.empty()) {
         serversEmpty_->setVisibility(a::Visibility::VISIBLE);
         serversList_->setVisibility(a::Visibility::GONE);
+        serversList_->clearViews(true);
     } else {
         serversEmpty_->setVisibility(a::Visibility::GONE);
         serversList_->setVisibility(a::Visibility::VISIBLE);
@@ -2011,12 +2239,18 @@ void AlkuoneActivity::refreshBackendPage() {
         }
     }
     if (backendResultsList_ != nullptr) {
-        backendResultsList_->clearViews(true);
         // While scanning, keep the page short: the progress panel replaces the list.
-        backendResultsList_->setVisibility(scanBusy_ ? a::Visibility::GONE : a::Visibility::VISIBLE);
-        const size_t limit = backends_.size() > 3 ? 3 : backends_.size();
-        for (size_t i = 0; i < limit; ++i) {
-            backendResultsList_->addView(makeServerCard(backends_[i], true));
+        const a::Visibility want = scanBusy_ ? a::Visibility::GONE : a::Visibility::VISIBLE;
+        if (backendResultsList_->getVisibility() != want) {
+            backendResultsList_->setVisibility(want);
+        }
+        if (!scanBusy_ && backendResultsDirty_) {
+            backendResultsDirty_ = false;
+            backendResultsList_->clearViews(true);
+            const size_t limit = backends_.size() > 3 ? 3 : backends_.size();
+            for (size_t i = 0; i < limit; ++i) {
+                backendResultsList_->addView(makeServerCard(backends_[i], true));
+            }
         }
     }
 }
@@ -2035,10 +2269,17 @@ void AlkuoneActivity::refreshLogsPage() {
     if (logLinesBox_ == nullptr) {
         return;
     }
-    traceLog("refreshLogsPage: clearing log lines box");
-    logLinesBox_->clearViews(true);
-    traceLog("refreshLogsPage: log lines box cleared");
     auto entries = getLogs(logSourceFilter_, logTextFilter_);
+    std::string sig = std::to_string(logSourceFilter_) + "|" + logTextFilter_ + "|" + std::to_string(entries.size());
+    if (!entries.empty()) {
+        sig += "|" + entries.front().timestamp + "|" + entries.front().message + "|" + entries.back().timestamp + "|" +
+               entries.back().message;
+    }
+    if (sig == logsSig_) {
+        return;
+    }
+    logsSig_ = sig;
+    logLinesBox_->clearViews(true);
     if (entries.empty()) {
         logLinesBox_->addView(vk::makeLabel("Aucune ligne correspondante.", 12.5f, vk::kInkMuted, true));
         return;
@@ -2482,53 +2723,250 @@ void AlkuoneActivity::cycleLanguage() {
 }
 
 void AlkuoneActivity::search() {
+    openQuickSearch();
+}
+
+void AlkuoneActivity::openQuickSearch() {
+    if (root_ == nullptr || !config_.profileCreated) {
+        return;
+    }
     auto alive = root_->aliveToken();
-    cu::prompt_text("Trouver un réglage", "", 32, [this, alive](std::string value) {
+    const int returnPage = page_ != PAGE_SEARCH ? page_ : searchReturnPage_;
+    cu::prompt_text("Recherche rapide", searchQuery_, 40, [this, alive, returnPage](std::string value) {
         if (alive.expired()) {
             return;
         }
-        const std::string q = toLower(trim(value));
-        if (q.empty()) {
-            return;
-        }
-        auto has = [&q](std::initializer_list<const char*> words) {
-            for (const char* w : words) {
-                if (q.find(w) != std::string::npos) {
-                    return true;
-                }
-            }
-            return false;
-        };
-        if (has({ "log", "activ", "console", "journal" })) {
-            showPage(PAGE_LOGS);
-        } else if (has({ "epic", "compte epic", "device", "exchange" })) {
-            showPage(PAGE_EPIC);
-        } else if (has({ "version", "patchs", "fortpatcher" })) {
-            showPage(PAGE_VERSIONS);
-        } else if (has({ "mode", "officiel", "prive", "privé" })) {
-            showPage(PAGE_PLAY);
-        } else if (has({ "backend", "retilted", "corev2", "neonite", "lawin", "xmpp", "mcp", "game", "jeu" })) {
-            showPage(PAGE_BACKEND);
-        } else if (has({ "profil", "profile", "avatar", "lobby" })) {
-            showPage(PAGE_PROFILE);
-        } else if (has({ "serveur", "server", "browser", "match" })) {
-            showPage(PAGE_SERVERS);
-        } else if (has({ "param", "setting", "lang", "theme", "ip", "compte", "password" })) {
-            showPage(PAGE_SETTINGS);
-        } else if (has({ "option", "arg" })) {
-            showPage(PAGE_PLAY_OPTIONS);
-        } else if (has({ "patch", "proxy", "ssl", "nifm", "interne" })) {
-            showPage(PAGE_PATCHES);
-        } else if (has({ "ota", "maj", "update" })) {
-            showPage(PAGE_OTA);
-        } else if (has({ "info", "static270", "credit", "licence" })) {
-            showPage(PAGE_INFO);
-        } else if (has({ "play", "home", "jouer", "fortnite", "lancer" })) {
-            showPage(PAGE_PLAY);
-        } else {
-            cu::notify("Aucun réglage trouvé pour « " + trim(value) + " »", cu::Toast::Refused);
+        searchReturnPage_ = returnPage;
+        searchQuery_ = trim(value);
+        showPage(PAGE_SEARCH);
+        if (firstSearchRow_ != nullptr) {
+            a::Application::giveFocus(firstSearchRow_);
+        } else if (searchField_ != nullptr) {
+            a::Application::giveFocus(searchField_);
         }
     });
+}
+
+void AlkuoneActivity::runQuickAction(int action) {
+    switch (action) {
+        case 1:
+            setPlayMode(isEpicMode(config_) ? "local" : "epic");
+            showPage(PAGE_PLAY);
+            focusLanding(PAGE_PLAY);
+            break;
+        case 2:
+            showPage(PAGE_BACKEND);
+            startScanBackends();
+            focusLanding(PAGE_BACKEND);
+            break;
+        case 3:
+            showPage(PAGE_OTA);
+            startOtaCheck(true);
+            focusLanding(PAGE_OTA);
+            break;
+        case 4:
+            showPage(PAGE_BACKEND);
+            testBackendConnection(config_.serverIp, config_.backendPort, config_.wsPort);
+            focusLanding(PAGE_BACKEND);
+            break;
+        default:
+            break;
+    }
+}
+
+void AlkuoneActivity::contextAction() {
+    switch (page_) {
+        case PAGE_PLAY:
+            showPage(PAGE_PLAY_OPTIONS);
+            focusLanding(PAGE_PLAY_OPTIONS);
+            break;
+        case PAGE_SERVERS:
+        case PAGE_BACKEND:
+            startScanBackends();
+            break;
+        case PAGE_LOGS:
+            editLogFilter();
+            break;
+        case PAGE_SETTINGS:
+        case PAGE_SEARCH:
+            openQuickSearch();
+            break;
+        case PAGE_PLAY_OPTIONS:
+            showPage(PAGE_VERSIONS);
+            focusLanding(PAGE_VERSIONS);
+            break;
+        case PAGE_PATCHES:
+            if (isEpicMode(config_)) {
+                showPage(PAGE_EPIC);
+                focusLanding(PAGE_EPIC);
+            } else if (!installBusy_) {
+                startInstall(true);
+            }
+            break;
+        case PAGE_OTA:
+            if (!otaBusy_ && !otaInstalling_) {
+                startOtaCheck(true);
+            }
+            break;
+        case PAGE_EPIC:
+            if (!epicBusy_ && !epicAuth_.valid()) {
+                startEpicLogin();
+            } else if (epicAuth_.valid()) {
+                cu::notify("Compte Epic déjà connecté", cu::Toast::Done);
+            }
+            break;
+        case PAGE_PROFILE:
+            editUsername(false);
+            break;
+        default:
+            break;
+    }
+}
+
+void AlkuoneActivity::cycleSection(int delta) {
+    int base = PAGE_PLAY;
+    if (page_ == PAGE_PLAY || page_ == PAGE_PLAY_OPTIONS || page_ == PAGE_EPIC || page_ == PAGE_VERSIONS) {
+        base = PAGE_PLAY;
+    } else if (page_ == PAGE_SETTINGS || page_ == PAGE_PATCHES || page_ == PAGE_OTA) {
+        base = PAGE_SETTINGS;
+    } else if (page_ >= 0 && page_ < kNavCount && page_ != PAGE_SEARCH) {
+        base = page_;
+    }
+    int next = (base + delta) % kNavCount;
+    if (next < 0) {
+        next += kNavCount;
+    }
+    if (next == page_) {
+        return;
+    }
+    showPage(next);
+    focusLanding(next);
+}
+
+void AlkuoneActivity::focusLanding(int page) {
+    a::View* target = nullptr;
+    int navIdx = -1;
+    if (page < kNavCount) {
+        navIdx = page;
+    } else if (page == PAGE_PLAY_OPTIONS || page == PAGE_EPIC || page == PAGE_VERSIONS) {
+        navIdx = PAGE_PLAY;
+    } else if (page == PAGE_PATCHES || page == PAGE_OTA) {
+        navIdx = PAGE_SETTINGS;
+    }
+    switch (page) {
+        case PAGE_PLAY:
+            target = launchBtn_;
+            break;
+        case PAGE_SERVERS:
+            target = serversScanBtn_;
+            break;
+        case PAGE_BACKEND:
+            target = backendScanBtn_;
+            break;
+        case PAGE_LOGS:
+            target = logTabBtn_[0];
+            break;
+        case PAGE_PATCHES:
+            target = installBtn_;
+            break;
+        case PAGE_OTA:
+            if (otaCheckBtn_ != nullptr && otaCheckBtn_->getVisibility() == a::Visibility::VISIBLE) {
+                target = otaCheckBtn_;
+            } else if (otaInstallBtn_ != nullptr && otaInstallBtn_->getVisibility() == a::Visibility::VISIBLE) {
+                target = otaInstallBtn_;
+            } else if (otaRestartBtn_ != nullptr && otaRestartBtn_->getVisibility() == a::Visibility::VISIBLE) {
+                target = otaRestartBtn_;
+            }
+            break;
+        case PAGE_EPIC:
+            if (epicLoginBtn_ != nullptr && epicLoginBtn_->getVisibility() == a::Visibility::VISIBLE) {
+                target = epicLoginBtn_;
+            }
+            break;
+        case PAGE_VERSIONS:
+            target = versionButtons_.empty() ? nullptr : versionButtons_.front().second;
+            break;
+        case PAGE_SEARCH:
+            target = firstSearchRow_ != nullptr ? firstSearchRow_ : searchField_;
+            break;
+        default:
+            break;
+    }
+    if (target != nullptr && target->getVisibility() != a::Visibility::VISIBLE) {
+        target = nullptr;
+    }
+    if (target != nullptr) {
+        a::Application::giveFocus(target);
+    } else if (navIdx >= 0 && navIdx < kNavCount && nav_[navIdx] != nullptr) {
+        a::Application::giveFocus(nav_[navIdx]);
+    }
+}
+
+void AlkuoneActivity::updateHints() {
+    if (hintActionLabel_ == nullptr) {
+        return;
+    }
+    const char* hint = "A : choisir   B : retour";
+    switch (page_) {
+        case PAGE_PLAY:
+            hint = "X : options   B : retour";
+            break;
+        case PAGE_SERVERS:
+            hint = "X : rechercher   B : retour";
+            break;
+        case PAGE_BACKEND:
+            hint = "X : scanner   B : retour";
+            break;
+        case PAGE_LOGS:
+            hint = "X : filtre   B : retour";
+            break;
+        case PAGE_SETTINGS:
+            hint = "X : rechercher   B : retour";
+            break;
+        case PAGE_PLAY_OPTIONS:
+            hint = "X : version   B : retour";
+            break;
+        case PAGE_PATCHES:
+            hint = "X : installer   B : retour";
+            break;
+        case PAGE_OTA:
+            hint = "X : vérifier MAJ   B : retour";
+            break;
+        case PAGE_PROFILE:
+            hint = "X : nom   B : retour";
+            break;
+        case PAGE_EPIC:
+            hint = "X : se connecter   B : retour";
+            break;
+        case PAGE_SEARCH:
+            hint = "A : ouvrir   X : modifier   B : retour";
+            break;
+        default:
+            break;
+    }
+    hintActionLabel_->setText(hint);
+}
+
+void AlkuoneActivity::refreshScanProgress() {
+    if (serversScanBtn_ != nullptr) {
+        serversScanBtn_->setText("Scan…");
+    }
+    if (serversMeta_ != nullptr) {
+        serversMeta_->setText("Recherche des serveurs locaux (" + std::to_string(scanPercent_) + " %)…");
+    }
+    if (backendScanBtn_ != nullptr) {
+        backendScanBtn_->setText("Scan en cours…");
+    }
+    if (backendProgressCard_ != nullptr) {
+        backendProgressCard_->setVisibility(a::Visibility::VISIBLE);
+    }
+    if (backendProgressLabel_ != nullptr) {
+        backendProgressLabel_->setText("Recherche de tous les backends & serveurs de jeu · " +
+                                       std::to_string(scanPercent_) + " %");
+    }
+    if (backendBar_ != nullptr) {
+        backendBar_->set(static_cast<float>(scanPercent_) / 100.0f);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -2566,8 +3004,7 @@ void AlkuoneActivity::startScanBackends() {
                     return;
                 }
                 scanPercent_ = pct;
-                refreshServersPage();
-                refreshBackendPage();
+                refreshScanProgress();
             });
         }, preferredPort);
         a::sync([this, alive, found]() {
@@ -2577,6 +3014,8 @@ void AlkuoneActivity::startScanBackends() {
             scanBusy_ = false;
             scanDone_ = true;
             backends_ = found;
+            serversDirty_ = true;
+            backendResultsDirty_ = true;
             addLog(LogSource::BACKEND, "Scan terminé : " + std::to_string(found.size()) + " serveur(s) trouvé(s)");
             for (const auto& b : found) {
                 addLog(LogSource::BACKEND, b.name + " · " + b.detail);
@@ -2657,6 +3096,8 @@ void AlkuoneActivity::selectBackend(const BackendInfo& info) {
     hasReport_                   = true;
     addLog(LogSource::BACKEND, "Backend sélectionné : " + info.name + " (" + info.ip + ":" +
                                    std::to_string(config_.backendPort) + ")");
+    serversDirty_ = true;
+    backendResultsDirty_ = true;
     refreshAll();
     cu::notify(info.name + " sélectionné (" + info.ip + ":" + std::to_string(config_.backendPort) + ")",
                cu::Toast::Done);

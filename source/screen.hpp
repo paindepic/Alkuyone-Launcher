@@ -1,11 +1,14 @@
 #pragma once
 
-// Alkuone's main screen: unified frosted-glass UI (Aurore / Cadran) with
-// Core-style Home (Play, core server mode switch Epic/local, backend selector,
-// 4-column status strip, Recent Activity), Serveurs, Backend scanner, Logs
-// console, Info (by static270), Paramètres, Play > Options, Version Fortnite
-// (switchable FortPatcher-NX patches), Fichiers internes / Patchs, OTA,
-// Profil and Compte Epic (official servers device auth).
+// Alkuone's main screen: "Graphite" UI (Aurore / Cadran) with Core-style Home
+// (Play, server mode switch Epic/local, backend selector, 4-column status
+// strip, Recent Activity), Serveurs, Backend scanner, Logs console, Info (by
+// static270), Paramètres, Play > Options, Version Fortnite (switchable
+// FortPatcher-NX patches), Fichiers internes / Patchs, OTA, Profil, Compte
+// Epic (official servers device auth) and a quick-search page.
+//
+// Controller shortcuts: A select, B back, X context action, Y quick search,
+// L/R previous/next section.
 
 #include "backend.hpp"
 #include "config.hpp"
@@ -30,7 +33,7 @@ class AlkuoneActivity : public aurore::Activity {
 
   private:
     static constexpr int kNavCount  = 6;
-    static constexpr int kPageCount = 12;
+    static constexpr int kPageCount = 13;
     enum Page {
         PAGE_PLAY = 0,
         PAGE_SERVERS,
@@ -44,6 +47,7 @@ class AlkuoneActivity : public aurore::Activity {
         PAGE_PROFILE,
         PAGE_EPIC,
         PAGE_VERSIONS,
+        PAGE_SEARCH,
     };
 
     aurore::Box* buildMainLayout();
@@ -63,6 +67,7 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* buildProfilePage();
     aurore::Box* buildEpicPage();
     aurore::Box* buildVersionsPage();
+    aurore::Box* buildSearchPage();
 
     aurore::Box* makeServerCard(const BackendInfo& info, bool forBackendPage);
     void selectAvatar(const std::string& filename);
@@ -70,6 +75,8 @@ class AlkuoneActivity : public aurore::Activity {
     void cycleBackend();
 
     void showPage(int page);
+    void refreshActivePage();
+    void refreshScanProgress();
     void finishOnboarding();
     void refreshAll();
     void refreshOnboarding();
@@ -86,8 +93,16 @@ class AlkuoneActivity : public aurore::Activity {
     void refreshProfilePage();
     void refreshEpicPage();
     void refreshVersionsPage();
+    void refreshSearchPage();
 
+    // Quick search & controller navigation.
     void search();
+    void openQuickSearch();
+    void runQuickAction(int action);
+    void contextAction();
+    void cycleSection(int delta);
+    void focusLanding(int page);
+    void updateHints();
     void editServerIp();
     void editUsername(bool onboarding = false);
     void editPassword(bool onboarding = false);
@@ -142,6 +157,24 @@ class AlkuoneActivity : public aurore::Activity {
     bool bootChecked_ = false;
     int page_ = PAGE_PLAY;
 
+    // Quick search & navigation state
+    int searchReturnPage_ = PAGE_PLAY;
+    std::string searchQuery_;
+    aurore::View* searchField_ = nullptr;
+    aurore::Label* searchQueryLabel_ = nullptr;
+    aurore::Label* searchCountLabel_ = nullptr;
+    aurore::Box* searchResultsBox_ = nullptr;
+    aurore::View* firstSearchRow_ = nullptr;
+
+    // Rebuild / reload guards: navigation only refreshes what changed.
+    bool serversDirty_ = true;
+    bool backendResultsDirty_ = true;
+    std::string recentLogsSig_ = "\x01";
+    std::string logsSig_ = "\x01";
+    std::string shownSidebarAvatar_;
+    std::string shownPlayAvatar_;
+    std::string shownProfileAvatar_;
+
     // Epic account (official servers)
     bool epicBusy_ = false;
     std::string epicDeviceCode_;
@@ -164,6 +197,7 @@ class AlkuoneActivity : public aurore::Activity {
     // Sidebar
     aurore::Label* userName_ = nullptr;
     aurore::Label* userMail_ = nullptr;
+    aurore::Label* hintActionLabel_ = nullptr;
     vk::RoundedImage* avatarImg_ = nullptr;
     vk::StatusPill* netPill_ = nullptr;
 

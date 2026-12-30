@@ -1,7 +1,8 @@
 # Alkuone — "Graphite" design system
 
 Interface built with **Aurore** (a borealis fork) and its **Cadran** widgets.
-Version 0.2.3 replaces the old frosted-glass "Polar Night" look with **Graphite**:
+Version 0.2.3 replaced the old frosted-glass "Polar Night" look with **Graphite**
+(0.2.4 adds controller shortcuts, the quick-search page and faster navigation/scan):
 a solid, console-grade dark UI inspired by the Epic Games Launcher, with the
 Fortnite identity (Burbank display face, gold PLAY button, emblem).
 
@@ -120,6 +121,24 @@ red only carry state.
     how-it-works panel.
 12. **Version Fortnite** — "Toutes versions (auto)" + 123-version grid (44 px
     buttons), selected state in gold.
+13. **Recherche** (Y) — search field + filterable list of every page and key
+    action (Basculer le mode de jeu, Scanner le réseau, Tester le backend,
+    Vérifier les mises à jour); A opens the page or runs the action, X edits the
+    search, B returns to the previous page.
+
+## Controller shortcuts
+
+- A: select. B: back (Recherche returns to the page it was opened from).
+- L / R: previous / next sidebar section; focus lands on the page's main
+  control (JOUER on Jouer, Rechercher, Scanner, tab, Installer, Vérifier…).
+- X: context action of the page (Options de jeu, scanner, filtre des logs,
+  rechercher, version, installer, vérifier MAJ, nom, connexion Epic, modifier
+  la recherche).
+- Y: quick search (Aurore keyboard, then results list).
+- Sidebar footer shows the current page's X action, plus "L/R : sections",
+  "Y : recherche" and "+ : quitter".
+- Navigation refreshes only the visible page; unchanged lists (logs, servers,
+  backend results, recent activity, avatars) are kept as-is.
 
 ## States and accessibility
 
@@ -136,7 +155,7 @@ red only carry state.
 - `source/views.hpp` / `views.cpp`: palette, `initDisplayFont`, `paintBackdrop`,
   `paintPanel`, `paintFocusRing`, `Shell`, `Sidebar`, `Panel`, `RoundedImage`,
   `AuroraButton`, `NavItem`, `Dot`, `StatusPill`.
-- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its 12 pages.
+- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its 13 pages.
 - `resources/img/backdrops/*.jpg`: blurred lobby key art (7 selectable lobbies).
 - `resources/font/BurbankBigCondensedBold.otf`: display face.
 - `resources/img/alkuone_mark.png`, `alkuone_wordmark.png`, `icon.jpg`: emblem,

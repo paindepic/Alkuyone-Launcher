@@ -6,10 +6,11 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.2.3:
-libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the new **Graphite**
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.2.4:
+libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the **Graphite**
 style (solid dark panels with drop shadows, blurred lobby backdrop, Fortnite
-titles in Burbank, gold PLAY button, Alkuone emblem).
+titles in Burbank, gold PLAY button, Alkuone emblem), controller shortcuts and
+quick search.
 
 Alkuone has two core play modes, switchable from the Home page:
 
@@ -117,7 +118,7 @@ The GitHub repository must contain:
 
 - the `main` branch, file `version`:
   ```
-  0.2.3
+  0.2.4
   <sha256 of the release Alkuone.nro, 64 hex characters>
   ```
 - a release with the asset `Alkuone.nro` (the most recent one is downloaded from
@@ -147,6 +148,19 @@ Alkuone emblem as a watermark. Fortnite gold is used only for primary actions
 (JOUER, installer, se connecter) and the active mode / tab / version; blue
 marks selection and focus. No glassmorphism, no translucent panels, no neon
 gradients, no emoji.
+
+**Controller shortcuts:** A select, B back, **L/R** previous/next section (focus
+lands on the page's main control), **X** context action (options, scan, filter,
+install, check update, log in…), **Y** quick search. The quick search page lists
+every page and key action; type a keyword ("backend", "patchs", "ota", "epic",
+"mode"…) and press A on a result to jump there or run the action. A/entrée on the
+sidebar search card or Settings's X opens the same search. The sidebar footer
+shows the active buttons for the current page.
+
+Navigation only refreshes the page being shown (logs, server cards, results,
+avatars and recent activity are rebuilt only when their data changes), and the LAN
+scan probes host ports in parallel batches, so the search completes in a few
+seconds.
 
 - Aurore is vendored in `third_party/aurore` (borealis fork + Cadran look).
 - Visual system and tokens: `DESIGN.md`. Product context: `PRODUCT.md`.

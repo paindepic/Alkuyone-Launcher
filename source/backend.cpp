@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <mutex>
@@ -88,6 +89,120 @@ TcpState tcpProbe(const std::string& ip, int port, int timeoutMs, int* outLatenc
 
 bool tcpOpen(const std::string& ip, int port, int timeoutMs, int* outLatencyMs = nullptr) {
     return tcpProbe(ip, port, timeoutMs, outLatencyMs) == TcpState::Open;
+}
+
+// Probe several ports of the same host at once. All connections are started in
+// parallel (small batches, one select() per batch), so a host that drops packets
+// costs one timeout per batch instead of one per port.
+std::vector<TcpState> tcpProbeMany(const std::string& ip, const std::vector<int>& ports, int timeoutMs,
+                                   std::vector<int>* outLatencies = nullptr) {
+    std::vector<TcpState> states(ports.size(), TcpState::Timeout);
+    if (outLatencies != nullptr) {
+        outLatencies->assign(ports.size(), 0);
+    }
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    if (inet_pton(AF_INET, ip.c_str(), &addr.sin_addr) != 1) {
+        return states;
+    }
+
+    constexpr size_t kBatch = 4; // keep the number of open sockets (and fd_set size) small
+    const auto t0 = Clock::now();
+    auto recordLatency = [&](size_t idx) {
+        if (outLatencies == nullptr) {
+            return;
+        }
+        auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - t0).count();
+        (*outLatencies)[idx] = static_cast<int>(ms < 1 ? 1 : ms);
+    };
+
+    for (size_t base = 0; base < ports.size(); base += kBatch) {
+        const size_t end = std::min(ports.size(), base + kBatch);
+        struct PendingConn {
+            int fd;
+            size_t idx;
+        };
+        std::vector<PendingConn> pending;
+        for (size_t i = base; i < end; ++i) {
+            const int port = ports[i];
+            if (port <= 0 || port > 65535) {
+                continue;
+            }
+            int fd = socket(AF_INET, SOCK_STREAM, 0);
+            if (fd < 0) {
+                continue;
+            }
+            int flags = fcntl(fd, F_GETFL, 0);
+            if (flags >= 0) {
+                fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+            }
+            sockaddr_in target = addr;
+            target.sin_port = htons(static_cast<uint16_t>(port));
+            int rc = connect(fd, reinterpret_cast<sockaddr*>(&target), sizeof(target));
+            if (rc == 0) {
+                states[i] = TcpState::Open;
+                recordLatency(i);
+                close(fd);
+            } else if (errno == ECONNREFUSED) {
+                states[i] = TcpState::Refused;
+                close(fd);
+            } else if (errno == EINPROGRESS) {
+                pending.push_back({ fd, i });
+            } else {
+                close(fd);
+            }
+        }
+        if (pending.empty()) {
+            continue;
+        }
+        const auto deadline = Clock::now() + std::chrono::milliseconds(timeoutMs);
+        while (!pending.empty()) {
+            const auto now = Clock::now();
+            if (now >= deadline) {
+                break;
+            }
+            const long long remainUs = std::chrono::duration_cast<std::chrono::microseconds>(deadline - now).count();
+            fd_set wfds;
+            FD_ZERO(&wfds);
+            int maxFd = -1;
+            for (const auto& e : pending) {
+                FD_SET(e.fd, &wfds);
+                if (e.fd > maxFd) {
+                    maxFd = e.fd;
+                }
+            }
+            timeval tv{};
+            tv.tv_sec = static_cast<long>(remainUs / 1000000);
+            tv.tv_usec = static_cast<long>(remainUs % 1000000);
+            const int sel = select(maxFd + 1, nullptr, &wfds, nullptr, &tv);
+            if (sel <= 0) {
+                break;
+            }
+            for (size_t k = 0; k < pending.size();) {
+                const PendingConn e = pending[k];
+                if (!FD_ISSET(e.fd, &wfds)) {
+                    ++k;
+                    continue;
+                }
+                int err = 0;
+                socklen_t len = sizeof(err);
+                if (getsockopt(e.fd, SOL_SOCKET, SO_ERROR, &err, &len) == 0) {
+                    if (err == 0) {
+                        states[e.idx] = TcpState::Open;
+                        recordLatency(e.idx);
+                    } else if (err == ECONNREFUSED || err == ECONNRESET) {
+                        states[e.idx] = TcpState::Refused;
+                    }
+                }
+                close(e.fd);
+                pending.erase(pending.begin() + static_cast<std::ptrdiff_t>(k));
+            }
+        }
+        for (const auto& e : pending) {
+            close(e.fd);
+        }
+    }
+    return states;
 }
 
 size_t writeCapture(char* ptr, size_t size, size_t nmemb, void* userdata) {
@@ -301,44 +416,8 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs,
     out.ip = ip;
     int lat = 0;
 
-    // Cache port states so discovery ports are not probed twice.
-    std::vector<int> testedPorts;
-    std::vector<TcpState> testedStates;
-    auto getState = [&](int port, int timeout) -> TcpState {
-        for (size_t i = 0; i < testedPorts.size(); ++i) {
-            if (testedPorts[i] == port) {
-                return testedStates[i];
-            }
-        }
-        TcpState s = tcpProbe(ip, port, timeout, &lat);
-        testedPorts.push_back(port);
-        testedStates.push_back(s);
-        return s;
-    };
-
-    // Quick discovery: on a live LAN host closed ports answer with RST (Refused).
-    const int discovery[] = { 80, 3551, 5595, 443 };
-    bool alive = false;
-    for (int p : discovery) {
-        if (getState(p, tcpTimeoutMs) != TcpState::Timeout) {
-            alive = true;
-            break;
-        }
-    }
-    if (!alive && preferredPort > 0 && !(preferredPort == 80 || preferredPort == 443 || preferredPort == 3551 ||
-                                         preferredPort == 5595)) {
-        if (getState(preferredPort, tcpTimeoutMs) != TcpState::Timeout) {
-            alive = true;
-        }
-    }
-    if (!alive) {
-        if (!thorough) {
-            return false;
-        }
-        // The configured host may drop the discovery ports (firewall): test every candidate.
-        alive = true;
-    }
-
+    // Every candidate port is probed in parallel batches (discovery first), so an
+    // unreachable host costs one timeout per batch instead of one timeout per port.
     std::vector<int> candidates;
     auto addCand = [&candidates](int p) {
         if (p > 0 && p <= 65535 && std::find(candidates.begin(), candidates.end(), p) == candidates.end()) {
@@ -354,10 +433,68 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs,
         addCand(p);
     }
 
-    const int probeTimeout = thorough ? std::max(tcpTimeoutMs, 160) : 120;
+    std::vector<int> testedPorts;
+    std::vector<TcpState> testedStates;
+    auto getState = [&](int port) -> TcpState {
+        for (size_t i = 0; i < testedPorts.size(); ++i) {
+            if (testedPorts[i] == port) {
+                return testedStates[i];
+            }
+        }
+        return TcpState::Timeout;
+    };
+
+    // Quick discovery: on a live LAN host closed ports answer with RST (Refused).
+    // Ports 80 / 3551 / 5595 / 443 and the configured port are tested together.
+    std::vector<int> discovery = { 80, 3551, 5595, 443 };
+    if (preferredPort > 0 && preferredPort != 80 && preferredPort != 3551 && preferredPort != 5595 &&
+        preferredPort != 443) {
+        discovery.push_back(preferredPort);
+    }
+    std::vector<int> discoveryLat;
+    std::vector<TcpState> discoveryStates = tcpProbeMany(ip, discovery, std::max(40, tcpTimeoutMs), &discoveryLat);
+    bool alive = false;
+    for (size_t i = 0; i < discovery.size(); ++i) {
+        testedPorts.push_back(discovery[i]);
+        testedStates.push_back(discoveryStates[i]);
+        if (discoveryStates[i] == TcpState::Open && lat == 0 && discoveryLat[i] > 0) {
+            lat = discoveryLat[i];
+        }
+        if (discoveryStates[i] != TcpState::Timeout) {
+            alive = true;
+        }
+    }
+    if (!alive) {
+        if (!thorough) {
+            return false;
+        }
+        // The configured host may drop the discovery ports (firewall): test every candidate.
+        alive = true;
+    }
+    (void)alive;
+
+    // Remaining candidates, still in parallel batches; closed ports settle at once.
+    std::vector<int> rest;
+    for (int p : candidates) {
+        if (std::find(testedPorts.begin(), testedPorts.end(), p) == testedPorts.end()) {
+            rest.push_back(p);
+        }
+    }
+    const int probeTimeout = thorough ? 150 : 90;
+    std::vector<int> restLat;
+    std::vector<TcpState> restStates = tcpProbeMany(ip, rest, probeTimeout, &restLat);
+    for (size_t i = 0; i < rest.size(); ++i) {
+        testedPorts.push_back(rest[i]);
+        testedStates.push_back(restStates[i]);
+        if (restStates[i] == TcpState::Open && lat == 0 && restLat[i] > 0) {
+            lat = restLat[i];
+        }
+    }
+    out.latencyMs = lat;
+
     std::vector<int> openPorts;
     for (int p : candidates) {
-        if (getState(p, probeTimeout) == TcpState::Open) {
+        if (getState(p) == TcpState::Open) {
             openPorts.push_back(p);
         }
     }
@@ -389,8 +526,16 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs,
         if (p == 443) {
             continue; // TLS checked below
         }
+        if (isGamePort(p) && p != preferredPort) {
+            // Dedicated game ports rarely speak HTTP: do not wait on them.
+            out.hasGameServer = true;
+            if (out.gamePort == 0) {
+                out.gamePort = p;
+            }
+            continue;
+        }
         std::string base = "http://" + ip + ":" + std::to_string(p);
-        LanHttpResult root = lanHttpGet(base + "/", false, 900);
+        LanHttpResult root = lanHttpGet(base + "/", false, 650);
         if (!root.ok) {
             // Open TCP port that does not speak HTTP: probable game server.
             if (isGamePort(p) || p == 5595) {
@@ -403,14 +548,14 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs,
         }
         // Any other open server that is not a Fortnite backend is ignored on random ports.
         std::string portCombined = toLower(root.headers + "\n" + root.body) + "\n";
-        LanHttpResult ver = lanHttpGet(base + "/fortnite/api/v2/versioncheck/Windows", false, 900);
+        LanHttpResult ver = lanHttpGet(base + "/fortnite/api/v2/versioncheck/Windows", false, 650);
         bool mcp = false;
         if (ver.ok) {
             portCombined += toLower(ver.headers + "\n" + ver.body) + "\n";
             mcp = looksLikeMcpResponse(ver);
         }
         if (!mcp) {
-            LanHttpResult ls = lanHttpGet(base + "/lightswitch/api/service/Fortnite/status", false, 900);
+            LanHttpResult ls = lanHttpGet(base + "/lightswitch/api/service/Fortnite/status", false, 650);
             if (looksLikeMcpResponse(ls)) {
                 mcp = true;
                 portCombined += toLower(ls.headers + "\n" + ls.body) + "\n";
@@ -445,17 +590,17 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs,
         }
     }
     if (p443Open) {
-        LanHttpResult health = lanHttpGet("https://" + ip + "/__alkuone_health", true, 900);
+        LanHttpResult health = lanHttpGet("https://" + ip + "/__alkuone_health", true, 650);
         if (health.ok && health.status > 0) {
             out.hasTlsProxy = true;
         } else {
-            LanHttpResult hv = lanHttpGet("https://" + ip + "/fortnite/api/v2/versioncheck/Windows", true, 900);
+            LanHttpResult hv = lanHttpGet("https://" + ip + "/fortnite/api/v2/versioncheck/Windows", true, 650);
             if (hv.ok && (hv.status > 0 || looksLikeMcpResponse(hv))) {
                 out.hasTlsProxy = true;
             }
         }
         if (out.httpPort == 0) {
-            LanHttpResult ver = lanHttpGet("https://" + ip + "/fortnite/api/v2/versioncheck/Windows", true, 900);
+            LanHttpResult ver = lanHttpGet("https://" + ip + "/fortnite/api/v2/versioncheck/Windows", true, 650);
             std::string tlsCombined = toLower(ver.headers + "\n" + ver.body) + "\n";
             if (looksLikeMcpResponse(ver) || hasBackendMarker(tlsCombined)) {
                 out.hasHttp = true;
@@ -474,14 +619,20 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs,
     out.hasXmpp = false;
     out.wsPort = out.httpPort > 0 ? out.httpPort : 80;
     const int wsCandidates[] = { 80, out.httpPort, 8080, 3000, 5000, 8000, 5595, 8081, 9000 };
+    std::vector<int> wsTested;
     for (int wp : wsCandidates) {
-        if (wp <= 0) {
+        if (wp <= 0 || std::find(wsTested.begin(), wsTested.end(), wp) != wsTested.end()) {
             continue;
         }
-        if (tcpProbe(ip, wp, 250) != TcpState::Open) {
+        wsTested.push_back(wp);
+        TcpState wsState = getState(wp);
+        if (wsState == TcpState::Timeout) {
+            wsState = tcpProbe(ip, wp, 250); // port outside the candidate list: probe once
+        }
+        if (wsState != TcpState::Open) {
             continue;
         }
-        if (probeXmppWebSocket(ip, wp, 450)) {
+        if (probeXmppWebSocket(ip, wp, 400)) {
             out.hasXmpp = true;
             out.wsPort = wp;
             break;
@@ -570,7 +721,7 @@ std::vector<BackendInfo> scanLocalBackends(const std::string& hintIp,
     std::atomic<size_t> done{0};
     std::mutex mu;
     const size_t total = targets.size();
-    const unsigned int workerCount = std::min<unsigned int>(8, static_cast<unsigned int>(total));
+    const unsigned int workerCount = std::min<unsigned int>(10, static_cast<unsigned int>(total));
 
     std::vector<std::thread> workers;
     workers.reserve(workerCount);
@@ -584,7 +735,7 @@ std::vector<BackendInfo> scanLocalBackends(const std::string& hintIp,
                 const std::string& ip = targets[i];
                 const bool thorough = (ip == hintIp || ip == "127.0.0.1");
                 BackendInfo info;
-                if (probeBackendHost(ip, info, thorough ? 200 : 140, preferredPort, thorough)) {
+                if (probeBackendHost(ip, info, thorough ? 180 : 80, preferredPort, thorough)) {
                     std::lock_guard<std::mutex> lock(mu);
                     found.push_back(info);
                 }
@@ -628,17 +779,17 @@ ConnectionReport verifyBackendConnection(const std::string& ip, int backendPort,
     // 1. Explicit HTTP check on the configured backend port.
     {
         std::string base = "http://" + ip + ":" + std::to_string(httpPort);
-        LanHttpResult root = lanHttpGet(base + "/", false, 1200);
+        LanHttpResult root = lanHttpGet(base + "/", false, 700);
         if (root.ok) {
             rep.backendReachable = true;
             combined += toLower(root.headers + "\n" + root.body) + "\n";
-            LanHttpResult ver = lanHttpGet(base + "/fortnite/api/v2/versioncheck/Windows", false, 1200);
+            LanHttpResult ver = lanHttpGet(base + "/fortnite/api/v2/versioncheck/Windows", false, 700);
             rep.mcpOk = looksLikeMcpResponse(ver);
             if (ver.ok) {
                 combined += toLower(ver.headers + "\n" + ver.body) + "\n";
             }
             if (!rep.mcpOk) {
-                LanHttpResult ls = lanHttpGet(base + "/lightswitch/api/service/Fortnite/status", false, 1200);
+                LanHttpResult ls = lanHttpGet(base + "/lightswitch/api/service/Fortnite/status", false, 700);
                 rep.mcpOk = looksLikeMcpResponse(ls);
             }
         }
@@ -646,7 +797,7 @@ ConnectionReport verifyBackendConnection(const std::string& ip, int backendPort,
 
     // 2. Deep probe of the host: finds the real backend port (e.g. 5595), game server, TLS, XMPP.
     BackendInfo info;
-    if (probeBackendHost(ip, info, 400, backendPort > 0 ? backendPort : 0, true)) {
+    if (probeBackendHost(ip, info, 180, backendPort > 0 ? backendPort : 0, true)) {
         if (info.hasHttp || info.hasMcp) {
             if (!rep.backendReachable && info.httpPort > 0) {
                 rep.backendReachable = true;
@@ -681,11 +832,11 @@ ConnectionReport verifyBackendConnection(const std::string& ip, int backendPort,
 
     // 3. TLS 443 proxy.
     if (!rep.proxyReachable) {
-        LanHttpResult h = lanHttpGet("https://" + ip + "/__alkuone_health", true, 1200);
+        LanHttpResult h = lanHttpGet("https://" + ip + "/__alkuone_health", true, 700);
         if (h.ok) {
             rep.proxyReachable = true;
         } else {
-            LanHttpResult hv = lanHttpGet("https://" + ip + "/fortnite/api/v2/versioncheck/Windows", true, 1200);
+            LanHttpResult hv = lanHttpGet("https://" + ip + "/fortnite/api/v2/versioncheck/Windows", true, 700);
             rep.proxyReachable = hv.ok;
         }
     }
@@ -700,7 +851,7 @@ ConnectionReport verifyBackendConnection(const std::string& ip, int backendPort,
             if (!tcpOpen(ip, p, 350)) {
                 continue;
             }
-            if (probeXmppWebSocket(ip, p, 700)) {
+            if (probeXmppWebSocket(ip, p, 450)) {
                 rep.xmppOk = true;
                 xmppPort = p;
                 break;
