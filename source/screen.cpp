@@ -42,6 +42,32 @@ bool netConnected() {
     return status == NifmInternetConnectionStatus_Connected;
 }
 
+bool themeIsLight(const Config& cfg) {
+    return toLower(trim(cfg.theme)) == "light";
+}
+
+float textScaleFor(const std::string& size) {
+    const std::string s = toLower(trim(size));
+    if (s == "large") {
+        return 1.25f;
+    }
+    if (s == "xlarge") {
+        return 1.5f;
+    }
+    return 1.0f;
+}
+
+std::string textSizeLabel(const std::string& size) {
+    const std::string s = toLower(trim(size));
+    if (s == "large") {
+        return "Large";
+    }
+    if (s == "xlarge") {
+        return "Very large";
+    }
+    return "Normal";
+}
+
 std::string joinLines(const std::vector<std::string>& lines) {
     std::string out;
     for (const auto& l : lines) {
@@ -95,7 +121,7 @@ a::Box* makeRule(float opacity = 1.0f) {
     auto* rule = new a::Box();
     rule->setHeight(1.0f);
     rule->setWidthPercentage(100.0f);
-    rule->setBackgroundColor(nvgRGBA(0x2A, 0x3A, 0x50, static_cast<unsigned char>(255.0f * opacity)));
+    rule->setBackgroundColor(nvgRGBAf(vk::kLine.r, vk::kLine.g, vk::kLine.b, opacity));
     rule->setFocusable(false);
     return rule;
 }
@@ -177,6 +203,19 @@ std::string dateOnlyText(long long epoch) {
     localtime_r(&tt, &t);
     char buf[16];
     std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+    return buf;
+}
+
+std::string dateTimeText(long long epoch) {
+    if (epoch <= 0) {
+        return "-";
+    }
+    std::time_t tt = static_cast<std::time_t>(epoch);
+    std::tm t{};
+    localtime_r(&tt, &t);
+    char buf[24];
+    std::snprintf(buf, sizeof(buf), "%04d-%02d-%02d %02d:%02d", t.tm_year + 1900, t.tm_mon + 1, t.tm_mday, t.tm_hour,
+                  t.tm_min);
     return buf;
 }
 
@@ -279,6 +318,18 @@ DiagnosticsSnapshot collectDiagnostics() {
         d.storage = "Unavailable";
     }
 
+    // Key art bytes without re-reading every JPEG (the Key art page checks
+    // the files themselves); keeps the Diagnostics page open fast.
+    long long keyartBytes = 0;
+    for (const auto& name : listDir(kImageCacheDir)) {
+        if (endsWith(toLower(name), ".jpg")) {
+            const long long sz = fileSize(joinPath(kImageCacheDir, name));
+            if (sz > 0) {
+                keyartBytes += sz;
+            }
+        }
+    }
+
     const std::string ip = localSwitchIp();
     NifmInternetConnectionType type{};
     u32 strength = 0;
@@ -295,7 +346,7 @@ DiagnosticsSnapshot collectDiagnostics() {
     }
 
     d.cache = formatBytes(cache::totalBytes()) + " app cache / " + formatBytes(cache::kMaxBytes) + " max · " +
-              formatBytes(artworkStats().bytes) + " key art";
+              formatBytes(keyartBytes) + " key art";
 
     const double usableMs = perf::startupInteractiveMs();
     const double firstFrameMs = perf::startupFirstFrameMs();
@@ -402,6 +453,7 @@ NVGcolor AlkuoneActivity::sectionAccent(int page) const {
         case PAGE_PROFILE:
         case PAGE_PROFILES:
         case PAGE_SETTINGS:
+        case PAGE_BACKUP:
             return vk::kAmber;
         case PAGE_SELFCHECK:
             return vk::kTeal;
@@ -421,6 +473,8 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     addLog(LogSource::LAUNCHER, std::string("Alkuone ") + kAppVersion + " (data " + kDataVersion + ")");
     if (!config_.load()) {
         addLog(LogSource::LAUNCHER, "[E-CFG-01] config.ini not found or unreadable; defaults used");
+        // Fresh install: show the short welcome page before the onboarding.
+        config_.welcomeSeen = false;
         if (!config_.save()) {
             addLog(LogSource::LAUNCHER, "[E-CFG-02] Cannot save config.ini on the SD card");
         }
@@ -428,6 +482,9 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     } else {
         addLog(LogSource::LAUNCHER, "config.ini loaded");
     }
+    // Theme and text size are applied before the first view exists: the first
+    // frame already uses the saved choice (no flash of another theme).
+    applyDisplayPrefs();
     a::Application::setReduceMotion(config_.reduceMotion);
     sound::init(config_.soundEnabled);
     addLog(LogSource::LAUNCHER, "Config: account_type=" + config_.playMode + " server_ip=" + config_.serverIp +
@@ -475,16 +532,28 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     pageTitles_[PAGE_BOTPRESETS]   = "BOT PRESETS";
     pageTitles_[PAGE_PLAYERS]      = "PLAYERS ONLINE";
     pageTitles_[PAGE_GALLERY]      = "SCREENSHOTS";
+    pageTitles_[PAGE_BACKUP]       = "BACKUP & RESTORE";
 
+    buildUi();
+    addLog(LogSource::LAUNCHER, "AlkuoneActivity: showing first page");
+    showPage(PAGE_PLAY);
+    tickSub_ = a::Application::getRunLoopEvent()->subscribe([this]() { tickFrame(); });
+    tickSubscribed_ = true;
+    addLog(LogSource::LAUNCHER, "AlkuoneActivity: constructor done");
+}
+
+void AlkuoneActivity::buildUi() {
     addLog(LogSource::LAUNCHER, "Building root shell");
     root_          = new vk::Shell();
     addLog(LogSource::LAUNCHER, "Building main layout");
     mainLayout_    = buildMainLayout();
     addLog(LogSource::LAUNCHER, "Building onboarding");
     onboardingBox_ = buildOnboarding();
-    wizardBox_ = buildWizard();
+    welcomeBox_    = buildWelcome();
+    wizardBox_     = buildWizard();
     root_->addView(mainLayout_);
     root_->addView(onboardingBox_);
+    root_->addView(welcomeBox_);
     root_->addView(wizardBox_);
 
     // Local API: POST /api/launch posts the Play sequence on the UI thread.
@@ -509,17 +578,30 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
         return "{\"ok\":true,\"message\":\"Launch sequence started on the console.\"}";
     });
 
+    registerRootActions();
+
+    const bool needWelcome = !config_.welcomeSeen;
     const bool needOnboarding = !config_.profileCreated;
-    addLog(LogSource::LAUNCHER, needOnboarding ? "Showing onboarding (no profile yet)"
-                                               : "Showing main layout");
-    mainLayout_->setVisibility(needOnboarding ? a::Visibility::GONE : a::Visibility::VISIBLE);
-    onboardingBox_->setVisibility(needOnboarding ? a::Visibility::VISIBLE : a::Visibility::GONE);
+    welcomeVisible_ = needWelcome;
+    wizardVisible_ = false;
+    addLog(LogSource::LAUNCHER, needWelcome ? "Showing welcome page"
+                                            : (needOnboarding ? "Showing onboarding (no profile yet)"
+                                                              : "Showing main layout"));
+    mainLayout_->setVisibility(!needWelcome && !needOnboarding ? a::Visibility::VISIBLE : a::Visibility::GONE);
+    onboardingBox_->setVisibility(!needWelcome && needOnboarding ? a::Visibility::VISIBLE : a::Visibility::GONE);
+    welcomeBox_->setVisibility(needWelcome ? a::Visibility::VISIBLE : a::Visibility::GONE);
+    wizardBox_->setVisibility(a::Visibility::GONE);
 
     // Aurore calls setContentView(createContentView()) when the activity is pushed.
     // Do not call setContentView here: the second call would delete the tree.
     addLog(LogSource::LAUNCHER, "Root view set");
+}
 
+void AlkuoneActivity::registerRootActions() {
     root_->registerAction("Back", a::BUTTON_B, [this](a::View*) {
+        if (welcomeVisible_) {
+            return true; // the welcome page closes only with Continue or Skip
+        }
         if (!config_.profileCreated) {
             return false;
         }
@@ -566,6 +648,11 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
             focusLanding(PAGE_PLAY);
             return true;
         }
+        if (page_ == PAGE_BACKUP) {
+            showPage(PAGE_SETTINGS);
+            focusLanding(PAGE_SETTINGS);
+            return true;
+        }
         if (page_ == PAGE_GAMESERVER) {
             showPage(PAGE_SERVERS);
             focusLanding(PAGE_SERVERS);
@@ -598,46 +685,40 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     // Controller shortcuts: + opens the quick menu, Y opens the quick search,
     // X runs the page's main action, L/R move between the sidebar sections.
     root_->registerAction("Quick menu", a::BUTTON_START, [this](a::View*) {
-        if (wizardVisible_) {
+        if (welcomeVisible_ || wizardVisible_) {
             return false;
         }
         openQuickMenu();
         return true;
     }, true);
     root_->registerAction("Quick search", a::BUTTON_Y, [this](a::View*) {
-        if (!config_.profileCreated || wizardVisible_) {
+        if (welcomeVisible_ || !config_.profileCreated || wizardVisible_) {
             return false;
         }
         openQuickSearch();
         return true;
     }, true);
     root_->registerAction("Quick action", a::BUTTON_X, [this](a::View*) {
-        if (!config_.profileCreated || wizardVisible_) {
+        if (welcomeVisible_ || !config_.profileCreated || wizardVisible_) {
             return false;
         }
         contextAction();
         return true;
     }, true);
     root_->registerAction("Previous section", a::BUTTON_LB, [this](a::View*) {
-        if (!config_.profileCreated || wizardVisible_) {
+        if (welcomeVisible_ || !config_.profileCreated || wizardVisible_) {
             return false;
         }
         cycleSection(-1);
         return true;
     }, true);
     root_->registerAction("Next section", a::BUTTON_RB, [this](a::View*) {
-        if (!config_.profileCreated || wizardVisible_) {
+        if (welcomeVisible_ || !config_.profileCreated || wizardVisible_) {
             return false;
         }
         cycleSection(1);
         return true;
     }, true);
-
-    addLog(LogSource::LAUNCHER, "AlkuoneActivity: showing first page");
-    showPage(PAGE_PLAY);
-    tickSub_ = a::Application::getRunLoopEvent()->subscribe([this]() { tickFrame(); });
-    tickSubscribed_ = true;
-    addLog(LogSource::LAUNCHER, "AlkuoneActivity: constructor done");
 }
 
 AlkuoneActivity::~AlkuoneActivity() {
@@ -672,6 +753,11 @@ void AlkuoneActivity::willAppear(bool resetState) {
     if (config_.autoUpdateCheck && !trim(config_.otaRepo).empty() && isValidOtaRepo(config_.otaRepo)) {
         startOtaCheck(false);
     }
+    if (welcomeVisible_ && welcomeContinueBtn_ != nullptr) {
+        a::Application::giveFocus(welcomeContinueBtn_);
+    } else if (!config_.profileCreated && onbSubmitBtn_ != nullptr) {
+        a::Application::giveFocus(onbSubmitBtn_);
+    }
 }
 
 a::Box* AlkuoneActivity::buildMainLayout() {
@@ -684,6 +770,228 @@ a::Box* AlkuoneActivity::buildMainLayout() {
     addLog(LogSource::LAUNCHER, "buildMainLayout: content");
     wrap->addView(buildContent());
     return wrap;
+}
+
+// ---------------------------------------------------------------------------
+// First-run welcome page (v1.2.0): three lines, Continue or Skip, once only
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildWelcome() {
+    auto* outer = new a::Box(a::Axis::COLUMN);
+    outer->setGrow(1.0f);
+    outer->setWidthPercentage(100.0f);
+    outer->setHeightPercentage(100.0f);
+    outer->setAlignItems(a::AlignItems::CENTER);
+    outer->setJustifyContent(a::JustifyContent::CENTER);
+    outer->setPadding(40.0f, 40.0f, 40.0f, 40.0f);
+
+    auto* card = new vk::Panel(12.0f, false, a::Axis::COLUMN);
+    card->setWidth(720.0f);
+    card->setPadding(26.0f, 32.0f, 26.0f, 32.0f);
+    card->setAlignItems(a::AlignItems::STRETCH);
+    card->setGap(14.0f);
+
+    auto* head = new a::Box(a::Axis::ROW);
+    head->setAlignItems(a::AlignItems::CENTER);
+    head->setGap(14.0f);
+    auto* mark = new vk::RoundedImage();
+    mark->setWidth(58.0f);
+    mark->setHeight(58.0f);
+    mark->setCornerRadius(14.0f);
+    mark->setScalingType(a::ImageScalingType::FILL);
+    mark->setImageFromRes("img/alkuone_mark.png");
+    head->addView(mark);
+    auto* titleCol = new a::Box(a::Axis::COLUMN);
+    titleCol->setGap(3.0f);
+    auto* wm = new a::Image();
+    wm->setImageFromRes(vk::wordmarkRes());
+    wm->setWidth(148.0f);
+    wm->setHeight(40.0f);
+    wm->setScalingType(a::ImageScalingType::FIT);
+    titleCol->addView(wm);
+    titleCol->addView(vk::makeKicker("FIRST RUN · WELCOME", vk::kGold));
+    head->addView(titleCol);
+    card->addView(head);
+    card->addView(makeRule(0.8f));
+
+    card->addView(vk::makeTitle("Welcome to Alkuone", 24.0f, vk::kInk));
+
+    auto addLine = [card](const char* icon, NVGcolor accent, const char* text) {
+        auto* row = new a::Box(a::Axis::ROW);
+        row->setAlignItems(a::AlignItems::CENTER);
+        row->setGap(12.0f);
+        row->addView(vk::makeIconTile(icon, accent, 36.0f));
+        auto* label = vk::makeLabel(text, 14.0f, vk::kInk);
+        label->setLineHeight(1.3f);
+        label->setGrow(1.0f);
+        row->addView(label);
+        card->addView(row);
+    };
+    addLine("gamepad", vk::kGold, "Alkuone prepares and launches Fortnite on your Switch.");
+    addLine("globe", vk::kAccent, "Play on your private Reboot server, or sign in with an Epic account.");
+    addLine("save", vk::kTeal, "Settings, profiles, backups and captures stay on your SD card.");
+
+
+    auto* buttons = new a::Box(a::Axis::ROW);
+    buttons->setGap(10.0f);
+    buttons->setMarginTop(4.0f);
+    auto* skipBtn = new vk::AuroraButton("Skip", false, nullptr, 48.0f);
+    skipBtn->setGrow(1.0f);
+    skipBtn->registerClickAction([this](a::View*) {
+        finishWelcome();
+        return true;
+    });
+    buttons->addView(skipBtn);
+    welcomeContinueBtn_ = new vk::AuroraButton("Continue", true, "check", 48.0f);
+    welcomeContinueBtn_->setGrow(1.0f);
+    welcomeContinueBtn_->registerClickAction([this](a::View*) {
+        finishWelcome();
+        return true;
+    });
+    buttons->addView(welcomeContinueBtn_);
+    buttons->setDefaultFocusedIndex(1);
+    card->addView(buttons);
+    card->addView(vk::makeLabel("Shown once on first start. Continue and Skip both go to the account choice.", 11.5f,
+                                   vk::kInkMuted, true));
+
+    outer->addView(card);
+    return outer;
+}
+
+void AlkuoneActivity::finishWelcome() {
+    if (!welcomeVisible_) {
+        return;
+    }
+    welcomeVisible_ = false;
+    config_.welcomeSeen = true;
+    if (!config_.save()) {
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] Welcome: cannot save config.ini");
+        cu::error("Configuration", "Cannot save config.ini on the SD card.");
+    }
+    addLog(LogSource::LAUNCHER, "Welcome page passed");
+    if (welcomeBox_ != nullptr) {
+        welcomeBox_->setVisibility(a::Visibility::GONE);
+    }
+    if (!config_.profileCreated) {
+        if (mainLayout_ != nullptr) {
+            mainLayout_->setVisibility(a::Visibility::GONE);
+        }
+        if (onboardingBox_ != nullptr) {
+            onboardingBox_->setVisibility(a::Visibility::VISIBLE);
+        }
+        refreshOnboarding();
+        if (onbSubmitBtn_ != nullptr) {
+            a::Application::giveFocus(onbSubmitBtn_);
+        }
+        a::Application::requestRedraw();
+        return;
+    }
+    if (onboardingBox_ != nullptr) {
+        onboardingBox_->setVisibility(a::Visibility::GONE);
+    }
+    if (mainLayout_ != nullptr) {
+        mainLayout_->setVisibility(a::Visibility::VISIBLE);
+    }
+    refreshAll();
+    showPage(PAGE_PLAY);
+    focusLanding(PAGE_PLAY);
+    if (!isEpicMode(config_) && config_.loadedSlotCount == 0) {
+        openWizard();
+        return;
+    }
+    a::Application::requestRedraw();
+}
+
+void AlkuoneActivity::applyDisplayPrefs() {
+    const bool light = themeIsLight(config_);
+    vk::setLightTheme(light);
+    if (a::Platform* platform = a::Application::getPlatform()) {
+        platform->setThemeVariant(light ? a::ThemeVariant::LIGHT : a::ThemeVariant::DARK);
+    }
+    a::Application::setTextScale(textScaleFor(config_.textSize));
+}
+
+void AlkuoneActivity::cycleTheme() {
+    config_.theme = themeIsLight(config_) ? "dark" : "light";
+    if (!config_.save()) {
+        cu::error("Configuration", "Cannot save to sdmc:/switch/Alkuone/config.ini.");
+        return;
+    }
+    addLog(LogSource::LAUNCHER, std::string("Theme: ") + config_.theme);
+    applyDisplayPrefs();
+    cu::notify(config_.theme == "light" ? "Light theme on" : "Dark theme on", cu::Toast::Done);
+    auto alive = root_->aliveToken();
+    a::sync([this, alive]() {
+        if (!alive.expired()) {
+            rebuildUi();
+        }
+    });
+}
+
+void AlkuoneActivity::cycleTextSize() {
+    const std::string cur = toLower(trim(config_.textSize));
+    config_.textSize = cur == "normal" ? "large" : (cur == "large" ? "xlarge" : "normal");
+    if (!config_.save()) {
+        cu::error("Configuration", "Cannot save to sdmc:/switch/Alkuone/config.ini.");
+        return;
+    }
+    addLog(LogSource::LAUNCHER, "Text size: " + config_.textSize);
+    applyDisplayPrefs();
+    cu::notify("Text size: " + textSizeLabel(config_.textSize), cu::Toast::Done);
+    auto alive = root_->aliveToken();
+    a::sync([this, alive]() {
+        if (!alive.expired()) {
+            rebuildUi();
+        }
+    });
+}
+
+void AlkuoneActivity::rebuildUi() {
+    if (root_ == nullptr) {
+        return;
+    }
+    const int keepPage = page_;
+    addLog(LogSource::LAUNCHER, "UI rebuilt (theme " + config_.theme + ", text size " + config_.textSize + ")");
+    buildUi();
+    recentLogsSig_ = "\x01";
+    logsSig_ = "\x01";
+    selfCheckSig_ = "\x01";
+    wizardFoundSig_ = "\x01";
+    profilesSig_ = "\x01";
+    gameServerSig_ = "\x01";
+    botsSig_ = "\x01";
+    playersSig_ = "\x01";
+    gallerySig_ = "\x01";
+    backupSig_ = "\x01";
+    shopSig_.clear();
+    slotsSig_.clear();
+    gameServersSig_.clear();
+    setupTestedFor_.clear();
+    localApiSig_.clear();
+    shownSidebarAvatar_.clear();
+    shownPlayAvatar_.clear();
+    shownProfileAvatar_.clear();
+    profilesShownAvatar_.clear();
+    recentShownAvatar_.clear();
+    galleryShownPreview_.clear();
+    versionsBuilt_ = false;
+    loggedPlayHero_ = false;
+    lastSmallKeyartCount_ = -1;
+    setContentView(root_);
+    refreshAll();
+    if (welcomeVisible_) {
+        if (welcomeContinueBtn_ != nullptr) {
+            a::Application::giveFocus(welcomeContinueBtn_);
+        }
+    } else if (!config_.profileCreated) {
+        if (onbSubmitBtn_ != nullptr) {
+            a::Application::giveFocus(onbSubmitBtn_);
+        }
+    } else {
+        showPage(keepPage);
+        focusLanding(keepPage);
+    }
+    a::Application::requestRedraw();
 }
 
 // ---------------------------------------------------------------------------
@@ -719,7 +1027,7 @@ a::Box* AlkuoneActivity::buildOnboarding() {
     auto* titleCol = new a::Box(a::Axis::COLUMN);
     titleCol->setGap(3.0f);
     auto* wm = new a::Image();
-    wm->setImageFromRes("img/alkuone_wordmark.png");
+    wm->setImageFromRes(vk::wordmarkRes());
     wm->setWidth(148.0f);
     wm->setHeight(40.0f);
     wm->setScalingType(a::ImageScalingType::FIT);
@@ -759,8 +1067,8 @@ a::Box* AlkuoneActivity::buildOnboarding() {
     card->addView(vk::makeKicker("LOCAL ACCOUNT DETAILS"));
 
     auto* userRow = new vk::Panel(8.0f, true);
-    userRow->setHeight(64.0f);
-    userRow->setPadding(0.0f, 16.0f, 0.0f, 14.0f);
+    userRow->setMinHeight(64.0f);
+    userRow->setPadding(9.0f, 16.0f, 9.0f, 14.0f);
     userRow->setGap(13.0f);
     userRow->addView(vk::makeIconTile("user", vk::kAccent, 36.0f));
     auto* ut = new a::Box(a::Axis::COLUMN);
@@ -779,8 +1087,8 @@ a::Box* AlkuoneActivity::buildOnboarding() {
     card->addView(userRow);
 
     auto* passRow = new vk::Panel(8.0f, true);
-    passRow->setHeight(64.0f);
-    passRow->setPadding(0.0f, 16.0f, 0.0f, 14.0f);
+    passRow->setMinHeight(64.0f);
+    passRow->setPadding(9.0f, 16.0f, 9.0f, 14.0f);
     passRow->setGap(13.0f);
     passRow->addView(vk::makeIconTile("lock", vk::kAccent, 36.0f));
     auto* pt = new a::Box(a::Axis::COLUMN);
@@ -856,6 +1164,7 @@ void AlkuoneActivity::finishOnboarding() {
     refreshAll();
     cu::notify("Profile created: " + effectiveUsername(config_), cu::Toast::Done);
     showPage(isEpicMode(config_) ? PAGE_EPIC : PAGE_PLAY);
+    focusLanding(isEpicMode(config_) ? PAGE_EPIC : PAGE_PLAY);
 }
 
 // ---------------------------------------------------------------------------
@@ -884,7 +1193,7 @@ a::Box* AlkuoneActivity::buildSidebar() {
     auto* names = new a::Box(a::Axis::COLUMN);
     names->setGap(3.0f);
     auto* wordmark = new a::Image();
-    wordmark->setImageFromRes("img/alkuone_wordmark.png");
+    wordmark->setImageFromRes(vk::wordmarkRes());
     wordmark->setWidth(118.0f);
     wordmark->setHeight(32.0f);
     wordmark->setScalingType(a::ImageScalingType::FIT);
@@ -982,7 +1291,7 @@ a::Box* AlkuoneActivity::buildSidebar() {
     // Controller legend: readable on TV and handheld, same wording as the actions.
     hintActionLabel_ = vk::makeLabel("A: select · B: back", 12.5f, vk::kInkSoft, true);
     bar->addView(hintActionLabel_);
-    auto* hintKeys = vk::makeLabel("L/R: sections · Y: search · +: menu", 12.0f, vk::kInkMuted);
+    auto* hintKeys = vk::makeLabel("L/R: sections · Y: search · +: menu", 12.0f, vk::kInkMuted, true);
     hintKeys->setMarginTop(2.0f);
     hintKeys->setLineHeight(1.3f);
     bar->addView(hintKeys);
@@ -1073,6 +1382,8 @@ a::Box* AlkuoneActivity::buildContent() {
     pageBox_[PAGE_PLAYERS]      = buildPlayersPage();
     addLog(LogSource::LAUNCHER, "buildContent: Screenshots page");
     pageBox_[PAGE_GALLERY]      = buildGalleryPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Backup page");
+    pageBox_[PAGE_BACKUP]       = buildBackupPage();
     addLog(LogSource::LAUNCHER, "buildContent: all pages built");
     for (int i = 0; i < kPageCount; ++i) {
         pageBox_[i]->setGrow(1.0f);
@@ -1395,8 +1706,8 @@ a::Box* AlkuoneActivity::buildPlayOptionsPage() {
     page->setGap(10.0f);
 
     auto* verRow = new vk::Panel(10.0f, true);
-    verRow->setHeight(74.0f);
-    verRow->setPadding(0.0f, 20.0f, 0.0f, 18.0f);
+    verRow->setMinHeight(74.0f);
+    verRow->setPadding(10.0f, 20.0f, 10.0f, 18.0f);
     verRow->setGap(14.0f);
     verRow->addView(vk::makeIconTile("download", vk::kGold, 38.0f));
     auto* vt = new a::Box(a::Axis::COLUMN);
@@ -1435,8 +1746,8 @@ a::Box* AlkuoneActivity::buildPlayOptionsPage() {
     page->addView(row);
 
     auto* resetCard = new vk::Panel(10.0f, false);
-    resetCard->setHeight(78.0f);
-    resetCard->setPadding(0.0f, 20.0f, 0.0f, 18.0f);
+    resetCard->setMinHeight(78.0f);
+    resetCard->setPadding(12.0f, 20.0f, 12.0f, 18.0f);
     resetCard->setGap(14.0f);
     resetCard->addView(vk::makeIconTile("restore", vk::kAmber, 38.0f));
     auto* rt = new a::Box(a::Axis::COLUMN);
@@ -1891,7 +2202,7 @@ a::Box* AlkuoneActivity::buildInfoPage() {
     texts->setGrow(1.0f);
     texts->setGap(4.0f);
     auto* infoWordmark = new a::Image();
-    infoWordmark->setImageFromRes("img/alkuone_wordmark.png");
+    infoWordmark->setImageFromRes(vk::wordmarkRes());
     infoWordmark->setWidth(164.0f);
     infoWordmark->setHeight(44.0f);
     infoWordmark->setScalingType(a::ImageScalingType::FIT);
@@ -1956,13 +2267,21 @@ a::Box* AlkuoneActivity::buildInfoPage() {
 
 a::Box* AlkuoneActivity::buildSettingsPage() {
     auto* page = new a::Box(a::Axis::COLUMN);
+    // Scrolling column: 17 rows with the Large and Very large text sizes.
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    auto* list = new a::Box(a::Axis::COLUMN);
+    list->setPadding(2.0f, 2.0f, 8.0f, 4.0f);
+    scroll->setContentView(list);
+    page->addView(scroll);
 
-    auto makeRow = [page](const char* icon, NVGcolor accent, const std::string& title,
+    auto makeRow = [list](const char* icon, NVGcolor accent, const std::string& title,
                           const std::string& subtitle, a::Label*& valueOut, const char* trailingText,
                           bool withChevron, std::function<void()> onClick) {
         auto* card = new vk::Panel(8.0f, true);
-        card->setHeight(46.0f);
-        card->setPadding(0.0f, 16.0f, 0.0f, 14.0f);
+        // Minimum height only: rows grow with the Large and Very large text sizes.
+        card->setMinHeight(46.0f);
+        card->setPadding(7.0f, 16.0f, 7.0f, 14.0f);
         card->setGap(12.0f);
         card->setMarginTop(3.0f);
         card->addView(vk::makeIconTile(icon, accent, 30.0f));
@@ -1984,7 +2303,7 @@ a::Box* AlkuoneActivity::buildSettingsPage() {
             onClick();
             return true;
         });
-        page->addView(card);
+        list->addView(card);
     };
 
     a::Label* noVal = nullptr;
@@ -2012,12 +2331,19 @@ a::Box* AlkuoneActivity::buildSettingsPage() {
             false, [this]() { toggleLocalApi(); });
     makeRow("globe", vk::kTeal, "API address", "GET /api/status · POST /api/launch", cfgApiAddr_, "", true,
             [this]() { showLocalApiInfo(); });
+    makeRow("palette", vk::kIris, "Theme", "Graphite dark or Daylight light, applied everywhere", cfgTheme_, "Dark",
+            false, [this]() { cycleTheme(); });
+    makeRow("list", vk::kAccent, "Text size", "Normal, Large or Very large for reading on a TV", cfgText_, "Normal",
+            false, [this]() { cycleTextSize(); });
+    makeRow("save", vk::kAmber, "Backup and restore", "Save or restore config, profiles and caches on the SD card",
+            noVal, "Open", true, [this]() {
+                showPage(PAGE_BACKUP);
+                focusLanding(PAGE_BACKUP);
+            });
     makeRow("bolt", vk::kTeal, "Fastest backend", "Check every slot at startup and select the fastest", cfgFastest_,
             "On", false, [this]() { toggleAutoSelectFastest(); });
     makeRow("download", vk::kTeal, "OTA update", "GitHub repository and automatic check", cfgRepo_, "", true,
             [this]() { showPage(PAGE_OTA); });
-
-    page->addView(growSpacer());
     return page;
 }
 
@@ -2047,8 +2373,8 @@ a::Box* AlkuoneActivity::buildPatchesPage() {
     };
     for (int i = 0; i < 5; ++i) {
         auto* row = new vk::Panel(8.0f, false);
-        row->setHeight(58.0f);
-        row->setPadding(0.0f, 18.0f, 0.0f, 16.0f);
+        row->setMinHeight(58.0f);
+        row->setPadding(8.0f, 18.0f, 8.0f, 16.0f);
         row->setGap(14.0f);
         row->setMarginTop(6.0f);
         row->addView(vk::makeIconTile(rows[i].icon, rows[i].accent, 34.0f));
@@ -2115,8 +2441,8 @@ a::Box* AlkuoneActivity::buildOtaPage() {
     page->addView(otaRepoLine_);
 
     auto* repoRow = new vk::Panel(8.0f, true);
-    repoRow->setHeight(60.0f);
-    repoRow->setPadding(0.0f, 16.0f, 0.0f, 14.0f);
+    repoRow->setMinHeight(60.0f);
+    repoRow->setPadding(9.0f, 16.0f, 9.0f, 14.0f);
     repoRow->setGap(12.0f);
     repoRow->setMarginTop(8.0f);
     repoRow->addView(vk::makeIconTile("upload", vk::kIris, 34.0f));
@@ -3061,7 +3387,7 @@ a::Box* AlkuoneActivity::buildEpicPage() {
     codeCard->setPadding(14.0f, 18.0f, 14.0f, 18.0f);
     codeCard->setGap(16.0f);
     codeCard->setCornerRadius(8.0f);
-    codeCard->setBackgroundColor(nvgRGB(0x0E, 0x15, 0x1E));
+    codeCard->setBackgroundColor(vk::kNight);
     codeCard->setBorderThickness(1.0f);
     codeCard->setBorderColor(vk::kLineSoft);
     auto* codeCol = new a::Box(a::Axis::COLUMN);
@@ -3384,6 +3710,8 @@ void AlkuoneActivity::refreshSearchPage() {
           "players online friends backend lobby match refresh state", PAGE_PLAYERS, 0, true },
         { "Screenshots", "Take a capture, view it, save on the SD card or delete it", "shelf",
           "screenshots captures gallery picture screen save delete sd", PAGE_GALLERY, 0, false },
+        { "Backup and restore", "Save or restore config, profiles and caches on the SD card", "save",
+          "backup restore export save config profiles cache sd card file archive", PAGE_BACKUP, 0, false },
         { "Local API", "Console state and launch from the local network (Settings)", "chip",
           "local api lan network http status launch remote server", PAGE_SETTINGS, 0, false },
         { "Setup wizard", "3 steps: choose the backend, test it, finish", "server",
@@ -3427,8 +3755,8 @@ void AlkuoneActivity::refreshSearchPage() {
         }
         ++count;
         auto* row = new vk::Panel(8.0f, true);
-        row->setHeight(52.0f);
-        row->setPadding(0.0f, 12.0f, 0.0f, 14.0f);
+        row->setMinHeight(52.0f);
+        row->setPadding(7.0f, 12.0f, 7.0f, 14.0f);
         row->setGap(12.0f);
         row->setAlignItems(a::AlignItems::CENTER);
         row->setAccessibilityRole(a::AccessibilityRole::BUTTON);
@@ -3536,6 +3864,7 @@ int AlkuoneActivity::navIndexForPage(int page) const {
         case PAGE_PROFILE:
         case PAGE_KEYARTS:
         case PAGE_GALLERY:
+        case PAGE_BACKUP:
             return 6;
         default:
             return -1;
@@ -3733,6 +4062,9 @@ void AlkuoneActivity::refreshActivePage() {
         case PAGE_GALLERY:
             refreshGalleryPage();
             break;
+        case PAGE_BACKUP:
+            refreshBackupPage();
+            break;
         default:
             break;
     }
@@ -3772,6 +4104,7 @@ void AlkuoneActivity::refreshAll() {
     refreshBotPresetsPage();
     refreshPlayersPage();
     refreshGalleryPage();
+    refreshBackupPage();
     refreshLaunchUi();
     refreshWizard();
     updateKeyartScene();
@@ -4035,6 +4368,7 @@ void AlkuoneActivity::startArtworkDownload(bool userRequested) {
             artworkTotal_ = run.total;
             artworkPercent_ = run.total > 0 ? run.done * 100 / run.total : 100;
             artworkPending_ = run.interrupted;
+            keyartStatsValid_ = false;
             if (run.downloadedFiles > 0) {
                 vk::clearMissingKeyart();
                 addLog(LogSource::LAUNCHER, "Artwork cache: " + std::to_string(run.downloadedFiles) + " file(s) downloaded");
@@ -5032,6 +5366,12 @@ void AlkuoneActivity::refreshSettingsPage() {
     if (cfgFastest_ != nullptr) {
         cfgFastest_->setText(config_.autoSelectFastest ? "On" : "Off");
     }
+    if (cfgTheme_ != nullptr) {
+        cfgTheme_->setText(themeIsLight(config_) ? "Light" : "Dark");
+    }
+    if (cfgText_ != nullptr) {
+        cfgText_->setText(textSizeLabel(config_.textSize));
+    }
 }
 
 void AlkuoneActivity::refreshPatchesPage() {
@@ -5479,7 +5819,37 @@ void AlkuoneActivity::refreshKeyartPage() {
     if (page_ != PAGE_KEYARTS) {
         return;
     }
-    const ArtworkStats stats = artworkStats();
+    if (!keyartStatsValid_) {
+        // Reading the cache checks every JPEG on the SD card: worker thread.
+        if (!keyartStatsBusy_ && root_ != nullptr) {
+            keyartStatsBusy_ = true;
+            auto alive = root_->aliveToken();
+            a::async([this, alive]() {
+                const ArtworkStats stats = artworkStats();
+                a::sync([this, alive, stats]() {
+                    if (alive.expired()) {
+                        return;
+                    }
+                    keyartStatsBusy_ = false;
+                    keyartStats_ = stats;
+                    keyartStatsValid_ = true;
+                    refreshKeyartPage();
+                });
+            });
+        }
+        if (keyartSummary_ != nullptr) {
+            keyartSummary_->setText("Reading key art cache...");
+        }
+        if (keyartDetail_ != nullptr) {
+            keyartDetail_->setText("sdmc:/switch/Alkuone/data/images");
+        }
+        if (keyartDownloadBtn_ != nullptr) {
+            keyartDownloadBtn_->setText(artworkBusy_ ? "Downloading..." : "Download missing");
+            keyartDownloadBtn_->setPrimary(false);
+        }
+        return;
+    }
+    const ArtworkStats stats = keyartStats_;
     if (keyartSummary_ != nullptr) {
         keyartSummary_->setText(formatBytes(stats.bytes) + " · " + std::to_string(stats.cached) + "/" +
                                  std::to_string(stats.seasons) + " seasons cached");
@@ -5540,6 +5910,7 @@ void AlkuoneActivity::clearKeyartCache() {
                     artworkPending_ = false;
                     artworkDone_ = 0;
                     artworkPercent_ = 0;
+                    keyartStatsValid_ = false;
                     vk::clearMissingKeyart();
                     vk::releaseKeyartLarge();
                     addLog(LogSource::LAUNCHER, "Key art cache cleared");
@@ -5603,20 +5974,27 @@ void AlkuoneActivity::runSelfCheck() {
             selfCheckResults_ = results;
             int ok = 0;
             int fail = 0;
+            int skipped = 0;
             for (const auto& r : results) {
                 if (r.ok) {
                     ++ok;
+                } else if (r.skipped) {
+                    ++skipped;
                 } else {
                     ++fail;
                 }
-                addLog(LogSource::LAUNCHER, std::string("[SELFCHECK] ") + (r.ok ? "OK " : "FAIL [" + r.code + "] ") + r.title +
-                                                 " · " + r.detail + (r.ok ? "" : (" · Do: " + r.action)));
+                const std::string state = r.ok ? std::string("OK ") : (r.skipped ? std::string("SKIP ") : ("FAIL [" + r.code + "] "));
+                addLog(LogSource::LAUNCHER, "[SELFCHECK] " + state + r.title + " · " + r.detail +
+                                                 (r.ok || r.skipped ? "" : (" · Do: " + r.action)));
             }
-            addLog(LogSource::LAUNCHER, "Self check: " + std::to_string(ok) + " OK, " + std::to_string(fail) + " FAIL");
+            std::string summary = std::to_string(ok) + " OK, " + std::to_string(fail) + " FAIL";
+            if (skipped > 0) {
+                summary += ", " + std::to_string(skipped) + " SKIPPED";
+            }
+            addLog(LogSource::LAUNCHER, "Self check: " + summary);
             selfCheckSig_ = "\x01";
             refreshSelfCheckPage();
-            cu::notify("Self check: " + std::to_string(ok) + " OK, " + std::to_string(fail) + " FAIL",
-                       fail == 0 ? cu::Toast::Done : cu::Toast::Info);
+            cu::notify("Self check: " + summary, fail == 0 ? cu::Toast::Done : cu::Toast::Info);
             a::Application::requestRedraw();
         });
     }).detach();
@@ -5631,14 +6009,17 @@ void AlkuoneActivity::refreshSelfCheckPage() {
     }
     int ok = 0;
     int fail = 0;
+    int skipped = 0;
     std::string sig = selfCheckBusy_ ? "b" : "-";
     for (const auto& r : selfCheckResults_) {
         if (r.ok) {
             ++ok;
+        } else if (r.skipped) {
+            ++skipped;
         } else {
             ++fail;
         }
-        sig += "|" + r.code + r.title + r.detail + r.action + (r.ok ? "1" : "0");
+        sig += "|" + r.code + r.title + r.detail + r.action + (r.ok ? "1" : (r.skipped ? "s" : "0"));
     }
     if (selfCheckSummary_ != nullptr) {
         if (selfCheckBusy_) {
@@ -5646,7 +6027,11 @@ void AlkuoneActivity::refreshSelfCheckPage() {
         } else if (!selfCheckDone_) {
             selfCheckSummary_->setText("Not run yet");
         } else {
-            selfCheckSummary_->setText(std::to_string(ok) + " OK · " + std::to_string(fail) + " FAIL");
+            std::string summary = std::to_string(ok) + " OK · " + std::to_string(fail) + " FAIL";
+            if (skipped > 0) {
+                summary += " · " + std::to_string(skipped) + " SKIPPED";
+            }
+            selfCheckSummary_->setText(summary);
         }
         selfCheckSummary_->setTextColor(!selfCheckDone_ || selfCheckBusy_ ? vk::kInkMuted : (fail == 0 ? vk::kTeal : vk::kCoral));
     }
@@ -5669,12 +6054,13 @@ void AlkuoneActivity::refreshSelfCheckPage() {
         row->setAlignItems(a::AlignItems::STRETCH);
         row->setPadding(10.0f, 12.0f, 10.0f, 14.0f);
         row->setGap(4.0f);
-        row->setAccentStrip(r.ok ? vk::kTeal : vk::kCoral, true);
+        const NVGcolor stateColor = r.ok ? vk::kTeal : (r.skipped ? vk::kIce : vk::kCoral);
+        row->setAccentStrip(stateColor, true);
         // Focusable so the list scrolls row by row; A on a FAIL opens Repair.
         row->setAccessibilityRole(a::AccessibilityRole::BUTTON);
-        const bool rowOk = r.ok;
-        row->registerClickAction([this, rowOk](a::View*) {
-            if (!rowOk) {
+        const bool rowFailed = !r.ok && !r.skipped;
+        row->registerClickAction([this, rowFailed](a::View*) {
+            if (rowFailed) {
                 openRepair();
             }
             return true;
@@ -5682,7 +6068,7 @@ void AlkuoneActivity::refreshSelfCheckPage() {
         auto* top = new a::Box(a::Axis::ROW);
         top->setAlignItems(a::AlignItems::CENTER);
         top->setGap(10.0f);
-        top->addView(vk::makeIconTile(r.ok ? "check" : "alert", r.ok ? vk::kTeal : vk::kCoral, 30.0f));
+        top->addView(vk::makeIconTile(r.ok ? "check" : (r.skipped ? "info" : "alert"), stateColor, 30.0f));
         auto* col = new a::Box(a::Axis::COLUMN);
         col->setGrow(1.0f);
         col->setGap(1.0f);
@@ -5691,9 +6077,9 @@ void AlkuoneActivity::refreshSelfCheckPage() {
         detail->setLineHeight(1.3f);
         col->addView(detail);
         top->addView(col);
-        top->addView(new vk::StatusPill(r.ok ? "OK" : "FAIL", r.ok ? vk::kTeal : vk::kCoral));
+        top->addView(new vk::StatusPill(r.ok ? "OK" : (r.skipped ? "SKIPPED" : "FAIL"), stateColor));
         row->addView(top);
-        if (!r.ok && !r.action.empty()) {
+        if (!r.ok && !r.skipped && !r.action.empty()) {
             auto* act = vk::makeLabel("Do: " + r.action, 12.0f, vk::kGold);
             act->setLineHeight(1.3f);
             row->addView(act);
@@ -5722,7 +6108,8 @@ void AlkuoneActivity::refreshRepairPage() {
 
 void AlkuoneActivity::clearCachesNow() {
     const long long appBytes = cache::totalBytes();
-    const ArtworkStats art = artworkStats();
+    const ArtworkStats art = keyartStatsValid_ ? keyartStats_ : artworkStats();
+    keyartStatsValid_ = false;
     cache::clear();
     artworkClearCache();
     vk::clearMissingKeyart();
@@ -5808,14 +6195,31 @@ void AlkuoneActivity::resetConfigNow() {
     otaInstalled_ = false;
     otaInstalledVersion_.clear();
     repairNote_ = "Configuration reset to defaults.";
+    applyDisplayPrefs();
+    sound::setEnabled(config_.soundEnabled);
+    a::Application::setReduceMotion(config_.reduceMotion);
+    localapi::setEnabled(config_.localApiEnabled);
     refreshAll();
     refreshOnboarding();
+    welcomeVisible_ = false;
+    if (welcomeBox_ != nullptr) {
+        welcomeBox_->setVisibility(a::Visibility::GONE);
+    }
     if (onboardingBox_ != nullptr) {
         onboardingBox_->setVisibility(a::Visibility::VISIBLE);
     }
     if (mainLayout_ != nullptr) {
         mainLayout_->setVisibility(a::Visibility::GONE);
     }
+    if (onbSubmitBtn_ != nullptr) {
+        a::Application::giveFocus(onbSubmitBtn_);
+    }
+    auto alive = root_->aliveToken();
+    a::sync([this, alive]() {
+        if (!alive.expired()) {
+            rebuildUi();
+        }
+    });
     a::Application::requestRedraw();
 }
 
@@ -6162,31 +6566,48 @@ std::string AlkuoneActivity::pageTimesText() const {
 }
 
 void AlkuoneActivity::exportDiagnostics() {
-    DiagnosticsSnapshot d = collectDiagnostics();
-    d.pages = pageTimesText();
-    std::string header;
-    header += "Alkuone diagnostic report\n";
-    header += "Launcher version: " + d.launcher + "\n";
-    header += "Firmware: " + d.firmware + "\n";
-    header += "SD card: " + d.storage + "\n";
-    header += "Network: " + d.network + "\n";
-    header += "Cache: " + d.cache + "\n";
-    header += "Startup: " + d.startup + "\n";
-    header += "Page open (last/max ms):\n" + d.pages + "\n";
-    header += "Memory at rest: " + d.memory + "\n";
-    header += "Average frame time: " + d.frame + "\n";
-    header += "Last network error: " + d.lastError + "\n";
-    const std::string path = joinPath(kAppDir, "alkuone-export.txt");
-    if (!exportLog(path, header)) {
-        cu::error("Export failed", "Cannot write sdmc:/switch/Alkuone/alkuone-export.txt.");
+    if (diagExportBusy_ || root_ == nullptr) {
         return;
     }
-    addLog(LogSource::LAUNCHER, "Log exported: alkuone-export.txt");
-    if (diagExportNote_ != nullptr) {
-        diagExportNote_->setText("Exported to sdmc:/switch/Alkuone/alkuone-export.txt");
-        diagExportNote_->setTextColor(vk::kTeal);
-    }
-    cu::notify("Log exported: alkuone-export.txt", cu::Toast::Done);
+    diagExportBusy_ = true;
+    const std::string pages = pageTimesText();
+    auto alive = root_->aliveToken();
+    // Reading the log and writing the export file is done on a worker thread so
+    // the page never freezes.
+    a::async([this, alive, pages]() {
+        DiagnosticsSnapshot d = collectDiagnostics();
+        d.pages = pages;
+        std::string header;
+        header += "Alkuone diagnostic report\n";
+        header += "Launcher version: " + d.launcher + "\n";
+        header += "Firmware: " + d.firmware + "\n";
+        header += "SD card: " + d.storage + "\n";
+        header += "Network: " + d.network + "\n";
+        header += "Cache: " + d.cache + "\n";
+        header += "Startup: " + d.startup + "\n";
+        header += "Page open (last/max ms):\n" + d.pages + "\n";
+        header += "Memory at rest: " + d.memory + "\n";
+        header += "Average frame time: " + d.frame + "\n";
+        header += "Last network error: " + d.lastError + "\n";
+        const std::string path = joinPath(kAppDir, "alkuone-export.txt");
+        const bool ok = exportLog(path, header);
+        a::sync([this, alive, ok]() {
+            if (alive.expired()) {
+                return;
+            }
+            diagExportBusy_ = false;
+            if (!ok) {
+                cu::error("Export failed", "Cannot write sdmc:/switch/Alkuone/alkuone-export.txt.");
+                return;
+            }
+            addLog(LogSource::LAUNCHER, "Log exported: alkuone-export.txt");
+            if (diagExportNote_ != nullptr) {
+                diagExportNote_->setText("Exported to sdmc:/switch/Alkuone/alkuone-export.txt");
+                diagExportNote_->setTextColor(vk::kTeal);
+            }
+            cu::notify("Log exported: alkuone-export.txt", cu::Toast::Done);
+        });
+    });
 }
 
 void AlkuoneActivity::toggleAutoSelectFastest() {
@@ -6484,6 +6905,12 @@ void AlkuoneActivity::openQuickMenu() {
                                  focusLanding(PAGE_GALLERY);
                              },
                              "shelf", "Capture & gallery", "SYSTEM");
+        choices.emplace_back("Backup & restore",
+                             [this]() {
+                                 showPage(PAGE_BACKUP);
+                                 focusLanding(PAGE_BACKUP);
+                             },
+                             "save", "Config, profiles, caches", "SYSTEM");
         choices.emplace_back("Check for updates",
                              [this]() {
                                  showPage(PAGE_OTA);
@@ -6598,6 +7025,9 @@ void AlkuoneActivity::contextAction() {
             break;
         case PAGE_KEYARTS:
             startArtworkDownload(true);
+            break;
+        case PAGE_BACKUP:
+            startBackupExport();
             break;
         case PAGE_SHOP:
             startShopRefresh(true);
@@ -6738,6 +7168,9 @@ void AlkuoneActivity::focusLanding(int page) {
         case PAGE_SEARCH:
             target = firstSearchRow_ != nullptr ? firstSearchRow_ : searchField_;
             break;
+        case PAGE_BACKUP:
+            target = backupExportBtn_;
+            break;
         default:
             break;
     }
@@ -6818,6 +7251,9 @@ void AlkuoneActivity::updateHints() {
             break;
         case PAGE_WHATS_NEW:
             hint = "B: back";
+            break;
+        case PAGE_BACKUP:
+            hint = "X: export · B: back";
             break;
         default:
             break;
@@ -10469,6 +10905,330 @@ void AlkuoneActivity::refreshGalleryPage() {
         card->addView(delBtn);
         galleryList_->addView(card);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Backup and restore page (v1.2.0)
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildBackupPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+    page->setGap(10.0f);
+
+    auto* head = new vk::Panel(12.0f, false, a::Axis::ROW);
+    head->setPadding(14.0f, 20.0f, 14.0f, 20.0f);
+    head->setGap(12.0f);
+    head->setAlignItems(a::AlignItems::CENTER);
+    head->setAccentStrip(vk::kAmber, true);
+    head->addView(vk::makeIconTile("save", vk::kAmber, 42.0f));
+    auto* ht = new a::Box(a::Axis::COLUMN);
+    ht->setGrow(1.0f);
+    ht->setGap(2.0f);
+    ht->addView(vk::makeKicker("BACKUP & RESTORE", vk::kAmber));
+    ht->addView(vk::makeTitle("Save or restore your data", 18.0f, vk::kInk));
+    backupStatus_ = vk::makeLabel("", 12.0f, vk::kInkSoft);
+    backupStatus_->setLineHeight(1.3f);
+    ht->addView(backupStatus_);
+    head->addView(ht);
+    page->addView(head);
+
+    auto* actions = new a::Box(a::Axis::ROW);
+    actions->setGap(10.0f);
+    backupExportBtn_ = new vk::AuroraButton("Export backup", true, "download", 44.0f);
+    backupExportBtn_->setGrow(1.0f);
+    backupExportBtn_->registerClickAction([this](a::View*) {
+        startBackupExport();
+        return true;
+    });
+    actions->addView(backupExportBtn_);
+    backupRefreshBtn_ = new vk::AuroraButton("Refresh list", false, "refresh", 44.0f);
+    backupRefreshBtn_->setWidth(190.0f);
+    backupRefreshBtn_->registerClickAction([this](a::View*) {
+        backupNotice_.clear();
+        backupSig_ = "\x01";
+        refreshBackupPage();
+        return true;
+    });
+    actions->addView(backupRefreshBtn_);
+    page->addView(actions);
+
+    auto* listHead = new a::Box(a::Axis::ROW);
+    listHead->setAlignItems(a::AlignItems::CENTER);
+    listHead->addView(vk::makeKicker("SAVED BACKUPS ON THE SD CARD", vk::kAmber));
+    listHead->addView(growSpacer());
+    backupCount_ = vk::makeLabel("", 11.5f, vk::kInkMuted, true);
+    listHead->addView(backupCount_);
+    page->addView(listHead);
+
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    backupList_ = new a::Box(a::Axis::COLUMN);
+    backupList_->setGap(8.0f);
+    backupList_->setPadding(0.0f, 2.0f, 0.0f, 2.0f);
+    scroll->setContentView(backupList_);
+    page->addView(scroll);
+
+    auto* footer = new a::Box(a::Axis::ROW);
+    footer->setGap(10.0f);
+    auto* note = vk::makeLabel("One dated file in sdmc:/switch/Alkuone/backup holds config.ini, profiles.json and the caches.",
+                               11.5f, vk::kInkMuted, true);
+    note->setGrow(1.0f);
+    note->setHorizontalAlign(a::HorizontalAlign::RIGHT);
+    footer->addView(note);
+    auto* backBtn = new vk::AuroraButton("Back", false, nullptr, 44.0f);
+    backBtn->setWidth(128.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_SETTINGS);
+        focusLanding(PAGE_SETTINGS);
+        return true;
+    });
+    footer->addView(backBtn);
+    page->addView(footer);
+    return page;
+}
+
+void AlkuoneActivity::refreshBackupPage() {
+    if (page_ != PAGE_BACKUP) {
+        return;
+    }
+    backups_ = backup::list();
+    if (backupStatus_ != nullptr) {
+        if (backupBusy_) {
+            backupStatus_->setText(backupNotice_.empty() ? "Working..." : backupNotice_);
+            backupStatus_->setTextColor(vk::kIce);
+        } else if (!backupNotice_.empty()) {
+            backupStatus_->setText(backupNotice_);
+            backupStatus_->setTextColor(vk::kInkSoft);
+        } else {
+            backupStatus_->setText("Export writes your configuration, profiles and caches in one dated file. Restore replaces them with the chosen file.");
+            backupStatus_->setTextColor(vk::kInkSoft);
+        }
+    }
+    if (backupExportBtn_ != nullptr) {
+        backupExportBtn_->setText(backupBusy_ ? "Working..." : "Export backup");
+    }
+    if (backupRefreshBtn_ != nullptr) {
+        backupRefreshBtn_->setText("Refresh list");
+    }
+    long long total = 0;
+    for (const auto& b : backups_) {
+        total += b.bytes > 0 ? b.bytes : 0;
+    }
+    if (backupCount_ != nullptr) {
+        if (backups_.empty()) {
+            backupCount_->setText("No backup yet");
+        } else {
+            backupCount_->setText(std::to_string(backups_.size()) + (backups_.size() == 1 ? " backup · " : " backups · ") +
+                                  formatBytes(total));
+        }
+    }
+    if (backupList_ == nullptr) {
+        return;
+    }
+    std::string sig = std::string(backupBusy_ ? "b" : "-") + backupNotice_ + "|";
+    for (const auto& b : backups_) {
+        sig += b.name + ":" + b.appVersion + ":" + std::to_string(b.bytes) + "|";
+    }
+    if (sig == backupSig_) {
+        return;
+    }
+    backupSig_ = sig;
+    backupList_->clearViews(true);
+    if (backups_.empty()) {
+        auto* card = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+        card->setAlignItems(a::AlignItems::CENTER);
+        card->setPadding(18.0f, 22.0f, 18.0f, 22.0f);
+        card->setGap(6.0f);
+        card->addView(vk::makeDisplay("NO BACKUP YET", 24.0f, vk::kInk));
+        auto* text = vk::makeLabel("Press Export backup to save config.ini, profiles.json and the caches in one dated file on the SD card.",
+                                   12.5f, vk::kInkSoft);
+        text->setLineHeight(1.35f);
+        text->setHorizontalAlign(a::HorizontalAlign::CENTER);
+        card->addView(text);
+        backupList_->addView(card);
+        return;
+    }
+    for (const auto& b : backups_) {
+        const bool newer = backup::isNewerVersion(b.appVersion);
+        auto* card = new vk::Panel(8.0f, false, a::Axis::ROW);
+        card->setPadding(10.0f, 14.0f, 10.0f, 14.0f);
+        card->setGap(12.0f);
+        card->setAlignItems(a::AlignItems::CENTER);
+        card->setAccentStrip(newer ? vk::kAmber : vk::kTeal, true);
+        card->addView(vk::makeIconTile("save", newer ? vk::kAmber : vk::kTeal, 36.0f));
+        auto* col = new a::Box(a::Axis::COLUMN);
+        col->setGrow(1.0f);
+        col->setGap(2.0f);
+        col->addView(vk::makeTitle(dateTimeText(b.created) + "  ·  Alkuone " + b.appVersion, 15.5f, vk::kInk));
+        std::string detail = std::to_string(b.profiles) + (b.profiles == 1 ? " profile" : " profiles") + " · " +
+                             std::to_string(b.cacheFiles) + " cache file(s) · " + std::to_string(b.keyartFiles) +
+                             " key art file(s) · " + formatBytes(b.bytes);
+        col->addView(vk::makeLabel(detail, 11.5f, vk::kInkSoft, true));
+        if (newer) {
+            col->addView(vk::makeLabel("Newer than this Alkuone " + std::string(kAppVersion) + " · restore is refused", 11.5f,
+                                       vk::kAmber, true));
+        }
+        card->addView(col);
+        if (newer) {
+            card->addView(new vk::StatusPill("Newer", vk::kAmber));
+        }
+        auto* restoreBtn = new vk::AuroraButton("Restore", false, "restore", 36.0f);
+        restoreBtn->setWidth(150.0f);
+        const backup::BackupInfo info = b;
+        restoreBtn->registerClickAction([this, info](a::View*) {
+            confirmRestoreBackup(info);
+            return true;
+        });
+        card->addView(restoreBtn);
+        backupList_->addView(card);
+    }
+}
+
+std::string AlkuoneActivity::backupContentsText(const backup::BackupInfo& info) const {
+    std::string out;
+    if (info.hasConfig) {
+        out += "• config.ini: settings, backend slots, account and theme\n";
+    }
+    if (info.hasProfiles) {
+        out += "• profiles.json: " + std::to_string(info.profiles) + (info.profiles == 1 ? " profile" : " profiles") + "\n";
+    }
+    out += "• App cache: " + std::to_string(info.cacheFiles) + (info.cacheFiles == 1 ? " file" : " files") + "\n";
+    out += "• Key art cache: " + std::to_string(info.keyartFiles) + (info.keyartFiles == 1 ? " file" : " files");
+    return out;
+}
+
+void AlkuoneActivity::confirmRestoreBackup(const backup::BackupInfo& info) {
+    if (backupBusy_) {
+        return;
+    }
+    if (backup::isNewerVersion(info.appVersion)) {
+        addLog(LogSource::LAUNCHER, "Backup refused (newer version): " + info.name + " · Alkuone " + info.appVersion);
+        cu::error("Restore backup", backup::newerMessage(info.appVersion));
+        return;
+    }
+    const std::string body = "Restore this backup?\n\nBackup: " + info.name + "\nMade with Alkuone " + info.appVersion + " on " +
+                             dateTimeText(info.created) + " (" + formatBytes(info.bytes) + ")\n\nIt replaces on the SD card:\n" +
+                             backupContentsText(info) +
+                             "\n\nSettings, profiles and caches return to this backup. Everything else (patches, Epic sign-in, Fortnite files, screenshots) is kept.";
+    auto alive = root_->aliveToken();
+    cu::confirm_danger(body, "Restore", [this, alive, info]() {
+        if (alive.expired()) {
+            return;
+        }
+        restoreBackupNow(info);
+    });
+}
+
+void AlkuoneActivity::startBackupExport() {
+    if (backupBusy_) {
+        return;
+    }
+    backupBusy_ = true;
+    backupNotice_ = "Exporting config, profiles and caches...";
+    backupSig_ = "\x01";
+    refreshBackupPage();
+    auto alive = root_->aliveToken();
+    std::thread([this, alive]() {
+        const backup::ExportResult res = backup::exportNow();
+        a::sync([this, alive, res]() {
+            if (alive.expired()) {
+                return;
+            }
+            backupBusy_ = false;
+            if (res.ok) {
+                addLog(LogSource::LAUNCHER, "Backup exported: " + res.path);
+                backupNotice_ = "Backup saved: " + baseName(res.path);
+                cu::notify("Backup saved on the SD card", cu::Toast::Done);
+            } else {
+                addLog(LogSource::LAUNCHER, "Backup export failed: " + res.error);
+                backupNotice_ = res.error;
+                cu::error("Backup", res.error);
+            }
+            backupSig_ = "\x01";
+            refreshBackupPage();
+        });
+    }).detach();
+}
+
+void AlkuoneActivity::restoreBackupNow(const backup::BackupInfo& info) {
+    if (backupBusy_) {
+        return;
+    }
+    backupBusy_ = true;
+    backupNotice_ = "Restoring " + info.name + "...";
+    backupSig_ = "\x01";
+    refreshBackupPage();
+    auto alive = root_->aliveToken();
+    std::thread([this, alive, info]() {
+        const backup::RestoreResult res = backup::restore(info);
+        a::sync([this, alive, res, info]() {
+            if (alive.expired()) {
+                return;
+            }
+            backupBusy_ = false;
+            backupSig_ = "\x01";
+            if (!res.ok) {
+                addLog(LogSource::LAUNCHER, "Backup restore failed: " + res.error);
+                backupNotice_ = res.error;
+                refreshBackupPage();
+                cu::error("Restore backup", res.error);
+                return;
+            }
+            addLog(LogSource::LAUNCHER, "Backup restored: " + info.name + " (" + res.summary + ")");
+            backupNotice_ = "Restored " + info.name + ": " + res.summary;
+            reloadAfterRestore();
+            cu::notify("Backup restored", cu::Toast::Done);
+        });
+    }).detach();
+}
+
+void AlkuoneActivity::reloadAfterRestore() {
+    Config loaded;
+    if (loaded.load()) {
+        config_ = loaded;
+    } else {
+        config_ = Config{};
+        config_.welcomeSeen = true;
+    }
+    profiles_ = loadProfiles();
+    profilesLoaded_ = true;
+    syncActiveProfileFromConfig();
+    applyDisplayPrefs();
+    sound::setEnabled(config_.soundEnabled);
+    a::Application::setReduceMotion(config_.reduceMotion);
+    if (!vk::motionEnabled()) {
+        pageAnim_ = 1.0f;
+    }
+    localapi::setEnabled(config_.localApiEnabled);
+    shopItems_.clear();
+    shopLoaded_ = false;
+    shopBusy_ = false;
+    shopFromCache_ = false;
+    shopOfflineCache_ = false;
+    shopBalance_ = -1;
+    shopLockerKnown_ = false;
+    shopLocker_.clear();
+    shopError_.clear();
+    shopNotice_.clear();
+    shopCacheText_.clear();
+    shopSig_.clear();
+    gameServers_.clear();
+    gameServersFetched_ = false;
+    gameServersFromCache_ = false;
+    gameServersCacheText_.clear();
+    gameServersError_.clear();
+    gameServersSig_.clear();
+    bots_ = BotsPresets{};
+    botsFetched_ = false;
+    botsFromCache_ = false;
+    botsCacheText_.clear();
+    botsError_.clear();
+    botsNotice_.clear();
+    botsSig_.clear();
+    loadCaches();
+    vk::clearMissingKeyart();
+    vk::releaseKeyartLarge();
+    rebuildUi();
 }
 
 } // namespace alkuone

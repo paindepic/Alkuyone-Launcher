@@ -19,7 +19,7 @@ include(${AURORE_LIBRARY}/cmake/toolchain.cmake)
 
 project(Alkuone)
 set(VERSION_MAJOR "1")
-set(VERSION_MINOR "1")
+set(VERSION_MINOR "2")
 set(VERSION_ALTER "0")
 set(PROJECT_AUTHOR "Alkuone")
 set(PROJECT_TITLEID "")

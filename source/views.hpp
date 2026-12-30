@@ -17,30 +17,38 @@
 
 namespace alkuone::vk {
 
-// Graphite palette
-inline const NVGcolor kBase      = nvgRGB(0x0A, 0x0E, 0x14);
-inline const NVGcolor kRail      = nvgRGB(0x0C, 0x11, 0x18);
-inline const NVGcolor kPanel     = nvgRGB(0x13, 0x1B, 0x26);
-inline const NVGcolor kPanelHi   = nvgRGB(0x1A, 0x24, 0x33);
-inline const NVGcolor kLine      = nvgRGB(0x2A, 0x3A, 0x50);
-inline const NVGcolor kLineSoft  = nvgRGB(0x1E, 0x2B, 0x3C);
+// Palette (v1.2.0: two themes, Graphite dark and Daylight light). These
+// colours are set by setLightTheme() before the views are built and stay
+// fixed for the life of the view tree: a theme change rebuilds the UI.
+extern NVGcolor kBase;
+extern NVGcolor kRail;
+extern NVGcolor kPanel;
+extern NVGcolor kPanelHi;
+extern NVGcolor kLine;
+extern NVGcolor kLineSoft;
 
-inline const NVGcolor kInk       = nvgRGB(0xF2, 0xF6, 0xFB);
-inline const NVGcolor kInkSoft   = nvgRGB(0xC3, 0xCD, 0xDB);
-inline const NVGcolor kInkMuted  = nvgRGB(0x8E, 0x9D, 0xB2);
+extern NVGcolor kInk;
+extern NVGcolor kInkSoft;
+extern NVGcolor kInkMuted;
 
-inline const NVGcolor kAccent    = nvgRGB(0x3E, 0x8E, 0xFF);
-inline const NVGcolor kIce       = nvgRGB(0x4C, 0x9A, 0xFF);
-inline const NVGcolor kTeal      = nvgRGB(0x3D, 0xD6, 0x8C);
-inline const NVGcolor kIris      = nvgRGB(0x6E, 0x8B, 0xD6);
-inline const NVGcolor kViolet    = nvgRGB(0x9B, 0x8C, 0xFF);
-inline const NVGcolor kShop      = nvgRGB(0xFF, 0x9A, 0x5C);
-inline const NVGcolor kGold      = nvgRGB(0xFF, 0xD4, 0x3B);
-inline const NVGcolor kGoldHi    = nvgRGB(0xFF, 0xE2, 0x7A);
-inline const NVGcolor kAmber     = nvgRGB(0xF0, 0xB0, 0x3C);
-inline const NVGcolor kCoral     = nvgRGB(0xF0, 0x6A, 0x6A);
-inline const NVGcolor kNight     = nvgRGB(0x07, 0x0A, 0x10);
-inline const NVGcolor kOnAccent  = nvgRGB(0x0B, 0x0F, 0x14);
+extern NVGcolor kAccent;
+extern NVGcolor kIce;
+extern NVGcolor kTeal;
+extern NVGcolor kIris;
+extern NVGcolor kViolet;
+extern NVGcolor kShop;
+extern NVGcolor kGold;
+extern NVGcolor kGoldHi;
+extern NVGcolor kAmber;
+extern NVGcolor kCoral;
+extern NVGcolor kNight;
+extern NVGcolor kOnAccent;
+
+// Theme selection: false = Graphite (dark, default), true = Daylight (light).
+void setLightTheme(bool light);
+bool isLightTheme();
+// Wordmark picture for the active theme (light ink on dark, dark ink on light).
+const char* wordmarkRes();
 
 namespace a = aurore;
 

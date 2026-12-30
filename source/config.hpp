@@ -69,6 +69,13 @@ struct Config {
     // Local API exposed on the LAN by the console (Settings > Local API).
     bool localApiEnabled = false;
     int localApiPort = 8765;
+    // Interface theme (Settings > Theme): "dark" (Graphite) or "light" (Daylight).
+    std::string theme = "dark";
+    // Text size (Settings > Text size): "normal", "large" or "xlarge".
+    std::string textSize = "normal";
+    // First-run welcome page passed. True by default so existing installs do not
+    // see it; a fresh install sets it to false and saves it once the page is passed.
+    bool welcomeSeen = true;
 
     // Slots found in config.ini by the last load() (before the default slot is
     // seeded). 0 on a fresh install: the first-run backend wizard is then shown.

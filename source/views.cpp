@@ -13,6 +13,32 @@
 #include <vector>
 
 namespace alkuone::vk {
+
+// Theme palettes. The globals hold the active theme and are switched by
+// setLightTheme() before the views are built. The extra colours below are
+// only used by the custom painters in this file.
+NVGcolor kBase = nvgRGB(0x0A, 0x0E, 0x14);
+NVGcolor kRail = nvgRGB(0x0C, 0x11, 0x18);
+NVGcolor kPanel = nvgRGB(0x13, 0x1B, 0x26);
+NVGcolor kPanelHi = nvgRGB(0x1A, 0x24, 0x33);
+NVGcolor kLine = nvgRGB(0x2A, 0x3A, 0x50);
+NVGcolor kLineSoft = nvgRGB(0x1E, 0x2B, 0x3C);
+NVGcolor kInk = nvgRGB(0xF2, 0xF6, 0xFB);
+NVGcolor kInkSoft = nvgRGB(0xC3, 0xCD, 0xDB);
+NVGcolor kInkMuted = nvgRGB(0x8E, 0x9D, 0xB2);
+NVGcolor kAccent = nvgRGB(0x3E, 0x8E, 0xFF);
+NVGcolor kIce = nvgRGB(0x4C, 0x9A, 0xFF);
+NVGcolor kTeal = nvgRGB(0x3D, 0xD6, 0x8C);
+NVGcolor kIris = nvgRGB(0x6E, 0x8B, 0xD6);
+NVGcolor kViolet = nvgRGB(0x9B, 0x8C, 0xFF);
+NVGcolor kShop = nvgRGB(0xFF, 0x9A, 0x5C);
+NVGcolor kGold = nvgRGB(0xFF, 0xD4, 0x3B);
+NVGcolor kGoldHi = nvgRGB(0xFF, 0xE2, 0x7A);
+NVGcolor kAmber = nvgRGB(0xF0, 0xB0, 0x3C);
+NVGcolor kCoral = nvgRGB(0xF0, 0x6A, 0x6A);
+NVGcolor kNight = nvgRGB(0x07, 0x0A, 0x10);
+NVGcolor kOnAccent = nvgRGB(0x0B, 0x0F, 0x14);
+
 namespace {
 
 int gDisplayFont = -1;
@@ -23,6 +49,77 @@ uint64_t gClockLast = 0;
 float gClockTime = 0.0f;
 float gClockDelta = 0.0f;
 bool gBusy = false;
+
+bool gLight = false;
+
+// Surface colours used only by the painters below (same role in both themes).
+struct PaintColors {
+    NVGcolor backdropTop, backdropBottom;
+    NVGcolor backdropScrimL, backdropScrimR;
+    NVGcolor backdropShadeTop, backdropShadeBottom;
+    NVGcolor rimLight;
+    NVGcolor panelTop, panelBottom, panelTopFocus, panelBottomFocus;
+    NVGcolor panelBorder;
+    NVGcolor sidebarTop, sidebarBottom, sidebarLine;
+    NVGcolor cardTop, cardBottom;
+    NVGcolor scrimOverall, scrimLeft, scrimRight, scrimBottom, scrimTop;
+    NVGcolor scrimLeftEnd, scrimRightEnd, scrimBottomEnd, scrimTopEnd;
+    NVGcolor focusCore;
+    NVGcolor ghostHover;
+    NVGcolor pillBg, pillBorder;
+    NVGcolor spinnerTrack;
+    NVGcolor imageEdge;
+    unsigned char panelShadow;
+    unsigned char cardShadow;
+    unsigned char buttonShadow;
+    float backdropKeyartAlpha;
+};
+
+const PaintColors kDarkPaint = {
+    /*backdrop*/ nvgRGB(0x0B, 0x11, 0x1A), nvgRGB(0x07, 0x0A, 0x10),
+    /*scrim*/ nvgRGBA(7, 11, 17, 236), nvgRGBA(7, 11, 17, 132),
+    /*shade*/ nvgRGBA(4, 6, 10, 150), nvgRGBA(4, 6, 10, 186),
+    /*rim*/ nvgRGBA(62, 142, 255, 34),
+    /*panel*/ nvgRGB(0x16, 0x20, 0x2D), nvgRGB(0x11, 0x18, 0x23), nvgRGB(0x1B, 0x27, 0x37),
+    nvgRGB(0x15, 0x1E, 0x2B), nvgRGB(0x2B, 0x3B, 0x51),
+    /*sidebar*/ nvgRGB(0x0E, 0x14, 0x1D), nvgRGB(0x09, 0x0D, 0x14), nvgRGBA(0x2A, 0x3A, 0x50, 210),
+    /*card*/ nvgRGB(0x13, 0x1B, 0x26), nvgRGB(0x0B, 0x10, 0x18),
+    /*scrims*/ nvgRGBA(6, 9, 14, 116), nvgRGBA(5, 8, 12, 224), nvgRGBA(5, 8, 12, 190),
+    nvgRGBA(4, 7, 10, 186), nvgRGBA(4, 6, 10, 92),
+    nvgRGBA(5, 8, 12, 0), nvgRGBA(5, 8, 12, 0), nvgRGBA(4, 7, 10, 0), nvgRGBA(4, 6, 10, 0),
+    /*focus*/ nvgRGBA(0xF5, 0xF8, 0xFF, 255),
+    /*ghost*/ nvgRGB(0x24, 0x34, 0x4B),
+    /*pill*/ nvgRGB(0x18, 0x22, 0x30), nvgRGB(0x2B, 0x3B, 0x51),
+    /*spinner*/ nvgRGBA(0x2A, 0x3A, 0x50, 230),
+    /*image edge*/ nvgRGBA(255, 255, 255, 26),
+    /*shadows*/ 112, 116, 80,
+    /*keyart alpha*/ 0.62f,
+};
+
+const PaintColors kLightPaint = {
+    /*backdrop*/ nvgRGB(0xF7, 0xFA, 0xFD), nvgRGB(0xE6, 0xED, 0xF6),
+    /*scrim*/ nvgRGBA(246, 249, 253, 235), nvgRGBA(246, 249, 253, 165),
+    /*shade*/ nvgRGBA(214, 224, 236, 60), nvgRGBA(206, 218, 232, 110),
+    /*rim*/ nvgRGBA(37, 99, 235, 24),
+    /*panel*/ nvgRGB(0xFF, 0xFF, 0xFF), nvgRGB(0xF2, 0xF6, 0xFB), nvgRGB(0xFF, 0xFF, 0xFF),
+    nvgRGB(0xEC, 0xF2, 0xFA), nvgRGB(0xC9, 0xD5, 0xE4),
+    /*sidebar*/ nvgRGB(0xF1, 0xF5, 0xFA), nvgRGB(0xE7, 0xEE, 0xF7), nvgRGBA(0xC9, 0xD5, 0xE4, 255),
+    /*card*/ nvgRGB(0xF8, 0xFB, 0xFE), nvgRGB(0xEC, 0xF2, 0xF9),
+    /*scrims*/ nvgRGBA(248, 251, 255, 205), nvgRGBA(250, 252, 255, 240), nvgRGBA(250, 252, 255, 210),
+    nvgRGBA(244, 248, 253, 225), nvgRGBA(250, 252, 255, 140),
+    nvgRGBA(250, 252, 255, 0), nvgRGBA(250, 252, 255, 0), nvgRGBA(244, 248, 253, 0), nvgRGBA(250, 252, 255, 0),
+    /*focus*/ nvgRGBA(14, 23, 38, 235),
+    /*ghost*/ nvgRGB(0xDF, 0xE8, 0xF4),
+    /*pill*/ nvgRGB(0xED, 0xF2, 0xF9), nvgRGB(0xC9, 0xD5, 0xE4),
+    /*spinner*/ nvgRGBA(0xC9, 0xD5, 0xE4, 255),
+    /*image edge*/ nvgRGBA(14, 23, 38, 24),
+    /*shadows*/ 34, 36, 26,
+    /*keyart alpha*/ 0.16f,
+};
+
+const PaintColors& paintColors() {
+    return gLight ? kLightPaint : kDarkPaint;
+}
 
 // SD-card key art textures: small 320x180 images stay cached for the app
 // lifetime (lists and backgrounds). One large 1600x900 texture at a time is
@@ -82,11 +179,12 @@ void paintTintFallback(NVGcontext* vg, float x, float y, float w, float h, float
     if (w <= 1.0f || h <= 1.0f) {
         return;
     }
+    const PaintColors& pc = paintColors();
+    const NVGcolor from = gLight ? mixColor(tint, nvgRGB(0xF7, 0xFA, 0xFD), 0.62f)
+                                 : nvgRGBAf(tint.r * 0.40f, tint.g * 0.40f, tint.b * 0.40f, 1.0f);
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x, y, w, h, radius);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + w, y + h,
-                                       nvgRGBAf(tint.r * 0.40f, tint.g * 0.40f, tint.b * 0.40f, 1.0f),
-                                       nvgRGB(0x0A, 0x0E, 0x14)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + w, y + h, from, pc.backdropBottom));
     nvgFill(vg);
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x, y, w, h, radius);
@@ -102,36 +200,34 @@ void paintKeyartScrims(NVGcontext* vg, float x, float y, float w, float h, float
     if (w <= 1.0f || h <= 1.0f) {
         return;
     }
+    const PaintColors& pc = paintColors();
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x, y, w, h, radius);
-    nvgFillColor(vg, nvgRGBA(6, 9, 14, 116));
+    nvgFillColor(vg, pc.scrimOverall);
     nvgFill(vg);
 
     // Left text column fade
     const float split = x + w * 0.64f;
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x, y, w, h, radius);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, split, y, nvgRGBA(5, 8, 12, 224), nvgRGBA(5, 8, 12, 0)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, split, y, pc.scrimLeft, pc.scrimLeftEnd));
     nvgFill(vg);
 
     // Right edge fade (hero status column stays readable on bright art)
     const float rightSplit = x + w * 0.62f;
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x, y, w, h, radius);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x + w, y, rightSplit, y, nvgRGBA(5, 8, 12, 190),
-                                       nvgRGBA(5, 8, 12, 0)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, x + w, y, rightSplit, y, pc.scrimRight, pc.scrimRightEnd));
     nvgFill(vg);
 
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x, y, w, h, radius);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y + h * 0.35f, x, y + h, nvgRGBA(4, 7, 10, 0),
-                                       nvgRGBA(4, 7, 10, 186)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y + h * 0.35f, x, y + h, pc.scrimBottomEnd, pc.scrimBottom));
     nvgFill(vg);
 
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x, y, w, h, radius);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h * 0.30f, nvgRGBA(4, 6, 10, 92),
-                                       nvgRGBA(4, 6, 10, 0)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h * 0.30f, pc.scrimTop, pc.scrimTopEnd));
     nvgFill(vg);
 }
 
@@ -184,11 +280,11 @@ void initDisplayFont() {
 }
 
 void paintBackdrop(NVGcontext* vg, float x, float y, float w, float h, int backdropTex, int emblemTex) {
-    // Graphite ground
+    const PaintColors& pc = paintColors();
+    // Ground
     nvgBeginPath(vg);
     nvgRect(vg, x, y, w, h);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h, nvgRGB(0x0B, 0x11, 0x1A),
-                                       nvgRGB(0x07, 0x0A, 0x10)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h, pc.backdropTop, pc.backdropBottom));
     nvgFill(vg);
 
     // Blurred key art of the selected lobby, cover-fitted
@@ -201,7 +297,7 @@ void paintBackdrop(NVGcontext* vg, float x, float y, float w, float h, int backd
         const float dx = x + (w - dw) * 0.5f;
         const float dy = y + (h - dh) * 0.5f;
         nvgSave(vg);
-        nvgGlobalAlpha(vg, 0.62f);
+        nvgGlobalAlpha(vg, pc.backdropKeyartAlpha);
         nvgBeginPath(vg);
         nvgRect(vg, x, y, w, h);
         nvgFillPaint(vg, nvgImagePattern(vg, dx, dy, dw, dh, 0.0f, backdropTex, 1.0f));
@@ -212,27 +308,25 @@ void paintBackdrop(NVGcontext* vg, float x, float y, float w, float h, int backd
     // Directional scrim: dense on the rail side, lighter on the right
     nvgBeginPath(vg);
     nvgRect(vg, x, y, w, h);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + w, y, nvgRGBA(7, 11, 17, 236),
-                                       nvgRGBA(7, 11, 17, 132)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x + w, y, pc.backdropScrimL, pc.backdropScrimR));
     nvgFill(vg);
 
     // Top and bottom vignette
     nvgBeginPath(vg);
     nvgRect(vg, x, y, w, h * 0.22f);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h * 0.22f, nvgRGBA(4, 6, 10, 150),
-                                       nvgRGBA(4, 6, 10, 0)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h * 0.22f, pc.backdropShadeTop, pc.scrimTopEnd));
     nvgFill(vg);
     nvgBeginPath(vg);
     nvgRect(vg, x, y + h * 0.52f, w, h * 0.48f);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y + h * 0.52f, x, y + h, nvgRGBA(4, 6, 10, 0),
-                                       nvgRGBA(4, 6, 10, 186)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y + h * 0.52f, x, y + h, pc.scrimBottomEnd, pc.backdropShadeBottom));
     nvgFill(vg);
 
-    // Restrained blue rim light, top right
+    // Restrained rim light, top right
+    const NVGcolor rimEnd = nvgRGBAf(pc.rimLight.r, pc.rimLight.g, pc.rimLight.b, 0.0f);
     nvgBeginPath(vg);
     nvgCircle(vg, x + w * 0.86f, y + h * 0.06f, w * 0.40f);
     nvgFillPaint(vg, nvgRadialGradient(vg, x + w * 0.86f, y + h * 0.06f, 0.0f, w * 0.40f,
-                                       nvgRGBA(62, 142, 255, 34), nvgRGBA(62, 142, 255, 0)));
+                                       pc.rimLight, rimEnd));
     nvgFill(vg);
 
     // Alkuone emblem watermark, bottom right
@@ -257,16 +351,16 @@ void paintPanel(NVGcontext* vg, float x, float y, float w, float h, float radius
     const float r = std::min(radius, std::min(w, h) * 0.5f);
     const float f = std::clamp(focus, 0.0f, 1.0f);
 
+    const PaintColors& pc = paintColors();
     // Drop shadow
     paintBoxShadow(vg, x, y, w, h, r, 18.0f, 6.0f + 2.0f * f,
-               static_cast<unsigned char>(112.0f + 36.0f * f));
+                   static_cast<unsigned char>(pc.panelShadow + 36.0f * f));
 
-    // Solid graphite body, slightly lifted when focused
+    // Solid body, slightly lifted when focused
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x, y, w, h, r);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h,
-                                       mixColor(nvgRGB(0x16, 0x20, 0x2D), nvgRGB(0x1B, 0x27, 0x37), f),
-                                       mixColor(nvgRGB(0x11, 0x18, 0x23), nvgRGB(0x15, 0x1E, 0x2B), f)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + h, mixColor(pc.panelTop, pc.panelTopFocus, f),
+                                       mixColor(pc.panelBottom, pc.panelBottomFocus, f)));
     nvgFill(vg);
 
     // Crisp top highlight
@@ -274,7 +368,7 @@ void paintPanel(NVGcontext* vg, float x, float y, float w, float h, float radius
     nvgScissor(vg, x, y, w, h);
     nvgBeginPath(vg);
     nvgRect(vg, x + r * 1.5f, y + 0.8f, std::max(0.0f, w - r * 3.0f), 1.0f);
-    nvgFillColor(vg, nvgRGBA(255, 255, 255, static_cast<unsigned char>(18.0f + 24.0f * f)));
+    nvgFillColor(vg, gLight ? nvgRGBA(255, 255, 255, 190) : nvgRGBA(255, 255, 255, static_cast<unsigned char>(18.0f + 24.0f * f)));
     nvgFill(vg);
     nvgRestore(vg);
 
@@ -282,7 +376,7 @@ void paintPanel(NVGcontext* vg, float x, float y, float w, float h, float radius
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x + 0.5f, y + 0.5f, w - 1.0f, h - 1.0f, r);
     nvgStrokeWidth(vg, 1.0f);
-    nvgStrokeColor(vg, mixColor(nvgRGB(0x2B, 0x3B, 0x51), nvgRGB(0x3E, 0x8E, 0xFF), f));
+    nvgStrokeColor(vg, mixColor(pc.panelBorder, kAccent, f));
     nvgStroke(vg);
 }
 
@@ -297,11 +391,12 @@ void paintFocusRing(NVGcontext* vg, float x, float y, float w, float h, float ra
     nvgStrokeWidth(vg, 5.0f);
     nvgStrokeColor(vg, nvgRGBAf(kAccent.r, kAccent.g, kAccent.b, 0.30f * a));
     nvgStroke(vg);
-    // Crisp white core
+    // Crisp core: white on dark, dark ink on light
+    const NVGcolor core = paintColors().focusCore;
     nvgBeginPath(vg);
     nvgRoundedRect(vg, x - 1.2f, y - 1.2f, w + 2.4f, h + 2.4f, radius + 1.2f);
     nvgStrokeWidth(vg, 2.2f);
-    nvgStrokeColor(vg, nvgRGBA(0xF5, 0xF8, 0xFF, static_cast<unsigned char>(245.0f * a)));
+    nvgStrokeColor(vg, nvgRGBAf(core.r, core.g, core.b, core.a * a));
     nvgStroke(vg);
 }
 
@@ -316,6 +411,10 @@ aurore::Label* makeLabel(const std::string& text, float size, NVGcolor color, bo
     l->setLineHeight(1.3f);
     if (singleLine) {
         l->setSingleLine(true);
+        // At a larger text size the line shrinks back to its normal size when
+        // it no longer fits, instead of being ellipsized (no cut text).
+        l->setShrinkToFit(true);
+        l->setShrinkToFitMin(std::max(size, 12.0f));
     }
     return l;
 }
@@ -324,6 +423,9 @@ aurore::Label* makeTitle(const std::string& text, float size, NVGcolor color) {
     auto* l = cadran::kit::display(text, size);
     l->setTextColor(color);
     l->setLineHeight(1.15f);
+    l->setSingleLine(true);
+    l->setShrinkToFit(true);
+    l->setShrinkToFitMin(size);
     return l;
 }
 
@@ -340,7 +442,66 @@ aurore::Label* makeDisplay(const std::string& text, float size, NVGcolor color) 
     l->setTextColor(color);
     l->setLineHeight(1.05f);
     l->setSingleLine(true);
+    l->setShrinkToFit(true);
+    l->setShrinkToFitMin(size);
     return l;
+}
+
+void setLightTheme(bool light) {
+    gLight = light;
+    if (light) {
+        kBase = nvgRGB(0xF4, 0xF7, 0xFB);
+        kRail = nvgRGB(0xEA, 0xF0, 0xF7);
+        kPanel = nvgRGB(0xFF, 0xFF, 0xFF);
+        kPanelHi = nvgRGB(0xF0, 0xF4, 0xFA);
+        kLine = nvgRGB(0xC9, 0xD5, 0xE4);
+        kLineSoft = nvgRGB(0xDF, 0xE6, 0xF0);
+        kInk = nvgRGB(0x0E, 0x17, 0x26);
+        kInkSoft = nvgRGB(0x3A, 0x48, 0x5C);
+        kInkMuted = nvgRGB(0x5F, 0x6E, 0x84);
+        kAccent = nvgRGB(0x25, 0x63, 0xEB);
+        kIce = nvgRGB(0x1B, 0x6F, 0xD6);
+        kTeal = nvgRGB(0x0B, 0x8A, 0x58);
+        kIris = nvgRGB(0x40, 0x58, 0xA6);
+        kViolet = nvgRGB(0x68, 0x46, 0xC8);
+        kShop = nvgRGB(0xB8, 0x54, 0x1E);
+        kGold = nvgRGB(0xA8, 0x67, 0x0E);
+        kGoldHi = nvgRGB(0xC4, 0x83, 0x1A);
+        kAmber = nvgRGB(0xA8, 0x5E, 0x07);
+        kCoral = nvgRGB(0xC0, 0x36, 0x3A);
+        kNight = nvgRGB(0xF0, 0xF4, 0xFA);
+        kOnAccent = nvgRGB(0x0B, 0x0F, 0x14);
+    } else {
+        kBase = nvgRGB(0x0A, 0x0E, 0x14);
+        kRail = nvgRGB(0x0C, 0x11, 0x18);
+        kPanel = nvgRGB(0x13, 0x1B, 0x26);
+        kPanelHi = nvgRGB(0x1A, 0x24, 0x33);
+        kLine = nvgRGB(0x2A, 0x3A, 0x50);
+        kLineSoft = nvgRGB(0x1E, 0x2B, 0x3C);
+        kInk = nvgRGB(0xF2, 0xF6, 0xFB);
+        kInkSoft = nvgRGB(0xC3, 0xCD, 0xDB);
+        kInkMuted = nvgRGB(0x8E, 0x9D, 0xB2);
+        kAccent = nvgRGB(0x3E, 0x8E, 0xFF);
+        kIce = nvgRGB(0x4C, 0x9A, 0xFF);
+        kTeal = nvgRGB(0x3D, 0xD6, 0x8C);
+        kIris = nvgRGB(0x6E, 0x8B, 0xD6);
+        kViolet = nvgRGB(0x9B, 0x8C, 0xFF);
+        kShop = nvgRGB(0xFF, 0x9A, 0x5C);
+        kGold = nvgRGB(0xFF, 0xD4, 0x3B);
+        kGoldHi = nvgRGB(0xFF, 0xE2, 0x7A);
+        kAmber = nvgRGB(0xF0, 0xB0, 0x3C);
+        kCoral = nvgRGB(0xF0, 0x6A, 0x6A);
+        kNight = nvgRGB(0x07, 0x0A, 0x10);
+        kOnAccent = nvgRGB(0x0B, 0x0F, 0x14);
+    }
+}
+
+bool isLightTheme() {
+    return gLight;
+}
+
+const char* wordmarkRes() {
+    return gLight ? "img/alkuone_wordmark_dark.png" : "img/alkuone_wordmark.png";
 }
 
 aurore::Label* makeKicker(const std::string& text, NVGcolor color) {
@@ -619,14 +780,14 @@ void Shell::tick() {
 
 void Shell::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
                  aurore::FrameContext* ctx) {
+    const PaintColors& pc = paintColors();
     if (!keyartActive_) {
         paintBackdrop(vg, x, y, width, height, backdropTex_, emblemTex_);
     } else {
-        // Graphite ground
+        // Ground
         nvgBeginPath(vg);
         nvgRect(vg, x, y, width, height);
-        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height, nvgRGB(0x0B, 0x11, 0x1A),
-                                           nvgRGB(0x07, 0x0A, 0x10)));
+        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height, pc.backdropTop, pc.backdropBottom));
         nvgFill(vg);
 
         // Blurred season key art, cover-fitted and crossfaded
@@ -644,11 +805,12 @@ void Shell::draw(NVGcontext* vg, float x, float y, float width, float height, au
 
         paintKeyartScrims(vg, x, y, width, height, 0.0f);
 
-        // Restrained blue rim light, top right
+        // Restrained rim light, top right
+        const NVGcolor rimEnd = nvgRGBAf(pc.rimLight.r, pc.rimLight.g, pc.rimLight.b, 0.0f);
         nvgBeginPath(vg);
         nvgCircle(vg, x + width * 0.86f, y + height * 0.06f, width * 0.40f);
         nvgFillPaint(vg, nvgRadialGradient(vg, x + width * 0.86f, y + height * 0.06f, 0.0f, width * 0.40f,
-                                           nvgRGBA(62, 142, 255, 30), nvgRGBA(62, 142, 255, 0)));
+                                           pc.rimLight, rimEnd));
         nvgFill(vg);
 
         // Alkuone emblem watermark, bottom right
@@ -670,20 +832,21 @@ void Shell::draw(NVGcontext* vg, float x, float y, float width, float height, au
 
 void Sidebar::draw(NVGcontext* vg, float x, float y, float width, float height, aurore::Style style,
                    aurore::FrameContext* ctx) {
+    const PaintColors& pc = paintColors();
     nvgBeginPath(vg);
     nvgRect(vg, x, y, width, height);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height, nvgRGB(0x0E, 0x14, 0x1D),
-                                       nvgRGB(0x09, 0x0D, 0x14)));
+    nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height, pc.sidebarTop, pc.sidebarBottom));
     nvgFill(vg);
 
     // Right hairline + faint cast shadow on the content side
     nvgBeginPath(vg);
     nvgRect(vg, x + width - 1.0f, y, 1.0f, height);
-    nvgFillColor(vg, nvgRGBA(0x2A, 0x3A, 0x50, 210));
+    nvgFillColor(vg, pc.sidebarLine);
     nvgFill(vg);
     nvgBeginPath(vg);
     nvgRect(vg, x + width, y, 14.0f, height);
-    nvgFillPaint(vg, nvgLinearGradient(vg, x + width, y, x + width + 14.0f, y, nvgRGBA(0, 0, 0, 90),
+    nvgFillPaint(vg, nvgLinearGradient(vg, x + width, y, x + width + 14.0f, y,
+                                       gLight ? nvgRGBA(14, 23, 38, 26) : nvgRGBA(0, 0, 0, 90),
                                        nvgRGBA(0, 0, 0, 0)));
     nvgFill(vg);
 
@@ -773,12 +936,12 @@ void Panel::draw(NVGcontext* vg, float x, float y, float width, float height, au
             nvgStroke(vg);
         }
     } else {
+        const PaintColors& pc = paintColors();
         paintBoxShadow(vg, x, y, width, height, r, 18.0f, 6.0f + 2.0f * f + 2.0f * liftAmount,
-                       static_cast<unsigned char>(116.0f + 34.0f * f + 16.0f * liftAmount));
+                       static_cast<unsigned char>(pc.cardShadow + 34.0f * f + 16.0f * liftAmount));
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x, y, width, height, r);
-        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height, nvgRGB(0x13, 0x1B, 0x26),
-                                           nvgRGB(0x0B, 0x10, 0x18)));
+        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height, pc.cardTop, pc.cardBottom));
         nvgFill(vg);
         if (keyartTex != 0) {
             paintCoverImage(vg, x, y, width, height, r, keyartTex, 0.94f * ga);
@@ -801,7 +964,7 @@ void Panel::draw(NVGcontext* vg, float x, float y, float width, float height, au
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x + 0.5f, y + 0.5f, width - 1.0f, height - 1.0f, r);
         nvgStrokeWidth(vg, 1.0f);
-        nvgStrokeColor(vg, mixColor(mixColor(nvgRGB(0x2B, 0x3B, 0x51), kAccent, f), kAccent, 0.45f * p));
+        nvgStrokeColor(vg, mixColor(mixColor(pc.panelBorder, kAccent, f), kAccent, 0.45f * p));
         nvgStroke(vg);
         if (this->pulse_) {
             nvgBeginPath(vg);
@@ -862,7 +1025,7 @@ void RoundedImage::draw(NVGcontext* vg, float x, float y, float width, float hei
         nvgStrokePaint(vg, nvgLinearGradient(vg, x, y, x + width, y + height, this->ringStart, this->ringEnd));
     } else {
         nvgStrokeWidth(vg, 1.0f);
-        nvgStrokeColor(vg, nvgRGBA(255, 255, 255, 26));
+        nvgStrokeColor(vg, paintColors().imageEdge);
     }
     nvgStroke(vg);
     nvgRestore(vg);
@@ -944,13 +1107,16 @@ void AuroraButton::draw(NVGcontext* vg, float x, float y, float width, float hei
 
     nvgSave(vg);
     nvgGlobalAlpha(vg, ga);
+    const PaintColors& pc = paintColors();
     if (this->primary) {
+        // Brand gold in both themes, with dark ink on top.
         paintBoxShadow(vg, x, y, width, height, r, 11.0f, 4.0f + 2.0f * f,
-                   static_cast<unsigned char>(120.0f + 40.0f * f));
+                       static_cast<unsigned char>((gLight ? 44.0f : 120.0f) + 40.0f * f));
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x, y, width, height, r);
-        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height, mixColor(kGoldHi, nvgRGB(0xFF, 0xEC, 0x9C), f),
-                                           mixColor(kGold, nvgRGB(0xFF, 0xDC, 0x55), f)));
+        nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height,
+                                           mixColor(nvgRGB(0xFF, 0xE2, 0x7A), nvgRGB(0xFF, 0xEC, 0x9C), f),
+                                           mixColor(nvgRGB(0xFF, 0xD4, 0x3B), nvgRGB(0xFF, 0xDC, 0x55), f)));
         nvgFill(vg);
         // Top sheen + crisp border
         nvgSave(vg);
@@ -970,16 +1136,18 @@ void AuroraButton::draw(NVGcontext* vg, float x, float y, float width, float hei
         nvgStrokeColor(vg, nvgRGBA(0, 0, 0, 64));
         nvgStroke(vg);
     } else {
-        paintBoxShadow(vg, x, y, width, height, r, 8.0f, 3.0f, static_cast<unsigned char>(80.0f + 40.0f * f));
+        paintBoxShadow(vg, x, y, width, height, r, 8.0f, 3.0f,
+                       static_cast<unsigned char>(pc.buttonShadow + 40.0f * f));
         nvgBeginPath(vg);
         nvgRoundedRect(vg, x, y, width, height, r);
-        nvgFillColor(vg, mixColor(kPanelHi, nvgRGB(0x24, 0x34, 0x4B), f));
+        nvgFillColor(vg, mixColor(kPanelHi, pc.ghostHover, f));
         nvgFill(vg);
         nvgSave(vg);
         nvgScissor(vg, x, y, width, height);
         nvgBeginPath(vg);
         nvgRect(vg, x + 1.0f, y + 1.0f, width - 2.0f, 1.0f);
-        nvgFillColor(vg, nvgRGBA(255, 255, 255, static_cast<unsigned char>(16.0f + 20.0f * f)));
+        nvgFillColor(vg, gLight ? nvgRGBA(255, 255, 255, 180)
+                                : nvgRGBA(255, 255, 255, static_cast<unsigned char>(16.0f + 20.0f * f)));
         nvgFill(vg);
         nvgRestore(vg);
         nvgBeginPath(vg);
@@ -1130,9 +1298,9 @@ StatusPill::StatusPill(const std::string& text, NVGcolor dotColor) : aurore::Box
     this->setPadding(0.0f, 11.0f, 0.0f, 9.0f);
     this->setHeight(28.0f);
     this->setCornerRadius(6.0f);
-    this->setBackgroundColor(nvgRGB(0x18, 0x22, 0x30));
+    this->setBackgroundColor(paintColors().pillBg);
     this->setBorderThickness(1.0f);
-    this->setBorderColor(nvgRGBA(0x2B, 0x3B, 0x51, 255));
+    this->setBorderColor(paintColors().pillBorder);
     this->setFocusable(false);
     this->dotColor_ = dotColor;
     this->dot = new Dot(dotColor, 8.0f);
@@ -1208,7 +1376,7 @@ void BusySpinner::draw(NVGcontext* vg, float x, float y, float width, float heig
     nvgBeginPath(vg);
     nvgCircle(vg, cx, cy, r);
     nvgStrokeWidth(vg, 2.6f);
-    nvgStrokeColor(vg, nvgRGBA(0x2A, 0x3A, 0x50, 230));
+    nvgStrokeColor(vg, paintColors().spinnerTrack);
     nvgStroke(vg);
     const float start = motionEnabled() ? std::fmod(frameTime() * 5.2f, 6.2831853f) : 0.6f;
     nvgBeginPath(vg);

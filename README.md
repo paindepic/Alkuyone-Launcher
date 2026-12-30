@@ -6,7 +6,7 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 1.1.0:
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 1.2.0:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the **Graphite**
 style (solid dark panels with drop shadows, Fortnite titles in Burbank, gold PLAY
 button, Alkuone emblem, per-section colour accents), official Fortnite season key
@@ -27,7 +27,13 @@ switch in Settings. Version 1.1.0 adds a Local API exposed by the console on
 the local network (state and launch, on/off in Settings), a Players & friends
 page (players online on the backend with name and state, Refresh button) and a
 screenshot gallery (capture, preview, save on the SD card, delete with
-confirmation).
+confirmation). Version 1.2.0 adds two themes (Graphite dark and Daylight light)
+and three text sizes (Normal, Large, Very large) saved in `config.ini` and
+applied at startup before the first frame, a Backup and restore page (one dated
+file on the SD card with config, profiles and caches; listed restore with
+confirmation, newer-version backups refused), and a short first-run welcome page
+with a Skip button shown once. Self check now marks network checks **SKIPPED**
+instead of FAIL when no backend is reachable.
 
 Alkuone has two account types, chosen at first run and switchable on the Play
 page or in Settings:
@@ -48,10 +54,12 @@ not only 3551), guides you through the backend setup in three steps, checks ever
 saved backend slot in the background (latency, health, fastest slot picked at
 startup), manages its key art cache (background download, resume, size in MB,
 clear), shows a Diagnostics page (versions, SD space, network, frame time, last
-network error, log export), a Self check page (OK / FAIL for every subsystem
-with the action to fix a FAIL), a Repair page (one-button repair, every
-deletion confirmed), a 3-step first-run backend wizard, and updates itself from
-the latest GitHub release.
+network error, log export), a Self check page (OK / FAIL / SKIPPED for every subsystem,
+with the action to fix a real FAIL; network checks are SKIPPED when no backend
+is reachable), a Repair page (one-button repair, every deletion confirmed), a
+3-step first-run backend wizard, a short welcome page shown once on a fresh
+install, two themes and three text sizes, backup and restore, and updates
+itself from the latest GitHub release.
 Release history: `CHANGELOG.md`.
 
 The backend and the game server still run on the PC (see below). Porting the backend
@@ -75,12 +83,15 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 | Network robustness | Every network failure becomes one short English sentence — `Server not found (DNS)`, `Server not responding (timeout)`, `Connection refused (backend off or wrong port)`, `API key refused`, `Backend error (HTTP 5xx)`, `No connection` — shown with a useful next step. Every request has a maximum delay (connect ≤ 3 s, whole request 4–6 s; downloads capped at 300 s and aborted after 30 s without progress) and GET requests retry once on a transient failure (curl error, HTTP 5xx) after 250 ms. Requests always run in a worker thread, a watchdog clears any stuck probe after 30 s, and errors in the main loop or worker threads are caught so a network failure never closes the launcher. |
 | Offline mode | With Wi-Fi off the launcher opens normally and stays usable: cached key art, the last known shop and locker (`Offline, showing cached data` banner with the update date), cached game servers, local patches and PLAY still work; the Play page reads `Offline · ready to play` / `No Internet · local play still works`, the sidebar shows `Offline mode`, and network actions answer immediately with what to do instead of waiting on a request. No empty page, no endless spinner; cached data refreshes in the background when the network returns. Epic mode explains that it needs Internet and points to the local account for offline play. |
 | SD cache | `sdmc:/switch/Alkuone/cache` holds `shop.json` and `servers.json`, each with the cache format version, the app version and the update date. Purged automatically when a file is from another version, older than 7 days or when the folder exceeds 512 KB (oldest first). Total cache size is shown on Diagnostics. |
-| Quick menu (+) | **+** opens a controller sheet on every screen: Switch account type, Scan the network, Backend setup, Player profiles, Game server, Bot presets and Players online (local mode), Screenshots, Check for updates, What's new, Diagnostics, Key art manager, Settings, Reduced motion switch, Restart Alkuone, Quit Alkuone. A runs, B closes. |
+| Quick menu (+) | **+** opens a controller sheet on every screen: Switch account type, Scan the network, Backend setup, Player profiles, Game server, Bot presets and Players online (local mode), Screenshots, Backup & restore, Check for updates, What's new, Diagnostics, Key art manager, Settings, Reduced motion switch, Restart Alkuone, Quit Alkuone. A runs, B closes. |
 | Performance telemetry | `PERF` lines in `sdmc:/switch/Alkuone/alkuone.log` (file only, not the Logs page): startup to first frame and to the interactive UI (`PERF startup`), startup stages (`PERF stage`), page open time last / max (`PERF page`), frame interval windows (average / p95 / max over 300 rendered frames), and memory (heap + key art textures) at startup, when the Play hero key art is loaded, when it is released, and as the small key arts load. The Diagnostics page shows the average frame time of the last 120 rendered frames. The Versions page (31 season cards, 123 version buttons) is built on first open and season key arts decode on first draw, keeping startup short. |
 | Backend & game server detection (Local account only) | Scans the /24 LAN, 127.0.0.1 and the configured IP on all common backend ports (3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 4000, 4567, 5050, 50000, 80, 443...) and game server ports (7777, 7778, 7779, 5595...). The configured IP is always probed on every candidate port even behind a firewall. The best backend is auto-selected and its real HTTP port/WS port saved; every HTTP backend found fills the backend slots. |
 | Backend slots | Add up to 16 slots (name, URL/IP or host, port, API key, notes). Switch active slot with Use, mark one with Set default, test health (online/offline, version, latency, MCP tool count), remove slots. Slots are saved in `config.ini`. At startup every saved slot is probed in the background (parallel, 3 s timeout, UI never blocked) and its latency is shown next to it. With **Fastest backend** on (Settings, `auto_select_fastest=true`), the fastest online slot is selected at startup. |
 | Key art manager | Profile > Key art manager (also in the **+** quick menu and search): shows the cache size in MB and the number of cached seasons, downloads missing key art in the background with a visible progress bar, skips files already cached and valid (no duplicates), resumes by itself after a Wi-Fi drop (also when Wi-Fi returns after an offline pass) and clears the cache in one button. |
-| Self check | Diagnostics > Self check (also in the **+** quick menu and search): **Run self check** runs 11 checks and shows **OK** or **FAIL** for each, with a detail line and, on a FAIL, a `Do:` line that says what to do: SD card write (write + read back), key art presence and integrity (every season file a complete JPEG), backend contract routes (`GET /api/health`, `/api/shop/catalog`, `/api/shop/balance`, `/api/locker`, `/api/game-servers`), console clock, config file read, GitHub update source access (release list) and minimum free space (100 MB). Results are logged with error codes and summarised (`Self check: N OK, M FAIL`). |
+| Themes and text sizes | Settings > **Theme** switches between **Graphite** (dark) and **Daylight** (light, same layout and accents, dark wordmark) and Settings > **Text size** switches between **Normal**, **Large** and **Very large** (1.0x / 1.25x / 1.5x) for reading on a TV. Both are saved in `config.ini` (`theme=dark\|light`, `text_size=normal\|large\|xlarge`) and applied at startup before the first view exists, so the first frame already uses the saved choice (no flash). Changing either one saves, applies everywhere (pages, dialogs, custom painters, wordmark) and rebuilds the current page in place. Rows grow with the text size and single-line labels shrink back to their normal size instead of being cut or ellipsized. |
+| Backup and restore | Settings > **Backup and restore** (also in the **+** quick menu and search): **Export backup** writes the configuration, profiles and caches in one dated file `sdmc:/switch/Alkuone/backup/alkuone-backup-YYYYMMDD-HHMMSS.alb` (config.ini, profiles.json, `cache/*.json`, `data/images/*.jpg`); the file header notes the Alkuone version and the list shows date, version, profile / cache / key art counts and size. **Restore** asks for confirmation with the exact list of what will be replaced, then replaces config, profiles and caches; everything else (patches, Epic sign-in, Fortnite files, screenshots) is kept. A backup made by a newer Alkuone version is refused with a clear message. Export and restore run on a worker thread. |
+| First-run welcome | On a fresh install a short page shows in three lines what Alkuone does (launch Fortnite, private server or Epic account, files stay on the SD card) before the account choice, with **Continue** and **Skip**; the page is stored as seen (`welcome_seen=true`) and never comes back. Existing installs skip it. |
+| Self check | Diagnostics > Self check (also in the **+** quick menu and search): **Run self check** runs 11 checks and shows **OK**, **FAIL** or **SKIPPED** for each, with a detail line and, on a real FAIL, a `Do:` line that says what to do: SD card write (write + read back), key art presence and integrity (every season file a complete JPEG), backend contract routes (`GET /api/health`, `/api/shop/catalog`, `/api/shop/balance`, `/api/locker`, `/api/game-servers`), console clock, config file read, GitHub update source access (release list) and minimum free space (100 MB). The Self check works even without a backend: when the backend does not answer (or in Epic mode, offline, or with no OTA repository) the network checks are marked **SKIPPED** (blue pill, info icon) instead of FAIL, the summary shows `N OK · M FAIL · K SKIPPED`, and only a real FAIL opens Repair. Results are logged (`[SELFCHECK] OK`, `FAIL [E-...]`, `SKIP`). |
 | Repair | Self check > Repair (also in the **+** quick menu and search): **Repair everything** in one button resets the configuration, clears the SD caches and downloads the missing key art again; the three actions are also available separately (Reset config, Download missing key art, Clear caches). Every deletion asks for confirmation and lists what is removed. Patches, the Epic sign-in and Fortnite files are kept; a configuration reset returns to the first-run setup. |
 | First-run wizard | Shown after the account choice only when no backend slot is saved in `config.ini` (fresh install), skipped when a slot is already in place. 3 steps: choose a backend found on the local network or type its address, test the connection (latency or readable error), then finish (saves the slot) or skip. Can be reopened from the quick menu or search (Setup wizard). |
 | Diagnostics | Info > Diagnostics (also in the **+** quick menu and search): launcher version, firmware version, SD card space used/free, IP address and Wi-Fi signal strength, SD cache size (app cache / maximum + key art), startup time to first frame and to usable UI, page open time last / max for every page, memory at rest (heap + key art), average frame time (last 120 rendered frames), last network error, and **Export log** which writes the report header and the launcher log to `sdmc:/switch/Alkuone/alkuone-export.txt`. |
@@ -111,6 +122,7 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 /switch/Alkuone/data/images/         season key art cache (<season>.jpg, <season>.bg.jpg, .failed markers)
 /switch/Alkuone/profiles.json        local player profiles (accounts, avatars, stats, salted password hashes, active profile; never a plain password)
 /switch/Alkuone/screenshots/         screenshot gallery captures (alkuone-YYYYMMDD-HHMMSS.jpg)
+/switch/Alkuone/backup/              backups: alkuone-backup-YYYYMMDD-HHMMSS.alb (config, profiles, caches)
 /switch/Alkuone/cache/              offline cache: shop.json, servers.json, bots.json (version + date, auto-purged)
 /switch/Alkuone/alkuone.log          startup, PERF (startup / frames / memory) and operation log, rotated at 256 KB
 /switch/Alkuone/alkuone.log.old      previous log file (log rotation keeps at most 2 files)
@@ -128,8 +140,8 @@ Everything can be regenerated: the "Restore original state" menu removes the pat
 
 Every failure written to `alkuone.log` carries a readable code: `[E-NET-03] Server not
 responding (timeout)` in the log and `[E-NET-03]` with the time on Diagnostics
-(last network error). Self check lines start with `[SELFCHECK] OK` or
-`[SELFCHECK] FAIL [E-...]`.
+(last network error). Self check lines start with `[SELFCHECK] OK`,
+`[SELFCHECK] FAIL [E-...]` or `[SELFCHECK] SKIP`.
 
 | Code | Meaning |
 |---|---|
@@ -184,6 +196,11 @@ sound_enabled=true         # discreet navigation sounds (Settings > Navigation s
 reduce_motion=false        # cut page, keyart, lift, pulse and spinner animations (Settings > Reduced motion)
 local_api_enabled=false    # Local API on the LAN (Settings > Local API)
 local_api_port=8765        # port of the console Local API (1024-65535)
+local_api_enabled=false    # Local API on the LAN (Settings > Local API)
+local_api_port=8765        # port of the console Local API (1024-65535)
+theme=dark                 # dark (Graphite) or light (Daylight), Settings > Theme
+text_size=normal           # normal, large or xlarge (Very large, for a TV), Settings > Text size
+welcome_seen=true          # true once the first-run welcome page is passed (false on a fresh install)
 lobby=alkuone.jpg          # lobby background
 ```
 
@@ -222,7 +239,13 @@ the Play page / in Settings). Open Servers or Backend and scan; the detected bac
    or search) to capture the current screen, preview a capture and delete it with
    confirmation; files are saved in `sdmc:/switch/Alkuone/screenshots`. Turn on
    **Local API** in Settings to read the console state and launch a game from another
-   device on the same Wi-Fi (address shown on the API address row).
+   device on the same Wi-Fi (address shown on the API address row). In Settings, **Theme**
+   switches between Graphite (dark) and Daylight (light) and **Text size** between Normal,
+   Large and Very large; both are saved and applied at startup without a flash. **Backup and
+   restore** (Settings, quick menu, search) exports config, profiles and caches in one dated
+   file in `sdmc:/switch/Alkuone/backup` and restores a chosen backup after confirmation.
+   On a fresh install a short welcome page with a **Skip** button shows once before the
+   account choice.
 5. **Epic Games account** (current Fortnite): select "Epic Games account" on the first-run
    screen (or on the Play page / in Settings). Open Epic Games account and press
    "Sign in with Epic": scan the QR code or open the link on a phone or PC and validate
@@ -373,10 +396,18 @@ and actions (Servers, Backend, Backend setup, Shop, Game server, Bot presets,
 Scan the network, Test backend, Refresh shop) are filtered out. The v1.0.0
 additions (one-button Play progress and failure cards, quick-resume card with an
 amber strip, Navigation sounds row in Settings, Start with Play on Game server)
-and the v1.1.0 pages (Players online = teal cards with state pills, Screenshots =
+the v1.1.0 pages (Players online = teal cards with state pills, Screenshots =
 blue accent cards with thumbnails and a gold-strip preview, Local API rows in
-Settings) follow the same Graphite cards, accent strips, status pills and empty
-states.
+Settings) and the v1.2.0 additions (Theme, Text size and Backup and restore
+rows in Settings, the Backup and restore page = amber accent with dated backup
+cards and Restore buttons, the three-line welcome card with Skip and Continue)
+follow the same Graphite cards, accent strips, status pills and empty states.
+The **Daylight** light theme keeps the same layout, accents and gold primary
+buttons on light surfaces (`kBase #F4F7FB`, panels `#FFFFFF`, ink `#0E1726`)
+and uses the dark wordmark (`resources/img/alkuone_wordmark_dark.png`). The
+three text sizes scale every label (1.0x / 1.25x / 1.5x) through Aurore's text
+scale; single-line labels shrink back to their normal size when they no longer
+fit and rows use minimum heights, so no text is cut even at Very large.
 The sidebar footer shows the active buttons for the
 current page (`A: select · B: back` and `L/R: sections · Y: search · +: menu`).
 

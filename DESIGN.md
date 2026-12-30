@@ -40,9 +40,46 @@ with a coloured state pill and a Refresh players footer), the Screenshots page
 (blue accent cards with 176x99 thumbnails, View / Delete buttons, a gold-strip
 preview card with a 420x236 image and Close preview, Capture screenshot and
 Refresh in the footer) and the Local API / API address rows in Settings
-(teal accent, On/Off label).
-A solid, console-grade dark UI with the Fortnite identity (Burbank display face,
-gold PLAY button, emblem).
+(teal accent, On/Off label). Version 1.2.0 adds the **Daylight** light theme
+(same Graphite layout, light surfaces, dark ink, dark wordmark), three text
+sizes (Normal, Large, Very large) for TV readability, the Backup and restore
+page (amber accent, header card with Export backup / Refresh list, dated backup
+cards with Restore buttons and a Newer pill for backups from a future version)
+and the three-line first-run welcome card with Skip and Continue.
+A solid, console-grade UI with the Fortnite identity (Burbank display face,
+gold PLAY button, emblem), dark by default with a light variant.
+
+## Themes and text sizes (v1.2.0)
+
+Two complete palettes share the same tokens (globals in `vk`, switched by
+`vk::setLightTheme()` before any view is built, plus `PaintColors` for the
+custom painters). A change in Settings saves `config.ini`, switches the palette
+and Aurore's theme variant (dialogs follow), then rebuilds the UI in place.
+
+| Role | Dark (Graphite) | Light (Daylight) |
+|---|---|---|
+| Base ground `kBase` | `#0A0E14` | `#F4F7FB` |
+| Rail `kRail` | `#0C1118` | `#EAF0F7` |
+| Panel `kPanel` / `kPanelHi` | `#131B26` / `#1A2433` | `#FFFFFF` / `#F0F4FA` |
+| Hairline `kLine` / `kLineSoft` | `#2A3A50` / `#1E2B3C` | `#C9D5E4` / `#DFE6F0` |
+| Ink `kInk` / `kInkSoft` / `kInkMuted` | `#F2F6FB` / `#C3CDDB` / `#8E9DB2` | `#0E1726` / `#3A485C` / `#5F6E84` |
+| Selection `kAccent` / `kIce` | `#3E8EFF` / `#4C9AFF` | `#2563EB` / `#1B6FD6` |
+| State `kTeal` / `kAmber` / `kCoral` | `#3DD68C` / `#F0B03C` / `#F06A6A` | `#0B8A58` / `#A85E07` / `#C0363A` |
+| Gold `kGold` / `kGoldHi` | `#FFD43B` / `#FFE27A` | `#A8670E` / `#C4831A` |
+| Other `kIris` / `kViolet` / `kShop` | `#6E8BD6` / `#9B8CFF` / `#FF9A5C` | `#4058A6` / `#6846C8` / `#B8541E` |
+| Wordmark | `alkuone_wordmark.png` (white) | `alkuone_wordmark_dark.png` (dark ink) |
+
+Primary buttons keep the brand gold with dark ink in both themes; custom
+painters (backdrop, panel, sidebar, focus ring, rounded images, aurora button,
+pills, spinner) read their surfaces from `PaintColors` so both themes keep the
+same depth and hierarchy.
+
+Three text sizes (`text_size=normal|large|xlarge`, i.e. 1.0x / 1.25x / 1.5x)
+use Aurore's text scale (`Application::setTextScale`). Single-line labels
+(`makeLabel(..., true)`, `makeTitle`, `makeDisplay`) enable shrink-to-fit back
+to their base size, so a long line shortens instead of being ellipsized; text
+rows use minimum heights with vertical padding instead of fixed heights, and the
+Settings page scrolls, so nothing is cut at Very large.
 
 ## Direction
 
@@ -221,10 +258,24 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
 5. **Info** — emblem, wordmark, by static270, version, GPLv3 pill, short about
    panel (plain text, no marketing copy), bottom row with What's new, Diagnostics
    and Back to Play.
-6. **Settings** — 11 rows fitted for 720 px (46 px rows): Account type, Epic
-   Games account, Fortnite version, Internal files, Install folder (opens
-   Patches & proxy), Server address, Local profile, Password, Reduced motion
-   (On/Off), Fastest backend (On/Off), OTA update.
+6. **Settings** — 17 rows in a scrolling column (46 px minimum, they grow
+   with the text size): Account type, Epic Games account, Fortnite version,
+   Internal files, Install folder (opens Patches & proxy), Server address, Local
+   profile, Password, Reduced motion (On/Off), Navigation sounds (On/Off),
+   Local API (On/Off), API address, Theme (Dark/Light), Text size (Normal/Large/
+   Very large), Backup and restore (opens the backup page), Fastest backend
+   (On/Off), OTA update.
+6b. **Backup and restore** (not in the rail; B returns to Settings) — amber
+   accent header panel (save icon, status line, **Export backup** and **Refresh
+   list** buttons), **SAVED BACKUPS ON THE SD CARD** list with the count and
+   total size, one card per backup (date, Alkuone version, profiles / cache / key
+   art counts, size, **Restore** button; backups from a newer version show an
+   amber strip, a **Newer** pill and a refusal message on Restore) and a Back
+   button. Empty state card when no backup exists yet.
+6c. **Welcome** (overlay card on a fresh install, shown once) — kicker WELCOME,
+   title "Welcome to Alkuone", three icon lines (what the app does, account
+   choices, files stay on the SD card), **Skip** and **Continue** buttons
+   (Continue focused by default).
 7. **Game options** — Fortnite version / patches, custom launch arguments, reset
    patches, back.
 8. **Patches & proxy** — five status rows with pills, install button, note.
@@ -320,8 +371,12 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
 - `assets/keyart/*.jpg`, `assets/keyart/bg/*.jpg`, `assets/keyart/sources.json`:
   official key art masters and their Fandom sources, served to the console over
   GitHub raw but never packed into the NRO.
-- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its 18 pages,
+- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its 26 pages,
   quick menu, busy watchdog and network guards.
+- `source/backup.hpp` / `backup.cpp`: dated single-file backup
+  (`alkuone-backup-YYYYMMDD-HHMMSS.alb` in `sdmc:/switch/Alkuone/backup/`),
+  header with app version and file list, list, restore with path whitelist and
+  numeric version check (newer-version backups refused).
 - `source/ota.hpp` / `ota.cpp`: GitHub release check and verified atomic NRO
   install. `source/whatsnew.hpp` / `whatsnew.cpp`: notes of the installed
   version shown on the What's new page.
@@ -329,5 +384,6 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
   memory) written to `alkuone.log`.
 - `resources/img/backdrops/*.jpg`: blurred lobby key art (7 selectable lobbies).
 - `resources/font/BurbankBigCondensedBold.otf`: display face.
-- `resources/img/alkuone_mark.png`, `alkuone_wordmark.png`, `icon.jpg`: emblem,
-  wordmark, NRO icon.
+- `resources/img/alkuone_mark.png`, `alkuone_wordmark.png`,
+  `alkuone_wordmark_dark.png`, `icon.jpg`: emblem, dark-theme wordmark,
+  light-theme wordmark, NRO icon.

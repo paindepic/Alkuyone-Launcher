@@ -199,6 +199,18 @@ bool Config::load() {
             }
         } else if (key == "reduce_motion") {
             reduceMotion = parseBool(value);
+        } else if (key == "theme") {
+            std::string t = toLower(value);
+            if (t == "dark" || t == "light") {
+                theme = t;
+            }
+        } else if (key == "text_size") {
+            std::string t = toLower(value);
+            if (t == "normal" || t == "large" || t == "xlarge") {
+                textSize = t;
+            }
+        } else if (key == "welcome_seen") {
+            welcomeSeen = parseBool(value);
         } else if (key == "lobby") {
             if (!value.empty()) {
                 // Migrate the old Alcyone file name to Alkuone.
@@ -297,6 +309,12 @@ bool Config::save() const {
     text += "# Local API exposed on the LAN by the console (Settings > Local API).\n";
     text += "local_api_enabled=" + std::string(localApiEnabled ? "true" : "false") + "\n";
     text += "local_api_port=" + std::to_string(localApiPort) + "\n";
+    text += "# Theme: dark (Graphite) or light (Daylight).\n";
+    text += "theme=" + theme + "\n";
+    text += "# Text size for TV readability: normal, large or xlarge.\n";
+    text += "text_size=" + textSize + "\n";
+    text += "# First-run welcome page passed (shown once).\n";
+    text += "welcome_seen=" + std::string(welcomeSeen ? "true" : "false") + "\n";
     return writeFile(kConfigPath, text);
 }
 

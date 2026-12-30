@@ -48,6 +48,19 @@ CheckResult make(std::string code, std::string title, bool ok, std::string detai
     return r;
 }
 
+// A network check that could not run (offline, Epic mode, no backend). Not a
+// failure: the rest of the self check still runs and the summary counts it
+// apart.
+CheckResult makeSkipped(std::string code, std::string title, std::string detail) {
+    CheckResult r;
+    r.code = std::move(code);
+    r.title = std::move(title);
+    r.ok = false;
+    r.skipped = true;
+    r.detail = std::move(detail);
+    return r;
+}
+
 const char* kBackendAction = "Start the backend on the PC, check the address in Backend (PC IP and port), then run the check again.";
 
 std::string backendFailAction(long status) {
@@ -128,37 +141,32 @@ std::vector<CheckResult> runAll(const Config& cfg) {
         { "Locker", mcpPaths::kLocker },
         { "Game servers", mcpPaths::kGameServers },
     };
-    auto contractRow = [&](const RouteRow& row, bool ok, const std::string& detail, const std::string& action) {
-        const std::string code = ok ? std::string("E-NET-08") : netErrorCode(detail, 0);
-        out.push_back(make(code, std::string(row.title) + " (GET " + row.path + ")", ok, detail,
-                           action.empty() ? std::string(kBackendAction) : action));
-    };
+    auto routeTitle = [&](const RouteRow& row) { return std::string(row.title) + " (GET " + row.path + ")"; };
 
     if (epic) {
         for (const auto& row : routes) {
-            out.push_back(make("E-NET-01", std::string(row.title) + " (GET " + row.path + ")", false,
-                               "Not used: Epic Games account mode",
-                               "Switch to Local account on the Play page to check the local backend."));
+            out.push_back(makeSkipped("E-NET-01", routeTitle(row), "Skipped · Epic Games account mode"));
         }
     } else if (!online) {
         for (const auto& row : routes) {
-            out.push_back(make("E-NET-01", std::string(row.title) + " (GET " + row.path + ")", false,
-                               "Offline · endpoint " + epText,
-                               "Connect the Switch to Wi-Fi, start the backend on the PC, then run the check again."));
+            out.push_back(makeSkipped("E-NET-01", routeTitle(row), "Skipped · offline · endpoint " + epText));
         }
     } else {
         {
             const McpClient client(ep, 4);
+            bool backendReachable = false;
 
-            // Health.
+            // Health first: with no answer the other routes are skipped, not
+            // failed (the self check works without a backend running).
             {
                 const McpClient::Result r = client.get(mcpPaths::kHealth);
                 const std::string url = client.baseUrl() + mcpPaths::kHealth;
                 if (r.ok) {
-                    contractRow(routes[0], true,
-                                "GET " + url + " → HTTP " + std::to_string(r.httpStatus) + " · " +
-                                    std::to_string(r.latencyMs) + " ms",
-                                "");
+                    backendReachable = true;
+                    out.push_back(make("E-NET-08", routeTitle(routes[0]), true,
+                                       "GET " + url + " → HTTP " + std::to_string(r.httpStatus) + " · " +
+                                           std::to_string(r.latencyMs) + " ms",
+                                       ""));
                 } else {
                     std::string detail = "GET " + url + " → " +
                                          (r.httpStatus > 0 ? ("HTTP " + std::to_string(r.httpStatus))
@@ -166,12 +174,23 @@ std::vector<CheckResult> runAll(const Config& cfg) {
                     if (!r.error.empty()) {
                         detail += " · " + r.error;
                     }
-                    out.push_back(make(netErrorCode(r.error, r.httpStatus), std::string(routes[0].title) + " (GET " +
-                                                                                   routes[0].path + ")",
-                                       false, detail, backendFailAction(r.httpStatus)));
+                    if (r.httpStatus == 0) {
+                        out.push_back(makeSkipped(netErrorCode(r.error, 0), routeTitle(routes[0]),
+                                                  "Skipped · no backend at " + epText + " · " + detail));
+                    } else {
+                        backendReachable = true;
+                        out.push_back(make(netErrorCode(r.error, r.httpStatus), routeTitle(routes[0]), false, detail,
+                                           backendFailAction(r.httpStatus)));
+                    }
                 }
             }
 
+            if (!backendReachable) {
+                for (int i = 1; i < 5; ++i) {
+                    out.push_back(makeSkipped("E-NET-01", routeTitle(routes[i]),
+                                              "Skipped · no backend at " + epText));
+                }
+            } else {
             // Shop catalog.
             {
                 const ShopCatalog cat = mcpShopCatalog(cfg);
@@ -239,6 +258,7 @@ std::vector<CheckResult> runAll(const Config& cfg) {
                                        kBackendAction));
                 }
             }
+            }
         }
     }
 
@@ -289,12 +309,17 @@ std::vector<CheckResult> runAll(const Config& cfg) {
         std::string detail;
         std::string action = "Check the repository name in Settings > OTA update and the Wi-Fi connection, then run the check again.";
         bool ok = false;
-        if (repo.empty() || !isValidOtaRepo(repo)) {
-            detail = repo.empty() ? "No update repository configured" : ("Invalid repository: " + repo);
+        if (repo.empty()) {
+            out.push_back(makeSkipped("E-OTA-01", "GitHub update source", "Skipped · no update repository configured"));
+            detail.clear();
+            action.clear();
+        } else if (!isValidOtaRepo(repo)) {
+            detail = "Invalid repository: " + repo;
             action = "Set owner/repo in Settings > OTA update (default: paindepic/Alkuyone-Launcher).";
         } else if (!online) {
-            detail = "Offline · cannot reach api.github.com";
-            action = "Connect the Switch to Wi-Fi, then run the check again.";
+            out.push_back(makeSkipped("E-OTA-01", "GitHub update source", "Skipped · offline · cannot reach api.github.com"));
+            detail.clear();
+            action.clear();
         } else {
             const std::string url = "https://api.github.com/repos/" + repo + "/releases?per_page=1";
             const HttpResponse res = httpRequest("GET", url, { "Accept: application/vnd.github+json" }, {}, 64 * 1024, 10);
@@ -312,7 +337,9 @@ std::vector<CheckResult> runAll(const Config& cfg) {
                                         : (res.error.empty() ? std::string("No answer from GitHub") : res.error);
             }
         }
-        out.push_back(make("E-OTA-01", "GitHub update source", ok, detail, action));
+        if (!detail.empty()) {
+            out.push_back(make("E-OTA-01", "GitHub update source", ok, detail, action));
+        }
     }
 
     // 11. Minimum free space.

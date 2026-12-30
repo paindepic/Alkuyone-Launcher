@@ -49,7 +49,14 @@ with GET /api/status and starts a game with POST /api/launch; when disabled,
 every request answers HTTP 403 with a clear message. A Players online page
 lists the backend players with name and state and a Refresh button, and a
 Screenshot gallery captures the current screen to the SD card, shows a
-preview and deletes captures with confirmation. The interface is English-only.
+preview and deletes captures with confirmation. Settings offers two themes
+(Graphite dark and Daylight light) and three text sizes (Normal, Large, Very
+large) saved in config.ini and applied at startup without a flash; a Backup and
+restore page exports config, profiles and caches in one dated file on the SD
+card, lists backups and restores one after a confirmation that names what is
+replaced, refusing a backup from a newer version; a short welcome page with
+Skip shows once on a fresh install; Self check marks network checks SKIPPED
+instead of FAIL when no backend is reachable. The interface is English-only.
 
 **For whom.** Players with a Switch running Atmosphère (offline emuMMC
 preferred) and a PC that hosts the Reboot server. The console is plugged into
@@ -68,7 +75,7 @@ colour-coded status strip, recent activity), Servers and Backend (local account
 only; game servers and backend slots/MCP tools), Shop (local account only;
 catalog, V-Bucks, purchases, locker), Backend setup (local account only; 3
 steps, exact Switch address, live test, Use this backend), Logs, Info, Settings
-(with Reduced motion), Game options, Patches & proxy, OTA update (release notes,
+(with Theme, Text size, Backup and restore, Reduced motion), Game options, Patches & proxy, OTA update (release notes,
 Update available dialog, Restart), Profile, Epic Games account (sign-in link,
 code and QR code), Fortnite version (season cards with key art and version
 chips marked Installed / Latest with their approximate size), plus a

@@ -2,6 +2,43 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 1.2.0
+
+- **Themes** (Settings > Theme, `theme=dark|light`): **Graphite** dark and
+  **Daylight** light. The light theme keeps the same layout, the same section
+  accents and the same gold primary buttons on light surfaces, with a dark
+  wordmark; Aurore dialogs follow the theme too (`setThemeVariant`). The choice
+  is saved in `config.ini`, applied at startup before the first view exists
+  (no flash of another theme) and a change in Settings rebuilds the current
+  page in place.
+- **Text sizes** (Settings > Text size, `text_size=normal|large|xlarge`):
+  **Normal**, **Large** (1.25x) and **Very large** (1.5x) for reading on a TV.
+  Single-line labels shrink back to their normal size instead of being cut or
+  ellipsized, rows use minimum heights and grow with the text, and the Settings
+  page and sidebar hints adapt so nothing is clipped.
+- **Backup and restore** (Settings > Backup and restore, quick menu, search):
+  **Export backup** writes the configuration, the profiles and the caches in
+  one dated file `sdmc:/switch/Alkuone/backup/alkuone-backup-YYYYMMDD-HHMMSS.alb`
+  (config.ini, profiles.json, `cache/*.json`, `data/images/*.jpg`). The file
+  notes the Alkuone version, profiles, cache and key art counts and the size of
+  every entry; the page lists every backup on the SD card (newest first).
+  **Restore** asks for confirmation with the exact list of what will be
+  replaced, then restores config, profiles and caches and reloads the launcher
+  (theme, text size, profiles and caches) without a restart. A backup made by a
+  newer Alkuone version is refused with a clear message. Export and restore run
+  on a worker thread.
+- **Safer first start**: on a fresh install a short welcome page shows in three
+  lines what Alkuone does, with **Continue** and **Skip**, before the account
+  choice. Passing it stores `welcome_seen=true` and the page never comes back;
+  existing installs skip it.
+- **Quality**: Self check works without a backend: network checks that cannot
+  run (backend unreachable, Epic mode, offline, no OTA repository) are marked
+  **SKIPPED** instead of FAIL, the summary reads `N OK · M FAIL · K SKIPPED`
+  and only a real FAIL opens Repair. The Key art page reads its cache on a
+  worker thread, the Diagnostics export writes on a worker thread and the
+  Diagnostics page counts key art without re-reading every JPEG, so no screen
+  blocks for more than 200 ms. No TODO, no dead code, docs updated.
+
 ## 1.1.0
 
 - **Local API on the LAN** (Settings > Local API, `local_api_enabled`,

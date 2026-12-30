@@ -12,6 +12,7 @@
 // pad alone; B never leads to a dead end.
 
 #include "artwork.hpp"
+#include "backup.hpp"
 #include "backend.hpp"
 #include "config.hpp"
 #include "epic.hpp"
@@ -43,7 +44,7 @@ class AlkuoneActivity : public aurore::Activity {
 
   private:
     static constexpr int kNavCount  = 7;
-    static constexpr int kPageCount = 25;
+    static constexpr int kPageCount = 26;
     enum Page {
         PAGE_PLAY = 0,
         PAGE_SERVERS,
@@ -70,6 +71,7 @@ class AlkuoneActivity : public aurore::Activity {
         PAGE_BOTPRESETS,
         PAGE_PLAYERS,
         PAGE_GALLERY,
+        PAGE_BACKUP,
     };
 
     aurore::Box* buildMainLayout();
@@ -103,7 +105,16 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* buildBotPresetsPage();
     aurore::Box* buildPlayersPage();
     aurore::Box* buildGalleryPage();
+    aurore::Box* buildBackupPage();
+    aurore::Box* buildWelcome();
     aurore::Box* buildWizard();
+    void buildUi();
+    void registerRootActions();
+    void rebuildUi();
+    void finishWelcome();
+    void applyDisplayPrefs();
+    void cycleTheme();
+    void cycleTextSize();
 
     aurore::Box* makeServerCard(const BackendInfo& info, bool forBackendPage);
     aurore::Box* makeSlotCard(int index);
@@ -147,6 +158,12 @@ class AlkuoneActivity : public aurore::Activity {
     void refreshBotPresetsPage();
     void refreshPlayersPage();
     void refreshGalleryPage();
+    void refreshBackupPage();
+    void startBackupExport();
+    void confirmRestoreBackup(const backup::BackupInfo& info);
+    void restoreBackupNow(const backup::BackupInfo& info);
+    void reloadAfterRestore();
+    std::string backupContentsText(const backup::BackupInfo& info) const;
     void refreshWizard();
     void openSelfCheck();
     void openRepair();
@@ -700,6 +717,32 @@ class AlkuoneActivity : public aurore::Activity {
     std::string localApiSig_;
     std::atomic<bool> launchRunningFlag_{ false };
     std::atomic<bool> profileLockedFlag_{ false };
+
+    // Theme and text size (v1.2.0)
+    aurore::Label* cfgTheme_ = nullptr;
+    aurore::Label* cfgText_ = nullptr;
+
+    // First-run welcome page (v1.2.0)
+    aurore::Box* welcomeBox_ = nullptr;
+    bool welcomeVisible_ = false;
+    vk::AuroraButton* welcomeContinueBtn_ = nullptr;
+
+    // Backup and restore page (v1.2.0)
+    std::vector<backup::BackupInfo> backups_;
+    bool backupBusy_ = false;
+    std::string backupNotice_;
+    std::string backupSig_ = "\x01";
+    aurore::Label* backupStatus_ = nullptr;
+    aurore::Label* backupCount_ = nullptr;
+    aurore::Box* backupList_ = nullptr;
+    vk::AuroraButton* backupExportBtn_ = nullptr;
+    vk::AuroraButton* backupRefreshBtn_ = nullptr;
+    bool diagExportBusy_ = false;
+
+    // Key art cache stats, read on a worker when the Key art page opens (v1.2.0)
+    ArtworkStats keyartStats_{};
+    bool keyartStatsValid_ = false;
+    bool keyartStatsBusy_ = false;
 
     // Version picker page
     aurore::Box* versionsList_ = nullptr;

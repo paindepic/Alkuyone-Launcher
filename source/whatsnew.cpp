@@ -4,10 +4,10 @@ namespace alkuone::whatsnew {
 
 const std::vector<std::string>& currentNotes() {
     static const std::vector<std::string> notes = {
-        "Local API: the console exposes a small HTTP API on the local network (Settings > Local API, address and on/off switch shown in Settings). Another device on the same Wi-Fi reads the console state with GET /api/status (version, active profile, game server state, V-Bucks balance, shop catalog) and starts a game with POST /api/launch. When the Local API is off, every request answers HTTP 403 with a clear message that says how to turn it on.",
-        "Players & friends: a new page lists the players online on the backend with their name, state (online, in lobby, in match, away) and level, with a Refresh players button and clean empty states when the backend route is missing or the console is offline.",
-        "Screenshot gallery: Capture screenshot takes a picture of the current screen and saves it as a JPEG on the SD card (sdmc:/switch/Alkuone/screenshots). The gallery shows thumbnails and a large preview, and deletes a capture only after confirmation.",
-        "Finishing: same Graphite style on the new pages, English text checked, no TODO, README with the full API contract (backend routes and the new console Local API), CHANGELOG and docs updated.",
+        "Themes and text sizes: Settings has a Theme row (Graphite dark or Daylight light) and a Text size row (Normal, Large, Very large for reading on a TV). The choice is saved in config.ini and applied at startup before the first frame, without a flash of the other theme. Every page, dialog and custom panel follows the active theme, including the wordmark.",
+        "Backup and restore: a new Backup and restore page (Settings, quick menu, search) exports config.ini, profiles.json and the caches in one dated file in sdmc:/switch/Alkuone/backup/ and lists every backup on the SD card. Restore asks for confirmation with the exact list of what is replaced, notes the Alkuone version in the file, and refuses a backup made by a newer version with a clear message. Export and restore run on a worker thread.",
+        "Safer first start: a short welcome page shows in three lines what Alkuone does, with a Skip button, before the existing account wizard. The page is shown once and never comes back after Continue or Skip.",
+        "Quality: Self check now works without a backend: network checks that cannot run (backend unreachable, Epic mode, offline, missing repository) are marked SKIPPED instead of FAIL, and only a real FAIL opens Repair. The Key art page reads its cache on a worker thread and rows grow with the text size so nothing is cut, even at Very large.",
     };
     return notes;
 }
