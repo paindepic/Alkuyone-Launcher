@@ -3,6 +3,7 @@
 #include "version.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cstdio>
 #include <curl/curl.h>
@@ -53,7 +54,63 @@ void setCommon(CURL* c, const std::string& url) {
     curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
 }
 
+std::string lowerCopy(std::string s) {
+    for (char& c : s) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return s;
+}
+
 } // namespace
+
+std::string shortNetError(const std::string& raw, long status) {
+    if (status == 401 || status == 403) {
+        return "API key refused";
+    }
+    if (status == 404) {
+        return "Not available on this backend (HTTP 404)";
+    }
+    if (status == 429) {
+        return "Backend busy, try again later (HTTP 429)";
+    }
+    if (status >= 500 && status <= 599) {
+        return "Backend error (HTTP " + std::to_string(status) + ")";
+    }
+    const std::string low = lowerCopy(raw);
+    if (low.empty()) {
+        return status > 0 ? ("HTTP " + std::to_string(status)) : std::string("Network unavailable");
+    }
+    if (low.find("resolve") != std::string::npos) {
+        return "Server not found (DNS)";
+    }
+    if (low.find("timed out") != std::string::npos || low.find("timeout") != std::string::npos) {
+        return "Server not responding (timeout)";
+    }
+    if (low.find("refused") != std::string::npos) {
+        return "Connection refused (backend off or wrong port)";
+    }
+    if (low.find("ssl") != std::string::npos || low.find("certificate") != std::string::npos) {
+        return "TLS certificate refused";
+    }
+    if (low.find("unreachable") != std::string::npos || low.find("network") != std::string::npos ||
+        low.find("init failed") != std::string::npos) {
+        return "Network unavailable";
+    }
+    if (status > 0) {
+        return "HTTP " + std::to_string(status);
+    }
+    std::string shortMsg;
+    for (char c : raw) {
+        if (c != '\r' && c != '\n') {
+            shortMsg += c;
+        }
+        if (shortMsg.size() >= 72) {
+            shortMsg += "...";
+            break;
+        }
+    }
+    return shortMsg.empty() ? std::string("Request failed") : shortMsg;
+}
 
 bool httpInit() {
     return curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
@@ -69,7 +126,7 @@ HttpResponse httpRequest(const std::string& method, const std::string& url,
     HttpResponse res;
     CURL* c = curl_easy_init();
     if (!c) {
-        res.error = "curl: init failed";
+        res.error = "Network unavailable";
         return res;
     }
     char errBuf[CURL_ERROR_SIZE] = {};
@@ -112,15 +169,15 @@ HttpResponse httpRequest(const std::string& method, const std::string& url,
     if (rc == CURLE_OK) {
         if (res.body.size() > maxBytes) {
             res.ok = false;
-            res.error = "response too large";
+            res.error = "Response too large";
         } else if (res.status < 200 || res.status >= 300) {
             res.ok = false;
-            res.error = "HTTP " + std::to_string(res.status);
+            res.error = shortNetError("", res.status);
         } else {
             res.ok = true;
         }
     } else {
-        res.error = errBuf[0] ? errBuf : curl_easy_strerror(rc);
+        res.error = shortNetError(errBuf[0] ? errBuf : curl_easy_strerror(rc), res.status);
     }
     if (headerList != nullptr) {
         curl_slist_free_all(headerList);
@@ -138,13 +195,13 @@ DownloadResult httpDownload(const std::string& url, const std::string& destPath,
     DownloadResult res;
     CURL* c = curl_easy_init();
     if (!c) {
-        res.error = "curl: init failed";
+        res.error = "Network unavailable";
         return res;
     }
     FILE* f = std::fopen(destPath.c_str(), "wb");
     if (!f) {
         curl_easy_cleanup(c);
-        res.error = "cannot write " + destPath;
+        res.error = "Cannot write on the SD card";
         return res;
     }
     char errBuf[CURL_ERROR_SIZE] = {};
@@ -172,11 +229,11 @@ DownloadResult httpDownload(const std::string& url, const std::string& destPath,
         res.ok = true;
     } else {
         if (rc != CURLE_OK) {
-            res.error = errBuf[0] ? errBuf : curl_easy_strerror(rc);
+            res.error = shortNetError(errBuf[0] ? errBuf : curl_easy_strerror(rc), res.status);
         } else if (!closeOk) {
-            res.error = "write error on the SD card";
+            res.error = "Write error on the SD card";
         } else {
-            res.error = "HTTP " + std::to_string(res.status);
+            res.error = shortNetError("", res.status);
         }
         std::remove(destPath.c_str());
     }

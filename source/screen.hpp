@@ -8,7 +8,8 @@
 // Epic (official servers device auth) and a quick-search page.
 //
 // Controller shortcuts: A select, B back, X context action, Y quick search,
-// L/R previous/next section.
+// + quick menu, L/R previous/next section. Every screen is usable with the
+// pad alone; B never leads to a dead end.
 
 #include "artwork.hpp"
 #include "backend.hpp"
@@ -21,6 +22,7 @@
 #include "views.hpp"
 
 #include <aurore.hpp>
+#include <chrono>
 #include <string>
 #include <utility>
 #include <vector>
@@ -72,6 +74,7 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* buildProfilePage();
     aurore::Box* buildEpicPage();
     aurore::Box* buildVersionsPage();
+    void populateVersionsPage();
     aurore::Box* buildSearchPage();
 
     aurore::Box* makeServerCard(const BackendInfo& info, bool forBackendPage);
@@ -107,9 +110,10 @@ class AlkuoneActivity : public aurore::Activity {
     void refreshVersionsPage();
     void refreshSearchPage();
 
-    // Quick search & controller navigation.
+    // Quick search, quick menu (+) & controller navigation.
     void search();
     void openQuickSearch();
+    void openQuickMenu();
     void runQuickAction(int action);
     void contextAction();
     void cycleSection(int delta);
@@ -152,6 +156,9 @@ class AlkuoneActivity : public aurore::Activity {
     void startOtaCheck(bool manual);
     void startOtaInstall();
     void restartApp();
+
+    // v0.5.0 robustness: no network action may leave a spinner running.
+    void watchdogBusy();
 
     // v0.5.0 visuals: shared frame clock, page transition, key art scene,
     // SD-card artwork download and reduced motion.
@@ -293,6 +300,9 @@ class AlkuoneActivity : public aurore::Activity {
     bool artworkTried_ = false;
     aurore::VoidEvent::Subscription tickSub_{};
     bool tickSubscribed_ = false;
+    std::chrono::steady_clock::time_point netBusySince_{};
+    int lastSmallKeyartCount_ = 0;
+    bool loggedPlayHero_ = false;
     aurore::Label* stripServersVal_ = nullptr;
     aurore::Label* stripServersSub_ = nullptr;
     aurore::Label* stripBackendVal_ = nullptr;
@@ -383,6 +393,7 @@ class AlkuoneActivity : public aurore::Activity {
 
     // Version picker page
     aurore::Box* versionsList_ = nullptr;
+    bool versionsBuilt_ = false;
     aurore::Label* versionsCurrent_ = nullptr;
     std::vector<std::pair<std::string, vk::AuroraButton*>> versionButtons_;
 

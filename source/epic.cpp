@@ -1,6 +1,7 @@
 #include "epic.hpp"
 
 #include "fsutil.hpp"
+#include "http.hpp"
 #include "paths.hpp"
 #include "version.hpp"
 
@@ -42,7 +43,7 @@ EpicHttp epicRequest(const std::string& url, bool post, const std::string& postB
     EpicHttp res;
     CURL* c = curl_easy_init();
     if (!c) {
-        res.err = "curl: init failed";
+        res.err = "Network unavailable";
         return res;
     }
     char errBuf[CURL_ERROR_SIZE] = {};
@@ -132,9 +133,18 @@ std::string jsonString(const std::string& body, const std::string& key) {
 
 std::string statusError(const EpicHttp& r) {
     if (!r.transportOk) {
-        return "network: " + r.err;
+        return shortNetError(r.err);
     }
-    return "Epic HTTP " + std::to_string(r.status);
+    if (r.status == 401 || r.status == 403) {
+        return "Epic sign-in refused (HTTP " + std::to_string(r.status) + ")";
+    }
+    if (r.status == 429) {
+        return "Epic servers busy, try again later";
+    }
+    if (r.status >= 500) {
+        return "Epic servers unavailable (HTTP " + std::to_string(r.status) + ")";
+    }
+    return "Epic error (HTTP " + std::to_string(r.status) + ")";
 }
 
 std::string getClientCredentials(std::string& error) {

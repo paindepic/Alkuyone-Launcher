@@ -6,12 +6,16 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.4.1:
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.5.0 beta:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the **Graphite**
 style (solid dark panels with drop shadows, Fortnite titles in Burbank, gold PLAY
 button, Alkuone emblem, per-section colour accents), official Fortnite season key
 art per build downloaded once into the SD cache, 60 fps motion with a Reduced
-motion setting, English-only interface, controller shortcuts and quick search. The launcher is
+motion setting, English-only interface, controller shortcuts, quick search and a
+**+** quick menu on every screen. Network calls fail with one short English
+message and a next step; a clean offline mode keeps the launcher usable and local
+play works without Internet. On-device performance telemetry (startup, frame
+time, memory) is written to `alkuone.log`. The launcher is
 universal for local servers: saved backend slots with health checks, local game
 server detection and selection, a single MCP/API layer for every backend request,
 and a local Shop (catalog, V-Bucks balance, purchase, locker refresh).
@@ -43,8 +47,12 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 | Account type | First-run choice, Play page switch and Settings row: **Epic Games account** (current Fortnite, official servers) or **Local account** (local Reboot backend, any version). |
 | Epic account | QR code, link and code validated on epicgames.com from a phone or PC, persistent device auth in `epic_auth.txt`, fresh exchange code at each launch, `AUTH_TYPE=exchangecode` + `AuthClient`/`AuthSecret` in `UECommandLine.txt`. Epic mode removes the hosts redirection, SSL CA bypass and NIFM patch and hides the Servers and Backend tabs. |
 | Fortnite version / patches | Version picker in Play > Game options: "All versions (auto)" or one precise version (4.3.0 ... 40.40, 123 entries mapped to the official IPS build IDs). Selected version installs only its IPS files; all versions installs all 120 IPS files. |
-| Season key art | Official Fortnite key art for the 31 seasons of the version list (10.40 = Season X by default), never embedded in the NRO: downloaded once at first launch into `sdmc:/switch/Alkuone/data/images` as stable `<season>.jpg` (official 1600×900 key art) and `<season>.bg.jpg` (blurred 320×180 background), read from the SD card afterwards. `.failed` markers stop retries, the pass stops after 3 failed seasons in a row, offline launches skip it, and a tinted gradient replaces a missing image. Play hero and every build card show their blurred, darkened key art with the season title and crossfade between seasons. |
-| Motion | One shared frame clock (single clamped delta time, no sleeps): page slide + fade, card hover/focus lift, readable navigation focus, status strip and version pill pulse while a request runs, non-blocking top-bar spinner, animated toasts. **Reduced motion** in Settings cuts all of it (`reduce_motion=true` in `config.ini`). |
+| Season key art | Official Fortnite key art for the 31 seasons of the version list (10.40 = Season X by default), never embedded in the NRO: downloaded once at first launch into `sdmc:/switch/Alkuone/data/images` as stable `<season>.jpg` (official 1600×900 key art) and `<season>.bg.jpg` (blurred 320×180 background), read from the SD card afterwards. `.failed` markers stop retries, the pass stops after 3 failed seasons in a row, offline launches skip it, and a tinted gradient replaces a missing image. Lists, backgrounds and version cards use the small 320×180 image (230,400 B each in RAM, decoded lazily on first draw); the crisp 1600×900 key art (5,760,000 B) is loaded only for the Play hero and freed when another page opens. Cards show their key art darkened and faded to black under the season title, with a crossfade between seasons. |
+| Motion | One shared frame clock (single clamped delta time, no sleeps): page slide + fade, card hover/focus lift, readable navigation focus, status strip and version pill pulse while a request runs, non-blocking top-bar spinner, animated toasts. **Reduced motion** in Settings (or the **+** quick menu) cuts all of it (`reduce_motion=true` in `config.ini`): page transitions, card lift, key art crossfades, focus tweens snap and the spinner stays still. |
+| Network robustness | Every network failure becomes one short English sentence — `Server not found (DNS)`, `Server not responding (timeout)`, `Connection refused (backend off or wrong port)`, `API key refused`, `Backend error (HTTP 5xx)`, `No connection` — shown with a useful next step. Requests use bounded curl timeouts (connect ≤ 3 s, whole request 4–6 s; OTA aborts after 30 s without progress), always run in a worker thread, and a watchdog clears any stuck probe after 30 s and tells the user, so no spinner runs forever. |
+| Offline mode | With Wi-Fi off the launcher stays usable: local account pages open, patches install and PLAY still launches Fortnite; the Play page reads `Offline · ready to play` / `No Internet · local play still works`, the sidebar shows `Offline mode`, and network actions answer immediately with what to do (`Connect the Switch to Wi-Fi and try again`) instead of waiting on a request. Epic mode explains that it needs Internet and points to the local account for offline play. |
+| Quick menu (+) | **+** opens a controller sheet on every screen: Switch account type, Scan the network (local mode), Check for updates, Settings, Reduced motion switch, Restart Alkuone, Quit Alkuone. A runs, B closes. |
+| Performance telemetry | `PERF` lines in `sdmc:/switch/Alkuone/alkuone.log` (file only, not the Logs page): startup to first frame and to the interactive UI, frame interval windows (average / p95 / max over 300 rendered frames), and memory (heap + key art textures) at startup, when the Play hero key art is loaded, when it is released, and as the small key arts load. The Versions page (31 season cards, 123 version buttons) is built on first open and season key arts decode on first draw, keeping startup short. |
 | Backend & game server detection (Local account only) | Scans the /24 LAN, 127.0.0.1 and the configured IP on all common backend ports (3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 4000, 4567, 5050, 50000, 80, 443...) and game server ports (7777, 7778, 7779, 5595...). The configured IP is always probed on every candidate port even behind a firewall. The best backend is auto-selected and its real HTTP port/WS port saved; every HTTP backend found fills the backend slots. |
 | Backend slots | Add up to 16 slots (name, URL/IP or host, port, API key, notes). Switch active slot with Use, mark one with Set default, test health (online/offline, version, latency, MCP tool count), remove slots. Slots are saved in `config.ini`. Health checks run asynchronously, one slot at a time. |
 | Local game servers | LAN port detection (7777/7778/7779/5595) merged with `GET /api/game-servers` from the backend API: name, host:port, version, players/max, online state. Pick one as the local Play target (shown on the Play status strip). |
@@ -66,6 +74,8 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 /switch/Alkuone/Alkuone.nro          the application (NRO)
 /switch/Alkuone/config.ini           configuration (created on first launch)
 /switch/Alkuone/epic_auth.txt        Epic Games device auth account (created by the Epic login)
+/switch/Alkuone/data/images/         season key art cache (<season>.jpg, <season>.bg.jpg, .failed markers)
+/switch/Alkuone/alkuone.log          startup, PERF (startup / frames / memory) and operation log
 /switch/Alkuone/UECommandLine.orig   backup of the original command line
 /atmosphere/hosts/default.txt        "# >>> Alkuone" block added by the application
 /atmosphere/exefs_patches/alkuone_fortnite/                    Fortnite NSO patches
@@ -122,6 +132,13 @@ the Play page / in Settings). Open Servers or Backend and scan; the detected bac
    Fortnite patches were just installed, and press PLAY. Alkuone refreshes the exchange
    code and writes `UECommandLine.txt` at each launch. Servers, Backend and Shop are
    hidden in this mode.
+6. **Without Internet** the launcher starts normally in offline mode: local account,
+   patches and PLAY keep working; Play shows `Offline · ready to play` once the patches
+   are installed. OTA, shop, network scan and Epic sign-in show a short offline message.
+7. **Controller:** the sidebar footer always shows the active buttons. **A** selects,
+   **B** goes back (never a dead end), **X** runs the page action, **Y** opens quick
+   search, **L/R** change section and **+** opens the quick menu (account switch, network
+   scan, updates, Settings, Reduced motion, restart, quit).
 
 ## PC side: local Reboot server
 
@@ -165,9 +182,11 @@ The GitHub repository must contain:
 
 - the `main` branch, file `version`:
   ```
-  0.4.1
-  <sha256 of the release Alkuone.nro, 64 hex characters>
+  0.5.0
+  d9f3dc14777d1692024dd9926a61d84c2706ddbf3ca0181e2d5cff8a2e434563
   ```
+  (the second line is the SHA-256 of the release `Alkuone.nro`; update both
+  lines for every release).
 - a release with the asset `Alkuone.nro` (the most recent one is downloaded from
   `https://github.com/<ota_repo>/releases/latest/download/Alkuone.nro`).
 
@@ -202,16 +221,20 @@ primary actions (PLAY, Install, Sign in) and the active mode / tab / version;
 blue marks selection and focus. No glassmorphism, no translucent panels, no
 neon gradients, no emoji.
 
-**Controller shortcuts:** A select, B back, **L/R** previous/next section (focus
-lands on the page's main control and hidden sections are skipped), **X** context
-action (options, scan, filter, install, check update, sign in...), **Y** quick
-search. The quick search page lists every page and key action; type a keyword
-("backend", "patches", "ota", "shop", "epic", "account"...) and press A on a result to
-jump there or run the action. A on the sidebar search card or X on Settings
-opens the same search. In Epic Games account mode, local-only pages and actions
-(Servers, Backend, Shop, Scan the network, Test backend, Refresh shop) are
-filtered out. The sidebar
-footer shows the active buttons for the current page.
+**Controller shortcuts:** **+** quick menu (switch account type, scan the
+network, check for updates, Settings, Reduced motion, restart, quit), A select,
+B back (always returns; dialogs and the quick menu close with B), **L/R**
+previous/next section (focus lands on the page's main control and hidden
+sections are skipped), **X** context action (options, scan, filter, install,
+check update, sign in...), **Y** quick search. Every page opens with a focusable
+control (Info has an explicit Back to Play button, Settings/Profile/Game options
+land on their first row). The quick search page lists every page and key action;
+type a keyword ("backend", "patches", "ota", "shop", "epic", "account"...) and press
+A on a result to jump there or run the action. A on the sidebar search card or X
+on Settings opens the same search. In Epic Games account mode, local-only pages
+and actions (Servers, Backend, Shop, Scan the network, Test backend, Refresh
+shop) are filtered out. The sidebar footer shows the active buttons for the
+current page (`A: select · B: back` and `L/R: sections · Y: search · +: menu`).
 
 Navigation only refreshes the page being shown (logs, server cards, results,
 avatars and recent activity are rebuilt only when their data changes), and the LAN
@@ -228,6 +251,28 @@ seconds.
   Epic sign-in QR code: Cadran `QrView` (`QrView(url, 150)` rebuilt when the URL changes).
   Screens: `source/screen.cpp`. Blurred lobby backdrops: `resources/img/backdrops/`.
 - Text input: on-screen Aurore keyboard (no system keyboard).
+
+## Performance and telemetry
+
+The launcher writes `PERF` lines to `sdmc:/switch/Alkuone/alkuone.log` (file only,
+they do not appear in the Logs page):
+
+- `PERF startup first_frame_ms=<n>` — from `main()` to the first presented frame.
+- `PERF startup ui_interactive_ms=<n>` — from `main()` to the first run-loop tick
+  that can react to pad input (the interactive UI).
+- `PERF frames n=300 avg_ms=<n> p95_ms=<n> max_ms=<n> avg_fps=<n>` — frame
+  interval of 300 rendered frames (idle waits for input are not counted).
+- `PERF memory <tag> heap_used=<n> heap_arena=<n> keyart_small=<n> small_bytes=<n> large_bytes=<n> total_used=<n>` —
+  `newlib` heap (`mallinfo`), key art texture RAM and their sum. Tags: `startup`,
+  `play_keyart_large` (crisp Play hero loaded), `play_large_released` (freed when
+  leaving Play), `keyarts_small_cached` (each time the small cache grows while the
+  version list is open).
+
+Key art memory model: small 320×180 RGBA = 230,400 B per cached image (31 seasons
+= 7,142,400 B ≈ 6.81 MiB); crisp 1600×900 RGBA = 5,760,000 B ≈ 5.49 MiB for the
+single Play hero texture, held only while the Play page is open. `nvgDeleteImage` on
+the Play hero is safe at runtime: the deko3d NanoVG backend defers the GPU texture
+free to the next frame after its guard waits for the GPU.
 
 ## Build
 

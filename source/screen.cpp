@@ -3,6 +3,7 @@
 #include "fsutil.hpp"
 #include "launch.hpp"
 #include "paths.hpp"
+#include "perf.hpp"
 #include "version.hpp"
 
 #include <switch.h>
@@ -217,8 +218,12 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
         return false;
     });
 
-    // Controller shortcuts: Y opens the quick search, X runs the page's main
-    // action, L/R move between the six sidebar sections.
+    // Controller shortcuts: + opens the quick menu, Y opens the quick search,
+    // X runs the page's main action, L/R move between the sidebar sections.
+    root_->registerAction("Quick menu", a::BUTTON_START, [this](a::View*) {
+        openQuickMenu();
+        return true;
+    }, true);
     root_->registerAction("Quick search", a::BUTTON_Y, [this](a::View*) {
         if (!config_.profileCreated) {
             return false;
@@ -272,6 +277,7 @@ void AlkuoneActivity::willAppear(bool resetState) {
     addLog(LogSource::LAUNCHER, "Showing home screen");
     refreshAll();
     addLog(LogSource::LAUNCHER, "Data refreshed");
+    perf::logMemory("startup");
     startArtworkDownload();
     if (config_.autoUpdateCheck && !trim(config_.otaRepo).empty() && isValidOtaRepo(config_.otaRepo)) {
         startOtaCheck(false);
@@ -567,9 +573,13 @@ a::Box* AlkuoneActivity::buildSidebar() {
     netRow->addView(vk::makeLabel(std::string("v") + kAppVersion, 11.5f, vk::kInkMuted, true));
     bar->addView(netRow);
 
-    hintActionLabel_ = vk::makeLabel("A : select   B : back", 10.5f, vk::kInkMuted, true);
+    // Controller legend: readable on TV and handheld, same wording as the actions.
+    hintActionLabel_ = vk::makeLabel("A: select · B: back", 12.5f, vk::kInkSoft, true);
     bar->addView(hintActionLabel_);
-    bar->addView(vk::makeLabel("L/R : sections   Y : search   + : quit", 10.0f, vk::kInkMuted, true));
+    auto* hintKeys = vk::makeLabel("L/R: sections · Y: search · +: menu", 12.0f, vk::kInkMuted);
+    hintKeys->setMarginTop(2.0f);
+    hintKeys->setLineHeight(1.3f);
+    bar->addView(hintKeys);
     return bar;
 }
 
@@ -1360,6 +1370,13 @@ a::Box* AlkuoneActivity::buildInfoPage() {
     page->addView(body);
 
     page->addView(growSpacer());
+    auto* backBtn = new vk::AuroraButton("Back to Play", false, "chevron-left", 44.0f);
+    backBtn->setWidth(184.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_PLAY);
+        return true;
+    });
+    page->addView(backBtn);
     return page;
 }
 
@@ -1407,7 +1424,7 @@ a::Box* AlkuoneActivity::buildSettingsPage() {
             [this]() { showPage(PAGE_EPIC); });
     makeRow("download", vk::kAccent, "Fortnite version", "Switchable FortPatcher-NX patches", cfgVersion_, "", true,
             [this]() { showPage(PAGE_VERSIONS); });
-    makeRow("package", vk::kTeal, "Internal files", "Fortnite patches, SSL, NIFM, hosts and proxy", noVal,
+    makeRow("shield", vk::kTeal, "Internal files", "Fortnite patches, SSL, NIFM, hosts and proxy", noVal,
             nullptr, true, [this]() { showPage(PAGE_PATCHES); });
     makeRow("folder", vk::kAmber, "Install folder", "sdmc:/switch/Alkuone/config.ini", noVal,
             "Patches & proxy", true, [this]() { showPage(PAGE_PATCHES); });
@@ -1847,7 +1864,14 @@ a::Box* AlkuoneActivity::buildVersionsPage() {
     versionsList_->setGap(10.0f);
     scroll->setContentView(versionsList_);
     page->addView(scroll);
+    return page;
+}
 
+void AlkuoneActivity::populateVersionsPage() {
+    if (versionsBuilt_ || versionsList_ == nullptr) {
+        return;
+    }
+    versionsBuilt_ = true;
     versionButtons_.clear();
     auto addVersionBtn = [this](a::Box* target, const std::string& label, const std::string& value, float width) {
         auto* btn = new vk::AuroraButton(label, false, nullptr, 40.0f);
@@ -1935,7 +1959,6 @@ a::Box* AlkuoneActivity::buildVersionsPage() {
         versionsList_->addView(vk::makeLabel("Version list unavailable (romfs:/patches_versions.txt).", 13.0f,
                                              vk::kInkMuted, true));
     }
-    return page;
 }
 
 // ---------------------------------------------------------------------------
@@ -2001,7 +2024,7 @@ void AlkuoneActivity::refreshSearchPage() {
           "logs console activity history filter launcher backend patches", PAGE_LOGS, 0, false },
         { "Settings", "Account, IP address, password and updates", "settings",
           "settings configuration account password ota install folder", PAGE_SETTINGS, 0, false },
-        { "Game options", "Custom launch arguments and patch reset", "play",
+        { "Game options", "Custom launch arguments and patch reset", "gamepad",
           "options game arguments launch custom uecommandline reset", PAGE_PLAY_OPTIONS, 0, false },
         { "Patches & proxy", "FortPatcher-NX, TLS proxy, hosts and internal files", "shield",
           "patches proxy ssl nifm hosts ips fortpatcher internal files install", PAGE_PATCHES, 0, false },
@@ -2011,7 +2034,7 @@ void AlkuoneActivity::refreshSearchPage() {
           "profile avatar lobby name background", PAGE_PROFILE, 0, false },
         { "Epic Games account", "Sign in for the official Epic Games servers", "lock",
           "epic account device auth exchange code sign in official", PAGE_EPIC, 0, false },
-        { "Fortnite version", "Fortnite version and FortPatcher-NX patches", "package",
+        { "Fortnite version", "Fortnite version and FortPatcher-NX patches", "shield",
           "version fortnite patches fortpatcher select", PAGE_VERSIONS, 0, false },
         { "Info", "About Alkuone and credits", "info",
           "info about credits version license static270", PAGE_INFO, 0, false },
@@ -2177,6 +2200,12 @@ void AlkuoneActivity::showPage(int page) {
         page = PAGE_PLAY;
     }
     updateNavVisibility();
+    const int previousPage = page_;
+    if (previousPage == PAGE_PLAY && page != PAGE_PLAY && vk::keyartLargeLoaded()) {
+        // The crisp Play hero is only needed on Play: give its RAM back.
+        vk::releaseKeyartLarge();
+        perf::logMemory("play_large_released");
+    }
     page_ = page;
     pageAnim_ = vk::motionEnabled() ? 0.0f : 1.0f;
     for (int i = 0; i < kPageCount; ++i) {
@@ -2366,8 +2395,28 @@ void AlkuoneActivity::updateKeyartScene() {
 }
 
 void AlkuoneActivity::tickFrame() {
+    perf::noteInteractive();
+    perf::onFrame();
+    watchdogBusy();
     vk::beginFrame();
     vk::setBusy(anyBusy());
+
+    // v0.5.0 memory telemetry: crisp Play hero and the small key art cache.
+    if (page_ == PAGE_PLAY && vk::keyartLargeLoaded()) {
+        if (!loggedPlayHero_) {
+            loggedPlayHero_ = true;
+            perf::logMemory("play_keyart_large");
+        }
+    } else if (page_ == PAGE_VERSIONS) {
+        int smallCount = 0;
+        long long smallBytes = 0;
+        long long largeBytes = 0;
+        vk::keyartCacheStats(smallCount, smallBytes, largeBytes);
+        if (smallCount != lastSmallKeyartCount_) {
+            lastSmallKeyartCount_ = smallCount;
+            perf::logMemory("keyarts_small_cached");
+        }
+    }
 
     const bool motion = vk::motionEnabled();
     const bool pageWasAnimating = pageAnim_ < 1.0f;
@@ -2398,6 +2447,55 @@ void AlkuoneActivity::tickFrame() {
     if ((busy && motion) || pageWasAnimating || pageAnim_ < 1.0f || fadeBefore || fadeAfter) {
         a::Application::requestRedraw();
     }
+}
+
+void AlkuoneActivity::watchdogBusy() {
+    // Safety net for the network probes and page fetches: each one runs in a
+    // worker with short curl timeouts, and if a result never arrives the
+    // spinner is cleared here instead of turning forever.
+    using Clock = std::chrono::steady_clock;
+    bool netBusy = mcpBusy_ || gameServersBusy_ || shopBusy_ || shopPurchaseBusy_ || testBusy_;
+    for (bool checking : slotChecking_) {
+        netBusy = netBusy || checking;
+    }
+    if (!netBusy) {
+        netBusySince_ = Clock::time_point{};
+        return;
+    }
+    const Clock::time_point now = Clock::now();
+    if (netBusySince_.time_since_epoch().count() == 0) {
+        netBusySince_ = now;
+        return;
+    }
+    if (now - netBusySince_ < std::chrono::seconds(30)) {
+        return;
+    }
+    mcpBusy_ = false;
+    gameServersBusy_ = false;
+    gameServersFetched_ = true; // do not auto-retry from refreshActivePage
+    shopBusy_ = false;
+    shopPurchaseBusy_ = false;
+    testBusy_ = false;
+    for (size_t i = 0; i < slotChecking_.size(); ++i) {
+        slotChecking_[i] = false;
+    }
+    netBusySince_ = Clock::time_point{};
+    const std::string timeout = "Server not responding (timeout)";
+    if (!mcpOnline_ && mcpError_.empty()) {
+        mcpError_ = timeout;
+    }
+    if (gameServersError_.empty()) {
+        gameServersError_ = timeout;
+    }
+    if (!shopLoaded_) {
+        shopLoaded_ = true; // show the error state, not an endless auto-refresh
+        if (shopError_.empty()) {
+            shopError_ = timeout;
+        }
+    }
+    addLog(LogSource::BACKEND, "Network request timed out; busy state cleared");
+    refreshActivePage();
+    cu::refuse("Request timed out. Check the connection, then try again.");
 }
 
 void AlkuoneActivity::startArtworkDownload() {
@@ -2508,19 +2606,20 @@ void AlkuoneActivity::refreshProfilePage() {
 void AlkuoneActivity::refreshNetwork() {
     const bool online = netConnected();
     if (netPill_ != nullptr) {
-        netPill_->set(online ? "Online" : "Offline", online ? vk::kTeal : vk::kAmber);
+        netPill_->set(online ? "Online" : "Offline mode", online ? vk::kTeal : vk::kAmber);
     }
 }
 
 void AlkuoneActivity::refreshPlayPage() {
     const bool epic = isEpicMode(config_);
+    const bool online = netConnected();
     const bool epicLogged = epicAuth_.valid();
     const std::string epicName = epicAuth_.displayName.empty() ? std::string("Epic") : epicAuth_.displayName;
 
     const int artIdx = epic ? (artworkCount() - 1) : artworkIndexForVersion(config_.patchVersion);
     const ArtworkSeason& art = artworkAt(artIdx);
-    if (heroPanel_ != nullptr) {
-        heroPanel_->setKeyart(art.key, tintOf(art.tint));
+    if (heroPanel_ != nullptr && page_ == PAGE_PLAY) {
+        heroPanel_->setKeyart(art.key, tintOf(art.tint), true);
     }
     if (heroSeasonKicker_ != nullptr) {
         heroSeasonKicker_->setText(epic ? (std::string("CURRENT · ") + art.kicker) : std::string(art.kicker));
@@ -2570,6 +2669,10 @@ void AlkuoneActivity::refreshPlayPage() {
             } else {
                 playStatusPill_->set("Ready to play (Epic)", vk::kTeal);
             }
+        } else if (!online) {
+            // Clean offline state: local play stays available without Internet.
+            playStatusPill_->set(allInstalled_ ? "Offline · ready to play" : "Offline · patches required",
+                                 allInstalled_ ? vk::kTeal : vk::kAmber);
         } else {
             playStatusPill_->set(allInstalled_ ? "Ready to play" : "Patches required",
                                  allInstalled_ ? vk::kTeal : vk::kAmber);
@@ -2586,6 +2689,9 @@ void AlkuoneActivity::refreshPlayPage() {
             } else {
                 playStatusSub_->setText("Official Epic server · token renewed at launch");
             }
+        } else if (!online) {
+            playStatusSub_->setText(allInstalled_ ? "No Internet · local play still works"
+                                                  : "No Internet · install patches, then Play");
         } else {
             playStatusSub_->setText(allInstalled_ ? "Redirect active to " + config_.serverIp
                                                   : "Run Install patches & proxy");
@@ -2641,9 +2747,10 @@ void AlkuoneActivity::refreshPlayPage() {
                                     : (hasReport_ ? ((lastReport_.xmppOk && lastReport_.mcpOk) ? "OK" : "Partial") : "-"));
     }
     if (stripXmppSub_ != nullptr) {
-        stripXmppSub_->setText(epic ? "Epic Games"
-                                    : (hasReport_ ? (lastReport_.proxyReachable ? "TLS 443 proxy OK" : "Proxy 443 missing")
-                                                  : "Not tested"));
+        stripXmppSub_->setText(epic ? (online ? "Epic Games" : "No Internet")
+                                    : (!online ? "Offline · local play OK"
+                                               : (hasReport_ ? (lastReport_.proxyReachable ? "TLS 443 proxy OK" : "Proxy 443 missing")
+                                                             : "Not tested")));
     }
 
     if (recentLogsBox_ != nullptr) {
@@ -3277,7 +3384,7 @@ void AlkuoneActivity::refreshPatchesPage() {
     }
     if (installInfo_ != nullptr) {
         if (installBusy_) {
-            installInfo_->setText("Do not quit Alkuone during installation.");
+            installInfo_->setText("Do not close Alkuone during installation.");
             installInfo_->setTextColor(vk::kIce);
         } else if (allInstalled_) {
             installInfo_->setText(epic ? "Epic mode ready: Fortnite patches installed, redirects removed."
@@ -3359,6 +3466,11 @@ void AlkuoneActivity::refreshEpicPage() {
 }
 
 void AlkuoneActivity::refreshVersionsPage() {
+    // The 31 season cards and 123 version buttons are built on first open:
+    // nothing of the Versions page costs time at startup.
+    if (page_ == PAGE_VERSIONS && !versionsBuilt_) {
+        populateVersionsPage();
+    }
     if (versionsCurrent_ != nullptr) {
         versionsCurrent_->setText("Active version: " + selectedPatchLabel(config_) + " · " +
                                   std::to_string(availablePatchVersions().size()) + " FortPatcher-NX versions");
@@ -3661,6 +3773,59 @@ void AlkuoneActivity::openQuickSearch() {
     });
 }
 
+void AlkuoneActivity::openQuickMenu() {
+    if (root_ == nullptr) {
+        return;
+    }
+    const bool epic = isEpicMode(config_);
+    const std::string account = epic ? "Epic Games account" : "Local account";
+    std::vector<cu::Choice> choices;
+    if (config_.profileCreated) {
+        choices.emplace_back("Switch account type",
+                             [this, epic]() {
+                                 setPlayMode(epic ? "local" : "epic");
+                                 showPage(PAGE_PLAY);
+                                 focusLanding(PAGE_PLAY);
+                             },
+                             "globe", epic ? "Switch to local" : "Switch to Epic", "ACCOUNT");
+        if (!epic) {
+            choices.emplace_back("Scan the network",
+                                 [this]() {
+                                     showPage(PAGE_BACKEND);
+                                     startScanBackends();
+                                     focusLanding(PAGE_BACKEND);
+                                 },
+                                 "server", "Backends & servers", "ACCOUNT");
+        }
+        choices.emplace_back("Check for updates",
+                             [this]() {
+                                 showPage(PAGE_OTA);
+                                 startOtaCheck(true);
+                                 focusLanding(PAGE_OTA);
+                             },
+                             "download", "", "SYSTEM");
+        choices.emplace_back("Settings",
+                             [this]() {
+                                 showPage(PAGE_SETTINGS);
+                                 focusLanding(PAGE_SETTINGS);
+                             },
+                             "settings", "", "SYSTEM");
+        choices.emplace_back("Reduced motion",
+                             [this]() {
+                                 toggleReduceMotion();
+                                 refreshSettingsPage();
+                             },
+                             "wave", "", "SYSTEM")
+            .switched(config_.reduceMotion);
+    }
+    // A non-danger line first: the sheet always has a selectable entry, even on
+    // the first-run screen (Restart before Quit).
+    choices.emplace_back("Restart Alkuone", [this]() { restartApp(); }, "refresh", "", "SYSTEM");
+    choices.emplace_back("Quit Alkuone", []() { a::Application::quit(); }, "stop", "", "SYSTEM",
+                         cu::Choice::Tone::DANGER);
+    cu::pick_actions("Quick menu", choices, std::string("Alkuone v") + kAppVersion + " · " + account);
+}
+
 void AlkuoneActivity::runQuickAction(int action) {
     switch (action) {
         case 1:
@@ -3815,6 +3980,11 @@ void AlkuoneActivity::focusLanding(int page) {
     if (target != nullptr && target->getVisibility() != a::Visibility::VISIBLE) {
         target = nullptr;
     }
+    if (target == nullptr && page >= 0 && page < kPageCount && pageBox_[page] != nullptr) {
+        // No explicit landing target: focus the first focusable row of the page
+        // so no screen opens with the focus lost.
+        target = pageBox_[page]->getDefaultFocus();
+    }
     if (target != nullptr) {
         a::Application::giveFocus(target);
     } else if (navIdx >= 0 && navIdx < kNavCount && nav_[navIdx] != nullptr) {
@@ -3826,43 +3996,43 @@ void AlkuoneActivity::updateHints() {
     if (hintActionLabel_ == nullptr) {
         return;
     }
-    const char* hint = "A : select   B : back";
+    const char* hint = "A: select · B: back";
     switch (page_) {
         case PAGE_PLAY:
-            hint = "X : options   B : back";
+            hint = "X: options · B: back";
             break;
         case PAGE_SERVERS:
-            hint = "X : scan   B : back";
+            hint = "X: scan · B: back";
             break;
         case PAGE_BACKEND:
-            hint = "X : scan   B : back";
+            hint = "X: scan · B: back";
             break;
         case PAGE_SHOP:
-            hint = "X : refresh   B : back";
+            hint = "X: refresh · B: back";
             break;
         case PAGE_LOGS:
-            hint = "X : filter   B : back";
+            hint = "X: filter · B: back";
             break;
         case PAGE_SETTINGS:
-            hint = "X : search   B : back";
+            hint = "X: search · B: back";
             break;
         case PAGE_PLAY_OPTIONS:
-            hint = "X : version   B : back";
+            hint = "X: version · B: back";
             break;
         case PAGE_PATCHES:
-            hint = "X : install   B : back";
+            hint = "X: install · B: back";
             break;
         case PAGE_OTA:
-            hint = "X : check update   B : back";
+            hint = "X: update · B: back";
             break;
         case PAGE_PROFILE:
-            hint = "X : name   B : back";
+            hint = "X: name · B: back";
             break;
         case PAGE_EPIC:
-            hint = "X : sign in   B : back";
+            hint = "X: sign in · B: back";
             break;
         case PAGE_SEARCH:
-            hint = "A : open   X : edit   B : back";
+            hint = "A: open · X: edit · B: back";
             break;
         default:
             break;
@@ -4120,6 +4290,12 @@ void AlkuoneActivity::startSlotCheck(int index, bool announce) {
     if (slotChecking_[static_cast<size_t>(index)]) {
         return;
     }
+    if (!netConnected()) {
+        if (announce) {
+            cu::error("No connection", "Connect the Switch to Wi-Fi, then test the slot again.");
+        }
+        return;
+    }
     slotChecking_[static_cast<size_t>(index)] = true;
     if (slotHealth_.size() < config_.backendSlots.size()) {
         slotHealth_.resize(config_.backendSlots.size());
@@ -4164,7 +4340,7 @@ void AlkuoneActivity::startSlotCheck(int index, bool announce) {
 }
 
 void AlkuoneActivity::scheduleSlotChecks() {
-    if (config_.backendSlots.empty()) {
+    if (config_.backendSlots.empty() || !netConnected()) {
         return;
     }
     if (slotChecking_.size() != config_.backendSlots.size()) {
@@ -4188,6 +4364,17 @@ void AlkuoneActivity::scheduleSlotChecks() {
 
 void AlkuoneActivity::startMcpProbe(bool announce) {
     if (mcpBusy_ || isEpicMode(config_)) {
+        return;
+    }
+    if (!netConnected()) {
+        mcpBusy_ = false;
+        mcpOnline_ = false;
+        mcpError_ = "Offline — connect the Switch to Wi-Fi";
+        addLog(LogSource::BACKEND, "MCP probe skipped: Switch offline");
+        refreshBackendPage();
+        if (announce) {
+            cu::error("No connection", "Connect the Switch to Wi-Fi, then test the backend again.");
+        }
         return;
     }
     mcpBusy_ = true;
@@ -4233,7 +4420,8 @@ void AlkuoneActivity::startMcpProbe(bool announce) {
                                    (h.toolsCount >= 0 ? " · " + std::to_string(h.toolsCount) + " tool(s)" : ""),
                                cu::Toast::Done);
                 } else {
-                    cu::error("MCP unreachable", mcpError_);
+                    cu::error("Backend unreachable",
+                              mcpError_ + "\nCheck that the backend is running, or scan the network in Backend, then test again.");
                 }
             }
         });
@@ -4242,6 +4430,15 @@ void AlkuoneActivity::startMcpProbe(bool announce) {
 
 void AlkuoneActivity::startGameServersFetch(bool announce) {
     if (gameServersBusy_ || isEpicMode(config_)) {
+        return;
+    }
+    if (!netConnected()) {
+        gameServersFetched_ = true;
+        gameServersError_ = "Offline — connect the Switch to Wi-Fi";
+        refreshServersPage();
+        if (announce) {
+            cu::error("No connection", "Connect the Switch to Wi-Fi, then fetch the game servers again.");
+        }
         return;
     }
     gameServersBusy_ = true;
@@ -4271,7 +4468,7 @@ void AlkuoneActivity::startGameServersFetch(bool announce) {
                 if (ok) {
                     cu::notify(std::to_string(found.size()) + " game server(s) from the API", cu::Toast::Done);
                 } else {
-                    cu::info("Game server API not available: " + err);
+                    cu::error("Game server list unavailable", err + "\nCheck the backend on the PC, then press Fetch to retry.");
                 }
             }
         });
@@ -4280,6 +4477,16 @@ void AlkuoneActivity::startGameServersFetch(bool announce) {
 
 void AlkuoneActivity::startShopRefresh(bool announce) {
     if (shopBusy_ || isEpicMode(config_)) {
+        return;
+    }
+    if (!netConnected()) {
+        shopLoaded_ = true;
+        shopError_ = "Offline — connect the Switch to Wi-Fi";
+        shopNotice_.clear();
+        refreshShopPage();
+        if (announce) {
+            cu::error("No connection", "Connect the Switch to Wi-Fi, then press Refresh.");
+        }
         return;
     }
     shopBusy_ = true;
@@ -4324,7 +4531,7 @@ void AlkuoneActivity::startShopRefresh(bool announce) {
                 } else if (catalog.unsupported) {
                     cu::info("This backend does not expose the shop catalog yet.");
                 } else {
-                    cu::error("Shop unavailable", catalog.error);
+                    cu::error("Shop unavailable", catalog.error + "\nCheck the backend on the PC, then press Refresh.");
                 }
             }
         });
@@ -4333,6 +4540,10 @@ void AlkuoneActivity::startShopRefresh(bool announce) {
 
 void AlkuoneActivity::startShopPurchase(const ShopItem& item) {
     if (shopBusy_ || shopPurchaseBusy_ || isEpicMode(config_)) {
+        return;
+    }
+    if (!netConnected()) {
+        cu::error("No connection", "Connect the Switch to Wi-Fi, then try the purchase again.");
         return;
     }
     auto alive = root_->aliveToken();
@@ -4511,7 +4722,7 @@ void AlkuoneActivity::startScanBackends() {
             }
             refreshAll();
             if (found.empty()) {
-                cu::notify("No backend or game server found", cu::Toast::Refused);
+                cu::refuse("No backend found. Check Wi-Fi and the PC firewall, then rescan.");
             } else if (!autoNote.empty()) {
                 cu::notify(std::to_string(found.size()) + " server(s) found, " + config_.backendName + " selected",
                            cu::Toast::Done);
@@ -4581,6 +4792,10 @@ void AlkuoneActivity::selectBackend(const BackendInfo& info) {
 
 void AlkuoneActivity::testBackendConnection(const std::string& ip, int httpPort, int wsPort) {
     if (testBusy_) {
+        return;
+    }
+    if (!netConnected()) {
+        cu::error("No connection", "Connect the Switch to Wi-Fi, then test the connection again.");
         return;
     }
     testBusy_ = true;
@@ -4767,6 +4982,10 @@ void AlkuoneActivity::startLaunch() {
             cu::error("Cannot launch",
                       "No Epic account signed in.\nOpen Epic Games account and sign in to play on the official servers.");
             showPage(PAGE_EPIC);
+            return;
+        }
+        if (!netConnected()) {
+            cu::error("No connection", "Epic mode needs Internet to sign in.\nConnect Wi-Fi and try again, or switch to a local account to play offline.");
             return;
         }
         installBusy_ = true;
@@ -4962,8 +5181,12 @@ void AlkuoneActivity::startOtaCheck(bool manual) {
         refreshOtaPage();
         return;
     }
-    if (manual && !netConnected()) {
-        cu::error("OTA update", "No Internet connection.");
+    if (!netConnected()) {
+        addLog(LogSource::LAUNCHER, "OTA check skipped: Switch offline");
+        if (manual) {
+            cu::error("No connection", "Connect the Switch to Wi-Fi, then check for updates again.");
+        }
+        refreshOtaPage();
         return;
     }
 
@@ -5000,7 +5223,7 @@ void AlkuoneActivity::startOtaCheck(bool manual) {
             if (!res.configured) {
                 cu::error("OTA update", "No OTA repository configured.");
             } else if (!res.reachable) {
-                cu::error("Check failed", res.error);
+                cu::error("Update check failed", res.error + "\nCheck the connection, then try again.");
             } else if (res.newer) {
                 cu::notify("Alkuone " + res.remoteVersion + " is available", cu::Toast::Info);
             } else {
@@ -5012,6 +5235,10 @@ void AlkuoneActivity::startOtaCheck(bool manual) {
 
 void AlkuoneActivity::startOtaInstall() {
     if (otaBusy_ || !ota_.newer) {
+        return;
+    }
+    if (!netConnected()) {
+        cu::error("No connection", "Connect the Switch to Wi-Fi, then install the update again.");
         return;
     }
     otaBusy_       = true;

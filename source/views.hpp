@@ -69,9 +69,20 @@ void paintBackdrop(NVGcontext* vg, float x, float y, float w, float h, int backd
 
 // SD-card key art cache: returns the texture of data/images/<key>.bg.jpg
 // (0 when the season is not cached yet). Missing seasons are remembered
-// until clearMissingKeyart() is called after a download pass.
+// until clearMissingKeyart() is called after a download pass. Small 320x180
+// images (230,400 B each in RAM) are used by lists and backgrounds; they are
+// decoded on first draw, not at startup.
 int keyartTexture(const std::string& key);
 void clearMissingKeyart();
+
+// Crisp 1600x900 key art (5,760,000 B in RAM): one texture at a time, loaded
+// for the Play page hero and freed when another page opens.
+int keyartLargeTexture(const std::string& key);
+void releaseKeyartLarge();
+bool keyartLargeLoaded();
+
+// Texture RAM currently held by the key art caches.
+void keyartCacheStats(int& smallCount, long long& smallBytes, long long& largeBytes);
 
 // Solid panel with a soft drop shadow, a hairline border and optional focus state.
 void paintPanel(NVGcontext* vg, float x, float y, float w, float h, float radius, float focus);
@@ -146,7 +157,7 @@ class Panel : public a::Box {
         this->accentColor = color;
         this->hasAccent = enabled;
     }
-    void setKeyart(const std::string& key, NVGcolor tint);
+    void setKeyart(const std::string& key, NVGcolor tint, bool crisp = false);
     const std::string& keyartKey() const { return this->keyartKey_; }
     void setPulse(bool enabled);
     void setLiftOnChildFocus(bool enabled) { this->liftOnChildFocus_ = enabled; }
@@ -164,6 +175,7 @@ class Panel : public a::Box {
 
     bool pulse_ = false;
     bool liftOnChildFocus_ = false;
+    bool crisp_ = false;
     std::string keyartKey_;
     int keyartTex_ = 0;
     int keyartPrevTex_ = 0;

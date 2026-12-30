@@ -1,0 +1,107 @@
+#include "perf.hpp"
+
+#include "logger.hpp"
+#include "views.hpp"
+
+#include <malloc.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <vector>
+
+namespace alkuone::perf {
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+Clock::time_point gStart{};
+bool gStarted = false;
+bool gFirstFrameLogged = false;
+bool gInteractiveLogged = false;
+Clock::time_point gLastTick{};
+std::vector<float> gDeltas;
+constexpr size_t kWindow = 300;
+
+} // namespace
+
+void start() {
+    if (gStarted) {
+        return;
+    }
+    gStarted = true;
+    gStart = Clock::now();
+}
+
+long long msSinceStart() {
+    if (!gStarted) {
+        return 0;
+    }
+    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - gStart).count();
+}
+
+void noteFirstFrame() {
+    if (gFirstFrameLogged) {
+        return;
+    }
+    gFirstFrameLogged = true;
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "PERF startup first_frame_ms=%lld", msSinceStart());
+    traceLog(buf);
+}
+
+void noteInteractive() {
+    if (gInteractiveLogged) {
+        return;
+    }
+    gInteractiveLogged = true;
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "PERF startup ui_interactive_ms=%lld", msSinceStart());
+    traceLog(buf);
+}
+
+void onFrame() {
+    const Clock::time_point now = Clock::now();
+    if (gLastTick.time_since_epoch().count() != 0) {
+        const float ms = std::chrono::duration<float, std::milli>(now - gLastTick).count();
+        // Rendered frames only: an idle run loop waits for input and is not a frame.
+        if (ms < 100.0f) {
+            gDeltas.push_back(ms);
+            if (gDeltas.size() >= kWindow) {
+                std::vector<float> sorted = gDeltas;
+                std::sort(sorted.begin(), sorted.end());
+                double sum = 0.0;
+                for (float d : sorted) {
+                    sum += d;
+                }
+                const float avg = static_cast<float>(sum / static_cast<double>(sorted.size()));
+                const float p95 = sorted[static_cast<size_t>(static_cast<float>(sorted.size()) * 0.95f)];
+                const float mx = sorted.back();
+                char buf[176];
+                std::snprintf(buf, sizeof(buf),
+                              "PERF frames n=%zu avg_ms=%.2f p95_ms=%.2f max_ms=%.2f avg_fps=%.1f",
+                              sorted.size(), avg, p95, mx, avg > 0.0f ? 1000.0f / avg : 0.0f);
+                traceLog(buf);
+                gDeltas.clear();
+            }
+        }
+    }
+    gLastTick = now;
+}
+
+void logMemory(const char* tag) {
+    struct mallinfo mi = mallinfo();
+    const long long heapUsed = static_cast<long long>(mi.uordblks);
+    const long long heapArena = static_cast<long long>(mi.arena);
+    int smallCount = 0;
+    long long smallBytes = 0;
+    long long largeBytes = 0;
+    vk::keyartCacheStats(smallCount, smallBytes, largeBytes);
+    char buf[256];
+    std::snprintf(buf, sizeof(buf),
+                  "PERF memory %s heap_used=%lld heap_arena=%lld keyart_small=%d small_bytes=%lld large_bytes=%lld total_used=%lld",
+                  tag, heapUsed, heapArena, smallCount, smallBytes, largeBytes, heapUsed + smallBytes + largeBytes);
+    traceLog(buf);
+}
+
+} // namespace alkuone::perf

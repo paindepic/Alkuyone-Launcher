@@ -2,6 +2,7 @@
 #include "http.hpp"
 #include "logger.hpp"
 #include "paths.hpp"
+#include "perf.hpp"
 #include "screen.hpp"
 #include "version.hpp"
 
@@ -33,6 +34,7 @@ std::string resolveSelfPath(int argc, char** argv) {
 } // namespace
 
 int main(int argc, char** argv) {
+    alkuone::perf::start();
     alkuone::addLog(alkuone::LogSource::LAUNCHER,
                     std::string("===== Alkuone ") + alkuone::kAppVersion + " starting =====");
     const char* argv0 = (argc > 0 && argv[0] != nullptr) ? argv[0] : "(none)";
@@ -47,7 +49,9 @@ int main(int argc, char** argv) {
         alkuone::addLog(alkuone::LogSource::LAUNCHER, "Aurore initialized");
         aurore::Application::createWindow("Alkuone");
         alkuone::addLog(alkuone::LogSource::LAUNCHER, "Window created");
-        aurore::Application::setGlobalQuit(true);
+        // + opens Alkuone's quick menu (with Restart and Quit) instead of
+        // Aurore's global exit action.
+        aurore::Application::setGlobalQuit(false);
 
         // Aurore's Switch wrapper already starts romfs, nifm, sockets and the system services.
         alkuone::httpInit();
@@ -65,6 +69,7 @@ int main(int argc, char** argv) {
             if (firstFrame) {
                 firstFrame = false;
                 alkuone::addLog(alkuone::LogSource::LAUNCHER, "First frame done");
+                alkuone::perf::noteFirstFrame();
             }
         }
         alkuone::addLog(alkuone::LogSource::LAUNCHER, "Main loop ended, closing normally");

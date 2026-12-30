@@ -73,13 +73,21 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
   gradient tinted with the season colour. Both Play and the version list show the
   key art blurred, darkened and faded to black under the season title, cropped
   cover-fit (never stretched).
+  **RAM policy (v0.5.0):** lists, backgrounds and version cards use the small
+  320×180 `<season>.bg.jpg` (230,400 B each in RAM, decoded lazily on first draw,
+  not at startup). The crisp 1600×900 `<season>.jpg` (5,760,000 B) is loaded by
+  `keyartLargeTexture` only for the Play hero (`Panel::setKeyart(key, tint, true)`)
+  and freed with `releaseKeyartLarge` when another page opens; deko3d defers the
+  GPU texture free to the next frame, so runtime deletion is safe. The Versions
+  page (31 cards, 123 chips) is built on first open.
 - **Panel** (`Panel`, `paintPanel`): opaque `#151E2B → #111823` body, soft
   drop shadow drawn with `nvgBoxGradient` (blur 18, offset 6, growing on focus),
   1 px `#2B3B51` border blending to blue on focus, 1 px top highlight, optional
   3 px accent strip on server cards. `Panel::setKeyart` adds the key art
   background with a crossfade between the previous and current season, dark
   scrims (uniform dim, left text-column fade, bottom fade to black, light top
-  shade) so text stays readable on every art. Radii: 12 hero/onboarding and
+  shade) so text stays readable on every art. `crisp=true` uses the single large
+  Play key art texture; otherwise the cached 320×180 background is used. Radii: 12 hero/onboarding and
   version cards, 10 sections and rows, 8 compact rows and controls.
 - **Sidebar**: opaque rail `#0E141D → #090D14`, 1 px right hairline and a faint
   cast shadow on the content side.
@@ -198,8 +206,15 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
 - X: context action of the page (Game options, scan, log filter, search,
   version, install, check update, name, Epic sign-in, edit search, refresh shop).
 - Y: quick search (Aurore keyboard, then results list).
-- Sidebar footer shows the current page's X action, plus "L/R : sections",
-  "Y : search" and "+ : quit".
+- + (START): quick menu sheet on every screen (`cu::pick_actions`): switch
+  account type, scan the network (local mode), check for updates, Settings,
+  Reduced motion (switch), Restart Alkuone, Quit Alkuone. B closes it. Aurore's
+  global quit action is disabled so + never quits by itself.
+- B always goes back (dialogs, quick menu and sheet close with B; Info has a
+  focusable Back to Play button, and pages without an explicit landing target
+  focus their first focusable row).
+- Sidebar footer (12–12.5 px) shows the current page's X action and
+  `L/R: sections · Y: search · +: menu`.
 - Navigation refreshes only the visible page; unchanged lists (logs, servers,
   backend results, recent activity, avatars) are kept as-is.
 
@@ -217,7 +232,8 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
 
 - `source/views.hpp` / `views.cpp`: palette, shared frame clock (`beginFrame`,
   `frameTime`, `frameDelta`, `motionEnabled`, `setBusy`, `busyPulse`), key art
-  texture cache (`keyartTexture`, `clearMissingKeyart`), `initDisplayFont`,
+  texture cache (`keyartTexture`, `clearMissingKeyart`, `keyartLargeTexture`,
+  `releaseKeyartLarge`, `keyartCacheStats`), `initDisplayFont`,
   `paintBackdrop`, `paintPanel`, `paintFocusRing`, `Shell`, `Sidebar`, `Panel`,
   `RoundedImage`, `AuroraButton`, `NavItem`, `Dot`, `StatusPill`, `BusySpinner`.
 - `source/artwork.hpp` / `artwork.cpp`: 31-season catalog, version→season map,
@@ -225,7 +241,10 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
 - `assets/keyart/*.jpg`, `assets/keyart/bg/*.jpg`, `assets/keyart/sources.json`:
   official key art masters and their Fandom sources, served to the console over
   GitHub raw but never packed into the NRO.
-- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its 14 pages.
+- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its 14 pages,
+  quick menu, busy watchdog and network guards.
+- `source/perf.hpp` / `perf.cpp`: `PERF` telemetry lines (startup, frames,
+  memory) written to `alkuone.log`.
 - `resources/img/backdrops/*.jpg`: blurred lobby key art (7 selectable lobbies).
 - `resources/font/BurbankBigCondensedBold.otf`: display face.
 - `resources/img/alkuone_mark.png`, `alkuone_wordmark.png`, `icon.jpg`: emblem,

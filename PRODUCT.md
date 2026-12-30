@@ -33,7 +33,10 @@ and version chips), plus a quick-search page (Y) listing every page and key
 action, filtered in Epic mode. Motion stays light and optional: short page
 slide/fade, card lift, busy pulse and spinner, reduced motion cuts all of it.
 X runs the page's context action, L/R move between sections (skipping hidden
-ones) and focus lands on the main control; B goes back.
+ones) and focus lands on the main control; B goes back; + opens a quick menu
+(account switch, network scan, updates, Settings, Reduced motion, restart,
+quit). Network failures show one short English sentence with a next step and
+the launcher stays usable offline: local play works without Internet.
 
 **Product truth.** The only real actions: install/restore the patches, change
 the configuration (`config.ini`), check/install an OTA update, launch Fortnite.

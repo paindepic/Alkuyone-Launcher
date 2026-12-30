@@ -195,7 +195,7 @@ McpClient::HttpJson McpClient::requestJson(const std::string& method, const std:
         headers.push_back("Authorization: Bearer " + endpoint_.apiKey);
     }
     HttpResponse res = httpRequest(method, baseUrl() + path, headers, body, 512 * 1024, timeoutSeconds_, endpoint_.useTls);
-    out.transportOk = res.status > 0 || res.error.empty() || res.error.rfind("HTTP ", 0) == 0;
+    out.transportOk = res.status > 0;
     out.status = res.status;
     out.latencyMs = res.latencyMs;
     out.raw = res.body;
@@ -211,7 +211,10 @@ McpClient::HttpJson McpClient::requestJson(const std::string& method, const std:
         }
     }
     if (!res.ok) {
-        out.error = apiErrorMessage(out.data, res.error.empty() ? ("HTTP " + std::to_string(res.status)) : res.error);
+        // Refused API key and backend failures keep the short network message:
+        // the server's raw text is often too long for a launcher dialog.
+        const bool authOrServer = res.status == 401 || res.status == 403 || res.status >= 500;
+        out.error = authOrServer ? res.error : apiErrorMessage(out.data, res.error.empty() ? ("HTTP " + std::to_string(res.status)) : res.error);
     }
     return out;
 }

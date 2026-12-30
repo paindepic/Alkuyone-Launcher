@@ -24,9 +24,15 @@ float gClockTime = 0.0f;
 float gClockDelta = 0.0f;
 bool gBusy = false;
 
-// SD-card key art textures, loaded on first use and kept for the app lifetime.
+// SD-card key art textures: small 320x180 images stay cached for the app
+// lifetime (lists and backgrounds). One large 1600x900 texture at a time is
+// kept for the Play hero and freed when another page opens.
+constexpr long long kSmallTexBytes = 320LL * 180LL * 4LL;
+constexpr long long kLargeTexBytes = 1600LL * 900LL * 4LL;
 std::unordered_map<std::string, int> gKeyartTex;
 std::unordered_set<std::string> gKeyartMissing;
+std::string gKeyartLargeKey;
+int gKeyartLargeTex = 0;
 
 NVGcolor mixColor(NVGcolor a, NVGcolor b, float t) {
     t = std::clamp(t, 0.0f, 1.0f);
@@ -302,7 +308,8 @@ void paintFocusRing(NVGcontext* vg, float x, float y, float w, float h, float ra
 aurore::Label* makeLabel(const std::string& text, float size, NVGcolor color, bool singleLine) {
     auto* l = new aurore::Label();
     l->setText(text);
-    l->setFontSize(size);
+    // Readability floor for TV and handheld: no body text under 12 px.
+    l->setFontSize(std::max(size, 12.0f));
     l->setTextColor(color);
     // Aurore's default 1.65 line box is too airy for this dense launcher;
     // paragraphs override it with their own 1.35-1.4.
@@ -337,7 +344,7 @@ aurore::Label* makeDisplay(const std::string& text, float size, NVGcolor color) 
 }
 
 aurore::Label* makeKicker(const std::string& text, NVGcolor color) {
-    auto* l = makeLabel(text, 11.5f, color, true);
+    auto* l = makeLabel(text, 12.5f, color, true);
     l->setLineHeight(1.2f);
     l->setLetterSpacing(0.09f);
     return l;
@@ -453,6 +460,51 @@ int keyartTexture(const std::string& key) {
 
 void clearMissingKeyart() {
     gKeyartMissing.clear();
+}
+
+int keyartLargeTexture(const std::string& key) {
+    if (key.empty()) {
+        releaseKeyartLarge();
+        return 0;
+    }
+    if (key == gKeyartLargeKey) {
+        return gKeyartLargeTex;
+    }
+    releaseKeyartLarge();
+    gKeyartLargeKey = key;
+    NVGcontext* vg = aurore::Application::getNVGContext();
+    if (vg == nullptr) {
+        return 0;
+    }
+    const std::string path = std::string(kImageCacheDir) + "/" + key + ".jpg";
+    if (!fileExists(path)) {
+        return 0;
+    }
+    // nvgDeleteImage is safe at runtime: the deko3d backend defers the GPU
+    // texture free to the next frame after its guard waits for the GPU.
+    gKeyartLargeTex = nvgCreateImage(vg, path.c_str(), 0);
+    return gKeyartLargeTex;
+}
+
+void releaseKeyartLarge() {
+    if (gKeyartLargeTex != 0) {
+        NVGcontext* vg = aurore::Application::getNVGContext();
+        if (vg != nullptr) {
+            nvgDeleteImage(vg, gKeyartLargeTex);
+        }
+        gKeyartLargeTex = 0;
+    }
+    gKeyartLargeKey.clear();
+}
+
+bool keyartLargeLoaded() {
+    return gKeyartLargeTex != 0;
+}
+
+void keyartCacheStats(int& smallCount, long long& smallBytes, long long& largeBytes) {
+    smallCount = static_cast<int>(gKeyartTex.size());
+    smallBytes = static_cast<long long>(gKeyartTex.size()) * kSmallTexBytes;
+    largeBytes = gKeyartLargeTex != 0 ? kLargeTexBytes : 0LL;
 }
 
 float FocusTween::update(bool focused) {
@@ -648,19 +700,18 @@ Panel::Panel(float radius, bool focusable, aurore::Axis axis)
     }
 }
 
-void Panel::setKeyart(const std::string& key, NVGcolor tint) {
-    if (this->keyartKey_ == key) {
+void Panel::setKeyart(const std::string& key, NVGcolor tint, bool crisp) {
+    if (this->keyartKey_ == key && this->crisp_ == crisp) {
         this->keyartTint_ = tint;
-        if (this->keyartTex_ == 0) {
-            this->keyartTex_ = keyartTexture(key);
-        }
         return;
     }
-    this->keyartPrevTex_  = this->keyartTex_;
+    const bool canFade = !crisp && !this->crisp_ && this->keyartTex_ != 0 && motionEnabled();
+    this->keyartPrevTex_  = canFade ? this->keyartTex_ : 0;
     this->keyartKey_      = key;
     this->keyartTint_     = tint;
-    this->keyartTex_      = keyartTexture(key);
-    this->keyartFade_     = (this->keyartTex_ != 0 && this->keyartPrevTex_ != 0 && motionEnabled()) ? 0.0f : 1.0f;
+    this->crisp_          = crisp;
+    this->keyartTex_      = 0; // decoded lazily on first draw (keeps startup fast)
+    this->keyartFade_     = this->keyartPrevTex_ != 0 ? 0.0f : 1.0f;
     aurore::Application::requestRedraw();
 }
 
@@ -682,10 +733,14 @@ void Panel::draw(NVGcontext* vg, float x, float y, float width, float height, au
     const float liftAmount = this->lift.update(focused || childFocus || hovered);
     const float r          = std::min(this->radius, std::min(width, height) * 0.5f);
 
-    if (!this->keyartKey_.empty() && this->keyartTex_ == 0) {
-        this->keyartTex_ = keyartTexture(this->keyartKey_);
-        if (this->keyartTex_ != 0 && this->keyartPrevTex_ == 0) {
-            this->keyartFade_ = 1.0f;
+    int keyartTex = 0;
+    if (!this->keyartKey_.empty()) {
+        keyartTex = this->crisp_ ? keyartLargeTexture(this->keyartKey_) : keyartTexture(this->keyartKey_);
+        if (this->crisp_ && keyartTex == 0) {
+            keyartTex = keyartTexture(this->keyartKey_); // small fallback while the large file is missing
+        }
+        if (!this->crisp_) {
+            this->keyartTex_ = keyartTex;
         }
     }
     if (!this->keyartKey_.empty() && this->keyartFade_ < 1.0f) {
@@ -725,8 +780,8 @@ void Panel::draw(NVGcontext* vg, float x, float y, float width, float height, au
         nvgFillPaint(vg, nvgLinearGradient(vg, x, y, x, y + height, nvgRGB(0x13, 0x1B, 0x26),
                                            nvgRGB(0x0B, 0x10, 0x18)));
         nvgFill(vg);
-        if (this->keyartTex_ != 0) {
-            paintCoverImage(vg, x, y, width, height, r, this->keyartTex_, 0.94f * ga);
+        if (keyartTex != 0) {
+            paintCoverImage(vg, x, y, width, height, r, keyartTex, 0.94f * ga);
         } else if (this->keyartPrevTex_ == 0) {
             paintTintFallback(vg, x, y, width, height, r, this->keyartTint_);
         }
@@ -734,7 +789,7 @@ void Panel::draw(NVGcontext* vg, float x, float y, float width, float height, au
             paintCoverImage(vg, x, y, width, height, r, this->keyartPrevTex_,
                             (1.0f - this->keyartFade_) * 0.94f * ga);
         }
-        if (this->keyartTex_ == 0 && this->keyartPrevTex_ != 0) {
+        if (keyartTex == 0 && this->keyartPrevTex_ != 0) {
             nvgSave(vg);
             nvgGlobalAlpha(vg, this->keyartFade_ * ga);
             paintTintFallback(vg, x, y, width, height, r, this->keyartTint_);

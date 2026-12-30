@@ -23,6 +23,11 @@ struct DownloadResult {
 bool httpInit();
 void httpExit();
 
+// Short, plain-English reason for a failed request: DNS, timeout, refused
+// port, refused API key, backend error. Used for every network error shown
+// in the launcher so the user always gets one clear sentence.
+std::string shortNetError(const std::string& raw, long status = 0);
+
 // Generic HTTP request with optional headers and body. Body is returned even
 // for non-2xx responses (up to maxBytes) so callers can read API error details.
 // timeoutSeconds bounds the whole request; the connect timeout is shorter.
