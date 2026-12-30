@@ -2,9 +2,11 @@
 
 Interface built with **Aurore** (a borealis fork) and its **Cadran** widgets.
 Version 0.2.3 replaced the old frosted-glass "Polar Night" look with **Graphite**.
-Version 0.3.0 makes the interface English-only, adds the Epic Games account / local
-account choice with QR sign-in, hides the local-only Servers and Backend sections
-in Epic mode, and adds a tasteful accent colour per section. A solid, console-grade
+Version 0.3.0 made the interface English-only, added the Epic Games account / local
+account choice with QR sign-in and per-section accents. Version 0.4.0 adds the Shop
+section (local account only), backend slots with health checks and MCP tool
+discovery on the Backend page, local game servers with Play target selection on the
+Servers page, and the unified MCP/API layer. A solid, console-grade
 dark UI with the Fortnite identity (Burbank display face, gold PLAY button, emblem).
 
 ## Direction
@@ -38,14 +40,16 @@ colours: accents are disciplined, one per section.
 | Error | `kCoral` | `#F06A6A` |
 | Fortnite gold | `kGold` / `kGoldHi` | `#FFD43B` / `#FFE27A` |
 | Info violet | `kViolet` | `#9B8CFF` |
+| Shop orange | `kShop` | `#FF9A5C` |
 | Ink on gold | `kOnAccent` | `#0B0F14` |
 
 Gold is reserved for primary actions (PLAY, Install, Sign in) and the active
 mode / tab / version. Blue marks selection and focus. Green, amber and red only
 carry state. Section accents: Play = gold, Servers = teal, Backend = blue
-(`kAccent`), Logs = iris, Info = violet, Settings = amber; used for the nav icon
-and selected state, the page-title accent bar, status-strip kickers and
-quick-search icon tiles.
+(`kAccent`), Shop = orange (`kShop`), Logs = iris, Info = violet, Settings = amber;
+used for the nav icon and selected state, the page-title accent bar, status-strip
+kickers and quick-search icon tiles. Shop items use a rarity accent strip: common
+grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
 
 ## Surfaces and background
 
@@ -92,9 +96,9 @@ quick-search icon tiles.
 - Window 1280×720 logical (Aurore scales to 1080p dock).
 - Sidebar 272 px: emblem + ALKUONE wordmark + gold "SWITCH LAUNCHER" kicker,
   hairline, profile card, search field ("Find a setting"), "NAVIGATION" kicker,
-  6 items (Play, Servers, Backend, Logs, Info, Settings; Servers and Backend are
-  hidden in Epic Games account mode), spacer, network pill + version, controller
-  hints.
+  7 items (Play, Servers, Backend, Shop, Logs, Info, Settings; Servers, Backend
+  and Shop are hidden in Epic Games account mode), spacer, network pill + version,
+  controller hints.
 - Content padding 20/36/18/36: page title in Burbank with a 6 px section accent
   bar + version pill, hairline rule, then the page stage.
 - Home: hero panel (kicker, FORTNITE, subtitle, "ACCOUNT TYPE" switch with Epic
@@ -109,11 +113,20 @@ quick-search icon tiles.
 
 1. **Play** — described above. Status strip cells use their section accent on
    the kicker (Servers teal, Backend blue, Patches gold, XMPP/MCP iris).
-2. **Servers** (local account only) — meta line + Scan, empty panel with emblem,
-   server cards with accent strip, tags, status, Select / Use / Test XMPP/MCP.
-3. **Backend** (local account only) — active backend panel with HTTP / TLS 443 /
-   MCP / XMPP pills, Scan network (primary) + Install patches & proxy, progress
-   panel, detected backends list.
+2. **Servers** (local account only) — meta line + Scan in a scrolling column:
+   server cards with accent strip, tags, status, Select / Use / Test XMPP/MCP, then
+   **Local game servers** (LAN ports merged with the API): name, host:port, version,
+   players, online pill, "Use for Play" target button and Fetch button.
+3. **Backend** (local account only) — scrolling column: active backend panel with
+   HTTP / TLS 443 / MCP / XMPP pills, MCP status line (online, latency, version,
+   tool count and names), Test MCP button, Scan network + Install patches & proxy,
+   progress panel, **Backend slots** header with Add slot and slot cards (name,
+   Default/Active/API key/notes pills, health pill, version, latency, Use / Set
+   default / Test / Remove), then detected backends.
+3b. **Shop** (local account only) — V-Bucks balance card with Refresh button and
+   status line, locker count, scrolling item list: rarity tile, name, rarity kicker
+   (OWNED marker), description, price, Owned/BUY button with confirmation dialog.
+   Clean empty / unavailable states when the backend has no catalog.
 4. **Logs** — All / Launcher / Backend / Patches tabs, filter field, console
    panel.
 5. **Info** — emblem, wordmark, by static270, version, GPLv3 pill, short about
@@ -144,7 +157,7 @@ quick-search icon tiles.
   mode; focus lands on the page's main control (PLAY on Play, Scan, tab,
   Install, Check update...).
 - X: context action of the page (Game options, scan, log filter, search,
-  version, install, check update, name, Epic sign-in, edit search).
+  version, install, check update, name, Epic sign-in, edit search, refresh shop).
 - Y: quick search (Aurore keyboard, then results list).
 - Sidebar footer shows the current page's X action, plus "L/R : sections",
   "Y : search" and "+ : quit".

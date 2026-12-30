@@ -1,8 +1,18 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 namespace alkuone {
+
+// Saved local backend slot (name, address, port, API key, notes).
+struct BackendSlot {
+    std::string name;
+    std::string host = "127.0.0.1";
+    int port = 3551;
+    std::string apiKey;
+    std::string notes;
+};
 
 struct Config {
     // Account type / play mode: "local" (local Reboot account, private server,
@@ -26,10 +36,19 @@ struct Config {
     bool profileCreated = false;
     // Extra launch arguments appended to UECommandLine.txt (Play > Options).
     std::string customArgs;
-    // Last selected backend metadata (from the Backend LAN scanner).
+    // Last selected backend metadata (from the Backend LAN scanner or a slot).
     std::string backendName;
     int backendPort = 3551;
     int wsPort = 80;
+    // API key for the active backend (copied from the active slot).
+    std::string apiKey;
+    // Saved backend slots and the default slot index (-1 when none).
+    std::vector<BackendSlot> backendSlots;
+    int defaultSlot = -1;
+    // Selected local game server target for local mode (empty port = none).
+    std::string gameServerName;
+    std::string gameServerHost;
+    int gameServerPort = 0;
     // Selected profile avatar filename in resources/img/avatars/ (e.g. og01.png).
     std::string avatar = "og01.png";
     // Selected lobby background filename in resources/img/lobby/ (e.g. alkuone.jpg).

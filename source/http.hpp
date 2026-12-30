@@ -2,6 +2,7 @@
 
 #include <functional>
 #include <string>
+#include <vector>
 
 namespace alkuone {
 
@@ -10,6 +11,7 @@ struct HttpResponse {
     long status = 0;
     std::string body;
     std::string error;
+    int latencyMs = 0;
 };
 
 struct DownloadResult {
@@ -20,6 +22,14 @@ struct DownloadResult {
 
 bool httpInit();
 void httpExit();
+
+// Generic HTTP request with optional headers and body. Body is returned even
+// for non-2xx responses (up to maxBytes) so callers can read API error details.
+// timeoutSeconds bounds the whole request; the connect timeout is shorter.
+HttpResponse httpRequest(const std::string& method, const std::string& url,
+                         const std::vector<std::string>& headers = {}, const std::string& body = "",
+                         size_t maxBytes = 512 * 1024, long timeoutSeconds = 8,
+                         bool allowSelfSigned = false);
 
 // GET a small text resource into memory.
 HttpResponse httpGet(const std::string& url, size_t maxBytes = 512 * 1024, long timeoutSeconds = 20);

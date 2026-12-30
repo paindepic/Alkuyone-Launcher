@@ -14,6 +14,7 @@
 #include "config.hpp"
 #include "epic.hpp"
 #include "logger.hpp"
+#include "mcp.hpp"
 #include "ota.hpp"
 #include "patches.hpp"
 #include "views.hpp"
@@ -32,12 +33,13 @@ class AlkuoneActivity : public aurore::Activity {
     void willAppear(bool resetState = false) override;
 
   private:
-    static constexpr int kNavCount  = 6;
-    static constexpr int kPageCount = 13;
+    static constexpr int kNavCount  = 7;
+    static constexpr int kPageCount = 14;
     enum Page {
         PAGE_PLAY = 0,
         PAGE_SERVERS,
         PAGE_BACKEND,
+        PAGE_SHOP,
         PAGE_LOGS,
         PAGE_INFO,
         PAGE_SETTINGS,
@@ -58,6 +60,7 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* buildPlayPage();
     aurore::Box* buildServersPage();
     aurore::Box* buildBackendPage();
+    aurore::Box* buildShopPage();
     aurore::Box* buildLogsPage();
     aurore::Box* buildInfoPage();
     aurore::Box* buildSettingsPage();
@@ -70,6 +73,9 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* buildSearchPage();
 
     aurore::Box* makeServerCard(const BackendInfo& info, bool forBackendPage);
+    aurore::Box* makeSlotCard(int index);
+    aurore::Box* makeGameServerCard(const GameServerInfo& gs);
+    void scheduleSlotChecks();
     void selectAvatar(const std::string& filename);
     void selectLobby(const std::string& filename);
     void cycleBackend();
@@ -87,6 +93,8 @@ class AlkuoneActivity : public aurore::Activity {
     void refreshPlayPage();
     void refreshServersPage();
     void refreshBackendPage();
+    void refreshSlotsList();
+    void refreshShopPage();
     void refreshLogsPage();
     void refreshSettingsPage();
     void refreshPlayOptionsPage();
@@ -106,6 +114,9 @@ class AlkuoneActivity : public aurore::Activity {
     void focusLanding(int page);
     void updateHints();
     NVGcolor sectionAccent(int page) const;
+    int navPageForIndex(int index) const;
+    int navIndexForPage(int page) const;
+    bool isLocalOnlyPage(int page) const;
     void editServerIp();
     void editUsername(bool onboarding = false);
     void editPassword(bool onboarding = false);
@@ -119,6 +130,16 @@ class AlkuoneActivity : public aurore::Activity {
 
     void startScanBackends();
     void selectBackend(const BackendInfo& info);
+    void mergeScanIntoSlots();
+    void activateSlot(int index);
+    void setDefaultSlot(int index);
+    void addSlotFlow();
+    void deleteSlot(int index);
+    void startSlotCheck(int index, bool announce = false);
+    void startMcpProbe(bool announce);
+    void startGameServersFetch(bool announce);
+    void startShopRefresh(bool announce);
+    void startShopPurchase(const ShopItem& item);
     void testBackendConnection(const std::string& ip, int httpPort, int wsPort);
     void startInstall(bool verifyAfter = false);
     void startRestore();
@@ -137,6 +158,32 @@ class AlkuoneActivity : public aurore::Activity {
     EpicAuth epicAuth_;
 
     std::vector<BackendInfo> backends_;
+    std::vector<SlotHealth> slotHealth_;
+    std::vector<bool> slotChecking_;
+    bool mcpBusy_ = false;
+    bool mcpAutoTried_ = false;
+    bool mcpOnline_ = false;
+    int mcpLatencyMs_ = 0;
+    int mcpToolsCount_ = -1;
+    std::string mcpVersion_;
+    std::string mcpToolsSummary_;
+    std::string mcpError_;
+    std::vector<GameServerInfo> gameServers_;
+    bool gameServersBusy_ = false;
+    bool gameServersFetched_ = false;
+    std::string gameServersError_;
+    std::string gameServersSig_;
+    std::vector<ShopItem> shopItems_;
+    bool shopBusy_ = false;
+    bool shopLoaded_ = false;
+    bool shopPurchaseBusy_ = false;
+    std::string shopError_;
+    std::string shopNotice_;
+    int shopBalance_ = -1;
+    bool shopLockerKnown_ = false;
+    std::vector<std::string> shopLocker_;
+    std::string shopSig_;
+    std::string slotsSig_;
     bool scanBusy_ = false;
     bool scanDone_ = false;
     int scanPercent_ = 0;
@@ -242,6 +289,16 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* serversEmpty_ = nullptr;
     aurore::Label* serversMeta_ = nullptr;
     vk::AuroraButton* serversScanBtn_ = nullptr;
+    aurore::Box* gameServersList_ = nullptr;
+    aurore::Label* gameServersMeta_ = nullptr;
+    vk::AuroraButton* gameServersRefreshBtn_ = nullptr;
+
+    // Shop page (local account only)
+    aurore::Label* shopBalanceLabel_ = nullptr;
+    aurore::Label* shopStatusLabel_ = nullptr;
+    aurore::Label* shopLockerLabel_ = nullptr;
+    aurore::Box* shopItemsBox_ = nullptr;
+    vk::AuroraButton* shopRefreshBtn_ = nullptr;
 
     // Backend page
     aurore::Label* backendCurrentTitle_ = nullptr;
@@ -256,6 +313,9 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* backendResultsList_ = nullptr;
     vk::AuroraButton* backendScanBtn_ = nullptr;
     vk::AuroraButton* backendTestBtn_ = nullptr;
+    aurore::Label* backendMcpLabel_ = nullptr;
+    aurore::Box* slotsList_ = nullptr;
+    vk::AuroraButton* addSlotBtn_ = nullptr;
 
     // Logs page
     vk::AuroraButton* logTabBtn_[4] = {};

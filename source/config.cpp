@@ -3,6 +3,7 @@
 #include "fsutil.hpp"
 #include "paths.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <sstream>
@@ -131,6 +132,48 @@ bool Config::load() {
             if (p > 0 && p <= 65535) {
                 wsPort = p;
             }
+        } else if (key == "api_key") {
+            apiKey = value;
+        } else if (key == "default_slot") {
+            defaultSlot = std::atoi(value.c_str());
+        } else if (key == "game_server_name") {
+            gameServerName = value;
+        } else if (key == "game_server_host") {
+            gameServerHost = value;
+        } else if (key == "game_server_port") {
+            int p = std::atoi(value.c_str());
+            if (p > 0 && p <= 65535) {
+                gameServerPort = p;
+            }
+        } else if (key.rfind("slot", 0) == 0) {
+            // slot<N>_name, slot<N>_host, slot<N>_port, slot<N>_key, slot<N>_notes
+            size_t us = key.find('_');
+            if (us != std::string::npos) {
+                int idx = std::atoi(key.substr(4, us - 4).c_str());
+                std::string field = key.substr(us + 1);
+                if (idx >= 0 && idx < 32) {
+                    if (static_cast<size_t>(idx) >= backendSlots.size()) {
+                        backendSlots.resize(static_cast<size_t>(idx) + 1);
+                    }
+                    BackendSlot& s = backendSlots[static_cast<size_t>(idx)];
+                    if (field == "name") {
+                        s.name = value;
+                    } else if (field == "host") {
+                        if (!value.empty()) {
+                            s.host = value;
+                        }
+                    } else if (field == "port") {
+                        int p = std::atoi(value.c_str());
+                        if (p > 0 && p <= 65535) {
+                            s.port = p;
+                        }
+                    } else if (field == "key") {
+                        s.apiKey = value;
+                    } else if (field == "notes") {
+                        s.notes = value;
+                    }
+                }
+            }
         } else if (key == "avatar") {
             if (!value.empty()) {
                 avatar = value;
@@ -141,6 +184,24 @@ bool Config::load() {
                 lobby = (value == "alcyone.jpg") ? "alkuone.jpg" : value;
             }
         }
+    }
+    // Drop empty slot holes left by sparse keys.
+    backendSlots.erase(std::remove_if(backendSlots.begin(), backendSlots.end(), [](const BackendSlot& s) {
+                           return s.name.empty();
+                       }),
+                       backendSlots.end());
+    // First run after 0.3.0: seed one slot from the current active backend.
+    if (backendSlots.empty()) {
+        BackendSlot s;
+        s.name = backendName.empty() ? "Local backend" : backendName;
+        s.host = serverIp;
+        s.port = backendPort > 0 ? backendPort : 3551;
+        s.apiKey = apiKey;
+        backendSlots.push_back(s);
+        defaultSlot = 0;
+    }
+    if (defaultSlot < 0 || defaultSlot >= static_cast<int>(backendSlots.size())) {
+        defaultSlot = 0;
     }
     return true;
 }
@@ -177,6 +238,27 @@ bool Config::save() const {
     text += "backend_name=" + backendName + "\n";
     text += "backend_port=" + std::to_string(backendPort) + "\n";
     text += "ws_port=" + std::to_string(wsPort) + "\n";
+    text += "api_key=" + apiKey + "\n";
+    text += "default_slot=" + std::to_string(defaultSlot) + "\n";
+    text += "\n";
+    text += "# Saved backend slots (slotN_name, slotN_host, slotN_port, slotN_key, slotN_notes).\n";
+    for (size_t i = 0; i < backendSlots.size(); ++i) {
+        const BackendSlot& s = backendSlots[i];
+        text += "slot" + std::to_string(i) + "_name=" + s.name + "\n";
+        text += "slot" + std::to_string(i) + "_host=" + s.host + "\n";
+        text += "slot" + std::to_string(i) + "_port=" + std::to_string(s.port) + "\n";
+        if (!s.apiKey.empty()) {
+            text += "slot" + std::to_string(i) + "_key=" + s.apiKey + "\n";
+        }
+        if (!s.notes.empty()) {
+            text += "slot" + std::to_string(i) + "_notes=" + s.notes + "\n";
+        }
+    }
+    text += "\n";
+    text += "# Local game server target picked on the Servers page.\n";
+    text += "game_server_name=" + gameServerName + "\n";
+    text += "game_server_host=" + gameServerHost + "\n";
+    text += "game_server_port=" + std::to_string(gameServerPort) + "\n";
     text += "avatar=" + avatar + "\n";
     text += "lobby=" + lobby + "\n";
     return writeFile(kConfigPath, text);

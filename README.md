@@ -6,11 +6,14 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.3.0:
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.4.0:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the **Graphite**
 style (solid dark panels with drop shadows, blurred lobby backdrop, Fortnite
 titles in Burbank, gold PLAY button, Alkuone emblem, per-section colour accents),
-English-only interface, controller shortcuts and quick search.
+English-only interface, controller shortcuts and quick search. The launcher is
+universal for local servers: saved backend slots with health checks, local game
+server detection and selection, a single MCP/API layer for every backend request,
+and a local Shop (catalog, V-Bucks balance, purchase, locker refresh).
 
 Alkuone has two account types, chosen at first run and switchable on the Play
 page or in Settings:
@@ -18,8 +21,9 @@ page or in Settings:
 - **Epic Games account** — play current Fortnite online with your Epic Games account
   (QR code or link sign-in, device auth stored on the SD card, one-time exchange code
   written to `UECommandLine.txt`, local redirections removed — same method as
-  FortniteSwitchLatestLauncher 1.0.3). In this mode the Servers and Backend tabs are
-  hidden: they only apply to a local server.
+  FortniteSwitchLatestLauncher 1.0.3). In this mode the Servers, Backend and Shop tabs
+  are hidden: they only apply to a local server. No purchase is offered with an Epic
+  account and no external API key is stored.
 - **Local account** — play any supported Fortnite version on a local Reboot
   backend (CoreV2, Retilted, Neonite, LawinServer, Reboot), with **switchable
   FortPatcher-NX patches** per version (4.3.0 to 40.40, 123 versions / 120 IPS files).
@@ -38,7 +42,11 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 | Account type | First-run choice, Play page switch and Settings row: **Epic Games account** (current Fortnite, official servers) or **Local account** (local Reboot backend, any version). |
 | Epic account | QR code, link and code validated on epicgames.com from a phone or PC, persistent device auth in `epic_auth.txt`, fresh exchange code at each launch, `AUTH_TYPE=exchangecode` + `AuthClient`/`AuthSecret` in `UECommandLine.txt`. Epic mode removes the hosts redirection, SSL CA bypass and NIFM patch and hides the Servers and Backend tabs. |
 | Fortnite version / patches | Version picker in Play > Game options: "All versions (auto)" or one precise version (4.3.0 ... 40.40, 123 entries mapped to the official IPS build IDs). Selected version installs only its IPS files; all versions installs all 120 IPS files. |
-| Backend & game server detection (Local account only) | Scans the /24 LAN, 127.0.0.1 and the configured IP on all common backend ports (3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 4000, 4567, 5050, 50000, 80, 443...) and game server ports (7777, 7778, 7779, 5595...). The configured IP is always probed on every candidate port even behind a firewall. The best backend is auto-selected and its real HTTP port/WS port saved. |
+| Backend & game server detection (Local account only) | Scans the /24 LAN, 127.0.0.1 and the configured IP on all common backend ports (3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 4000, 4567, 5050, 50000, 80, 443...) and game server ports (7777, 7778, 7779, 5595...). The configured IP is always probed on every candidate port even behind a firewall. The best backend is auto-selected and its real HTTP port/WS port saved; every HTTP backend found fills the backend slots. |
+| Backend slots | Add up to 16 slots (name, URL/IP or host, port, API key, notes). Switch active slot with Use, mark one with Set default, test health (online/offline, version, latency, MCP tool count), remove slots. Slots are saved in `config.ini`. Health checks run asynchronously, one slot at a time. |
+| Local game servers | LAN port detection (7777/7778/7779/5595) merged with `GET /api/game-servers` from the backend API: name, host:port, version, players/max, online state. Pick one as the local Play target (shown on the Play status strip). |
+| MCP API layer | `source/mcp.cpp`: JSON-RPC 2.0 `POST /mcp` (`ping`, `tools/list`, `tools/call`) with API key headers (`X-API-Key`, `Authorization: Bearer`), route discovery on the Backend page, plus REST helpers used by Servers and Shop. Every call has a timeout and runs in a worker thread (never blocks the UI). All backend URLs live in this layer only. |
+| Shop (Local account only) | Reads catalog and V-Bucks balance from the backend, shows items with rarity colour, price and owned state, buys with confirmation (success / refused / already owned), refreshes balance and locker after purchase. If the backend has no catalog endpoint yet, shows a clean empty state. Hidden in Epic Games account mode. |
 | Connection test | HTTP backend, MCP API (`/fortnite/api`, lightswitch), TLS 443 proxy (`/__alkuone_health`), XMPP/WebSocket upgrade, game server port. |
 | Fortnite NSO patches | Copies the official `.ips` files from the FortPatcher-NX release (`all_patches.zip`, tag `v20260515-2daa5a5`), for every version from 4.3.0 to 40.40. Enables NIFM and the PC save name. |
 | SSL CA bypass | Installs the exefs patches of the `ssl` sysmodule (`disable_ca_verification`) that turn off certificate verification. |
@@ -75,6 +83,14 @@ username=Player            # AUTH_LOGIN (if password is empty -> Player@projectr
 password=Rebooted          # AUTH_PASSWORD (empty -> Rebooted)
 ota_repo=paindepic/Alkuyone-Launcher  # GitHub repository of the Alkuone releases (default)
 auto_update_check=true     # automatic OTA check and update at startup
+api_key=                   # API key of the active backend (copied from its slot)
+default_slot=0             # default backend slot index
+slot0_name=Local backend   # saved backend slot N: name, host, port, key, notes
+slot0_host=192.168.1.50
+slot0_port=3551
+game_server_name=          # selected local game server target
+game_server_host=
+game_server_port=0
 lobby=alkuone.jpg          # lobby background
 ```
 
@@ -91,13 +107,18 @@ the Play page / in Settings). Open Servers or Backend and scan; the detected bac
    Choose the Fortnite version in Play > Game options > Fortnite version / patches
    (or keep "All versions (auto)"), then press "Install patches & proxy" and restart the console.
    Press PLAY: the game connects to the Reboot server on the PC.
+   Open **Backend** to save several backend slots (name, URL/IP, port, API key, notes),
+   switch between them, set a default, test health and see MCP tools. Open **Shop** to
+   read the catalog and V-Bucks balance, buy an item and refresh the locker.
+   **Servers** lists backends and local game servers (LAN ports + API); use a game
+   server as Play target if needed.
 5. **Epic Games account** (current Fortnite): select "Epic Games account" on the first-run
    screen (or on the Play page / in Settings). Open Epic Games account and press
    "Sign in with Epic": scan the QR code or open the link on a phone or PC and validate
    the code shown on screen. Then "Prepare Epic mode", restart the console if the
    Fortnite patches were just installed, and press PLAY. Alkuone refreshes the exchange
-   code and writes `UECommandLine.txt` at each launch. Servers and Backend are hidden
-   in this mode.
+   code and writes `UECommandLine.txt` at each launch. Servers, Backend and Shop are
+   hidden in this mode.
 
 ## PC side: local Reboot server
 
@@ -119,13 +140,29 @@ python pc/reboot-lan-proxy.py --cert cert.pem --key key.pem --backend-port 5595
 - If the game version uses CloudStorage served by Lawin, replace `127.0.0.1` with the PC IP in `CloudStorage/DefaultEngine.ini` (XMPP address).
 - On the console, `server_ip` = the LAN IP of the PC.
 
+## Local backend API contract
+
+All requests go through `source/mcp.cpp` (base `http://<host>:<port>`, timeout 4–6 s,
+worker thread). If the slot has an API key, the launcher sends `X-API-Key: <key>` and
+`Authorization: Bearer <key>` on every request.
+
+| Route | Method | Response |
+|---|---|---|
+| `/api/health` | GET | `{"online":true,"version":"1.0.0"}` — fallback `POST /mcp` `ping` if missing |
+| `/mcp` | POST | JSON-RPC 2.0: `initialize`, `ping`, `tools/list` → `{"tools":[{"name":"..."}]}`, `tools/call` → `{"content":[{"type":"text","text":"..."}]}` |
+| `/api/game-servers` | GET | `{"servers":[{"name":"...","host":"192.168.1.50","port":7777,"version":"40.40","players":2,"maxPlayers":16,"online":true}]}` |
+| `/api/shop/catalog` | GET | `{"items":[{"id":"...","name":"...","price":1200,"rarity":"rare","image":"https://...","description":"...","owned":false}]}` (404 = not provided yet) |
+| `/api/shop/balance` | GET | `{"vbucks":2800}` |
+| `/api/shop/purchase` | POST | body `{"itemId":"..."}` → `{"status":"success\|refused\|already_owned","message":"...","balance":1600}` (409 = already owned, 402/403 = refused) |
+| `/api/locker` | GET | `{"items":["id1","id2"]}` (strings or objects with `id`) |
+
 ## OTA
 
 The GitHub repository must contain:
 
 - the `main` branch, file `version`:
   ```
-  0.3.0
+  0.4.0
   <sha256 of the release Alkuone.nro, 64 hex characters>
   ```
 - a release with the asset `Alkuone.nro` (the most recent one is downloaded from
@@ -146,16 +183,18 @@ and the hash (`sha256sum Alkuone.nro` in Git Bash).
 ## Interface (Aurore / Cadran — Graphite)
 
 Pro launcher look inspired by the Epic Games Launcher. Left rail with the
-Alkuone emblem + wordmark, profile card, search and six sections (Play,
-Servers, Backend, Logs, Info, Settings). The interface is English-only. Servers
-and Backend are hidden when the Epic Games account is selected. Right side:
+Alkuone emblem + wordmark, profile card, search and seven sections (Play,
+Servers, Backend, Shop, Logs, Info, Settings). The interface is English-only.
+Servers, Backend and Shop are hidden when the Epic Games account is selected. Right side:
 page title in Burbank Big Condensed Bold (the Fortnite font) with a section
 colour accent bar, hairline rule, then opaque graphite panels with real drop
 shadows. Behind every screen, the blurred key art of the selected lobby
 ("Lobby background" in Profile) with directional scrims and the Alkuone emblem
 as a watermark. Each section has its own accent colour on nav icons, the title
 bar, status-strip kickers and search icon tiles: gold Play, teal Servers, blue
-Backend, iris Logs, violet Info, amber Settings. Fortnite gold is used for
+Backend, orange Shop, iris Logs, violet Info, amber Settings. The Shop uses a
+rarity-coloured strip on each item (common grey, uncommon teal, rare blue, epic
+violet, legendary amber, mythic gold). Fortnite gold is used for
 primary actions (PLAY, Install, Sign in) and the active mode / tab / version;
 blue marks selection and focus. No glassmorphism, no translucent panels, no
 neon gradients, no emoji.
@@ -164,10 +203,11 @@ neon gradients, no emoji.
 lands on the page's main control and hidden sections are skipped), **X** context
 action (options, scan, filter, install, check update, sign in...), **Y** quick
 search. The quick search page lists every page and key action; type a keyword
-("backend", "patches", "ota", "epic", "account"...) and press A on a result to
+("backend", "patches", "ota", "shop", "epic", "account"...) and press A on a result to
 jump there or run the action. A on the sidebar search card or X on Settings
 opens the same search. In Epic Games account mode, local-only pages and actions
-(Servers, Backend, Scan the network, Test backend) are filtered out. The sidebar
+(Servers, Backend, Shop, Scan the network, Test backend, Refresh shop) are
+filtered out. The sidebar
 footer shows the active buttons for the current page.
 
 Navigation only refreshes the page being shown (logs, server cards, results,

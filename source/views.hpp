@@ -34,6 +34,7 @@ inline const NVGcolor kIce       = nvgRGB(0x4C, 0x9A, 0xFF);
 inline const NVGcolor kTeal      = nvgRGB(0x3D, 0xD6, 0x8C);
 inline const NVGcolor kIris      = nvgRGB(0x6E, 0x8B, 0xD6);
 inline const NVGcolor kViolet    = nvgRGB(0x9B, 0x8C, 0xFF);
+inline const NVGcolor kShop      = nvgRGB(0xFF, 0x9A, 0x5C);
 inline const NVGcolor kGold      = nvgRGB(0xFF, 0xD4, 0x3B);
 inline const NVGcolor kGoldHi    = nvgRGB(0xFF, 0xE2, 0x7A);
 inline const NVGcolor kAmber     = nvgRGB(0xF0, 0xB0, 0x3C);

@@ -13,6 +13,7 @@
 #include <cctype>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -104,6 +105,8 @@ NVGcolor AlkuoneActivity::sectionAccent(int page) const {
             return vk::kTeal;
         case PAGE_BACKEND:
             return vk::kAccent;
+        case PAGE_SHOP:
+            return vk::kShop;
         case PAGE_LOGS:
             return vk::kIris;
         case PAGE_OTA:
@@ -149,6 +152,7 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     pageTitles_[PAGE_PLAY]         = "PLAY";
     pageTitles_[PAGE_SERVERS]      = "SERVERS";
     pageTitles_[PAGE_BACKEND]      = "BACKEND";
+    pageTitles_[PAGE_SHOP]         = "SHOP";
     pageTitles_[PAGE_LOGS]         = "LOGS";
     pageTitles_[PAGE_INFO]         = "INFO";
     pageTitles_[PAGE_SETTINGS]     = "SETTINGS";
@@ -520,11 +524,11 @@ a::Box* AlkuoneActivity::buildSidebar() {
 
     auto* navBox = new a::Box(a::Axis::COLUMN);
     navBox->setGap(4.0f);
-    static const char* kIcons[kNavCount] = { "gamepad", "search", "server", "code", "info", "settings" };
-    static const char* kLabels[kNavCount] = { "Play", "Servers", "Backend", "Logs", "Info", "Settings" };
-    static const NVGcolor kAccents[kNavCount] = { vk::kGold, vk::kTeal, vk::kAccent, vk::kIris, vk::kViolet, vk::kAmber };
+    static const char* kIcons[kNavCount] = { "gamepad", "search", "server", "tag", "code", "info", "settings" };
+    static const char* kLabels[kNavCount] = { "Play", "Servers", "Backend", "Shop", "Logs", "Info", "Settings" };
+    static const NVGcolor kAccents[kNavCount] = { vk::kGold, vk::kTeal, vk::kAccent, vk::kShop, vk::kIris, vk::kViolet, vk::kAmber };
     for (int i = 0; i < kNavCount; ++i) {
-        nav_[i] = new vk::NavItem(kIcons[i], kLabels[i], [this, i]() { showPage(i); }, kAccents[i]);
+        nav_[i] = new vk::NavItem(kIcons[i], kLabels[i], [this, i]() { showPage(navPageForIndex(i)); }, kAccents[i]);
         navBox->addView(nav_[i]);
     }
     bar->addView(navBox);
@@ -589,6 +593,8 @@ a::Box* AlkuoneActivity::buildContent() {
     pageBox_[PAGE_SERVERS]      = buildServersPage();
     addLog(LogSource::LAUNCHER, "buildContent: Backend page");
     pageBox_[PAGE_BACKEND]      = buildBackendPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Shop page");
+    pageBox_[PAGE_SHOP]         = buildShopPage();
     addLog(LogSource::LAUNCHER, "buildContent: Logs page");
     pageBox_[PAGE_LOGS]         = buildLogsPage();
     addLog(LogSource::LAUNCHER, "buildContent: Info page");
@@ -987,36 +993,58 @@ a::Box* AlkuoneActivity::buildServersPage() {
     topRow->addView(serversScanBtn_);
     page->addView(topRow);
 
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    auto* listWrap = new a::Box(a::Axis::COLUMN);
+    listWrap->setGap(8.0f);
+    listWrap->setPadding(0.0f, 2.0f, 0.0f, 2.0f);
+
     serversEmpty_ = new vk::Panel(12.0f, false, a::Axis::COLUMN);
-    serversEmpty_->setGrow(1.0f);
     serversEmpty_->setAlignItems(a::AlignItems::CENTER);
     serversEmpty_->setJustifyContent(a::JustifyContent::CENTER);
-    serversEmpty_->setPadding(30.0f, 30.0f, 30.0f, 30.0f);
-    serversEmpty_->setGap(10.0f);
-    auto* emblem = new vk::RoundedImage();
-    emblem->setImageFromRes("img/alkuone_mark.png");
-    emblem->setWidth(64.0f);
-    emblem->setHeight(64.0f);
-    emblem->setCornerRadius(14.0f);
-    emblem->setScalingType(a::ImageScalingType::FILL);
-    serversEmpty_->addView(emblem);
-    serversEmpty_->addView(vk::makeDisplay("NO SERVER FOUND", 34.0f, vk::kInk));
+    serversEmpty_->setPadding(14.0f, 24.0f, 14.0f, 24.0f);
+    serversEmpty_->setGap(6.0f);
+    serversEmpty_->addView(vk::makeDisplay("NO BACKEND FOUND", 28.0f, vk::kInk));
     serversEmpty_->addView(vk::makeLabel("Host a server (CoreV2, Reboot, Retilted, Neonite) and scan your local network.",
-                                         13.0f, vk::kInkSoft, true));
-    auto* emptyBtn = new vk::AuroraButton("SCAN LOCAL NETWORK", true, "search", 52.0f);
-    emptyBtn->setMarginTop(8.0f);
-    emptyBtn->setWidth(370.0f);
+                                         12.5f, vk::kInkSoft, true));
+    auto* emptyBtn = new vk::AuroraButton("SCAN LOCAL NETWORK", true, "search", 42.0f);
+    emptyBtn->setMarginTop(4.0f);
+    emptyBtn->setWidth(320.0f);
     emptyBtn->registerClickAction([this](a::View*) {
         startScanBackends();
         return true;
     });
     serversEmpty_->addView(emptyBtn);
-    page->addView(serversEmpty_);
+    listWrap->addView(serversEmpty_);
 
     serversList_ = new a::Box(a::Axis::COLUMN);
-    serversList_->setGap(10.0f);
+    serversList_->setGap(8.0f);
     serversList_->setVisibility(a::Visibility::GONE);
-    page->addView(serversList_);
+    listWrap->addView(serversList_);
+
+    auto* gsHead = new a::Box(a::Axis::ROW);
+    gsHead->setAlignItems(a::AlignItems::CENTER);
+    gsHead->setMarginTop(6.0f);
+    gsHead->addView(vk::makeKicker("LOCAL GAME SERVERS", vk::kTeal));
+    gsHead->addView(growSpacer());
+    gameServersMeta_ = vk::makeLabel("Not checked", 11.5f, vk::kInkMuted, true);
+    gameServersMeta_->setMarginRight(8.0f);
+    gsHead->addView(gameServersMeta_);
+    gameServersRefreshBtn_ = new vk::AuroraButton("Fetch", false, "refresh", 34.0f);
+    gameServersRefreshBtn_->setWidth(112.0f);
+    gameServersRefreshBtn_->registerClickAction([this](a::View*) {
+        startGameServersFetch(true);
+        return true;
+    });
+    gsHead->addView(gameServersRefreshBtn_);
+    listWrap->addView(gsHead);
+
+    gameServersList_ = new a::Box(a::Axis::COLUMN);
+    gameServersList_->setGap(8.0f);
+    gameServersList_->setMarginBottom(4.0f);
+    listWrap->addView(gameServersList_);
+    scroll->setContentView(listWrap);
+    page->addView(scroll);
     return page;
 }
 
@@ -1026,11 +1054,15 @@ a::Box* AlkuoneActivity::buildServersPage() {
 
 a::Box* AlkuoneActivity::buildBackendPage() {
     auto* page = new a::Box(a::Axis::COLUMN);
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    auto* body = new a::Box(a::Axis::COLUMN);
+    body->setGap(10.0f);
 
     auto* cur = new vk::Panel(12.0f, false, a::Axis::COLUMN);
     cur->setAlignItems(a::AlignItems::STRETCH);
-    cur->setPadding(16.0f, 20.0f, 16.0f, 20.0f);
-    cur->setGap(10.0f);
+    cur->setPadding(14.0f, 18.0f, 14.0f, 18.0f);
+    cur->setGap(8.0f);
 
     auto* curTop = new a::Box(a::Axis::ROW);
     curTop->setAlignItems(a::AlignItems::CENTER);
@@ -1044,10 +1076,10 @@ a::Box* AlkuoneActivity::buildBackendPage() {
     curText->addView(backendCurrentSub_);
     curTop->addView(curText);
 
-    backendTestBtn_ = new vk::AuroraButton("Test connection", false, "bolt", 40.0f);
-    backendTestBtn_->setWidth(178.0f);
+    backendTestBtn_ = new vk::AuroraButton("Test MCP", false, "bolt", 40.0f);
+    backendTestBtn_->setWidth(150.0f);
     backendTestBtn_->registerClickAction([this](a::View*) {
-        testBackendConnection(config_.serverIp, config_.backendPort, config_.wsPort);
+        startMcpProbe(true);
         return true;
     });
     curTop->addView(backendTestBtn_);
@@ -1064,12 +1096,13 @@ a::Box* AlkuoneActivity::buildBackendPage() {
     pills->addView(backendPillMcp_);
     pills->addView(backendPillXmpp_);
     cur->addView(pills);
-    page->addView(cur);
+    backendMcpLabel_ = vk::makeLabel("MCP API: not tested", 12.0f, vk::kInkSoft, true);
+    cur->addView(backendMcpLabel_);
+    body->addView(cur);
 
     auto* bar = new a::Box(a::Axis::ROW);
     bar->setGap(10.0f);
-    bar->setMarginTop(12.0f);
-    backendScanBtn_ = new vk::AuroraButton("SCAN NETWORK", true, "search", 48.0f);
+    backendScanBtn_ = new vk::AuroraButton("SCAN NETWORK", true, "search", 46.0f);
     backendScanBtn_->setGrow(1.0f);
     backendScanBtn_->registerClickAction([this](a::View*) {
         startScanBackends();
@@ -1077,34 +1110,100 @@ a::Box* AlkuoneActivity::buildBackendPage() {
     });
     bar->addView(backendScanBtn_);
 
-    auto* proxyPatchBtn = new vk::AuroraButton("Install patches & proxy", false, "shield", 48.0f);
+    auto* proxyPatchBtn = new vk::AuroraButton("Install patches & proxy", false, "shield", 46.0f);
     proxyPatchBtn->setGrow(1.0f);
     proxyPatchBtn->registerClickAction([this](a::View*) {
         startInstall(true);
         return true;
     });
     bar->addView(proxyPatchBtn);
-    page->addView(bar);
+    body->addView(bar);
 
     backendProgressCard_ = new vk::Panel(10.0f, false, a::Axis::COLUMN);
     backendProgressCard_->setAlignItems(a::AlignItems::STRETCH);
     backendProgressCard_->setPadding(12.0f, 18.0f, 12.0f, 18.0f);
     backendProgressCard_->setGap(8.0f);
-    backendProgressCard_->setMarginTop(10.0f);
     backendProgressLabel_ = vk::makeLabel("Scanning local network...", 13.0f, vk::kInkSoft, true);
     backendProgressCard_->addView(backendProgressLabel_);
     backendBar_ = new ck::Bar();
     backendBar_->setHeight(8.0f);
     backendProgressCard_->addView(backendBar_);
     backendProgressCard_->setVisibility(a::Visibility::GONE);
-    page->addView(backendProgressCard_);
+    body->addView(backendProgressCard_);
+
+    auto* slotsHead = new a::Box(a::Axis::ROW);
+    slotsHead->setAlignItems(a::AlignItems::CENTER);
+    slotsHead->setMarginTop(4.0f);
+    slotsHead->addView(vk::makeKicker("BACKEND SLOTS", vk::kAccent));
+    slotsHead->addView(growSpacer());
+    addSlotBtn_ = new vk::AuroraButton("Add slot", false, "server", 36.0f);
+    addSlotBtn_->setWidth(148.0f);
+    addSlotBtn_->registerClickAction([this](a::View*) {
+        addSlotFlow();
+        return true;
+    });
+    slotsHead->addView(addSlotBtn_);
+    body->addView(slotsHead);
+
+    slotsList_ = new a::Box(a::Axis::COLUMN);
+    slotsList_->setGap(8.0f);
+    body->addView(slotsList_);
+
+    auto* detectedHead = new a::Box(a::Axis::ROW);
+    detectedHead->setMarginTop(6.0f);
+    detectedHead->addView(vk::makeKicker("DETECTED ON LAN", vk::kTeal));
+    body->addView(detectedHead);
 
     backendResultsList_ = new a::Box(a::Axis::COLUMN);
-    backendResultsList_->setGap(10.0f);
-    backendResultsList_->setMarginTop(12.0f);
-    page->addView(backendResultsList_);
+    backendResultsList_->setGap(8.0f);
+    body->addView(backendResultsList_);
 
-    page->addView(growSpacer());
+    scroll->setContentView(body);
+    page->addView(scroll);
+    return page;
+}
+
+// ---------------------------------------------------------------------------
+// Page 3b: Shop (local account only)
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildShopPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+    page->setGap(10.0f);
+
+    auto* top = new vk::Panel(12.0f, false, a::Axis::ROW);
+    top->setPadding(14.0f, 18.0f, 14.0f, 18.0f);
+    top->setGap(14.0f);
+    top->addView(vk::makeIconTile("tag", vk::kShop, 44.0f));
+    auto* texts = new a::Box(a::Axis::COLUMN);
+    texts->setGrow(1.0f);
+    texts->setGap(2.0f);
+    texts->addView(vk::makeKicker("LOCAL SHOP · V-BUCKS", vk::kShop));
+    shopBalanceLabel_ = vk::makeTitle("V-Bucks: -", 22.0f, vk::kInk);
+    texts->addView(shopBalanceLabel_);
+    shopStatusLabel_ = vk::makeLabel("Shop not loaded. Press Refresh.", 12.0f, vk::kInkSoft);
+    texts->addView(shopStatusLabel_);
+    top->addView(texts);
+    shopRefreshBtn_ = new vk::AuroraButton("Refresh", false, "refresh", 42.0f);
+    shopRefreshBtn_->setWidth(148.0f);
+    shopRefreshBtn_->registerClickAction([this](a::View*) {
+        startShopRefresh(true);
+        return true;
+    });
+    top->addView(shopRefreshBtn_);
+    page->addView(top);
+
+    shopLockerLabel_ = vk::makeLabel("Locker: not loaded", 12.0f, vk::kInkMuted, true);
+    shopLockerLabel_->setMarginLeft(4.0f);
+    page->addView(shopLockerLabel_);
+
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    shopItemsBox_ = new a::Box(a::Axis::COLUMN);
+    shopItemsBox_->setGap(8.0f);
+    shopItemsBox_->setPadding(0.0f, 2.0f, 0.0f, 2.0f);
+    scroll->setContentView(shopItemsBox_);
+    page->addView(scroll);
     return page;
 }
 
@@ -1809,8 +1908,10 @@ void AlkuoneActivity::refreshSearchPage() {
           "play home fortnite launch account mode epic local", PAGE_PLAY, 0, false },
         { "Servers", "Local servers found on the network", "server",
           "servers lan local matchmaking scan", PAGE_SERVERS, 0, true },
-        { "Backend", "Scan and test the active local backend", "globe",
-          "backend scan network xmpp mcp port test connection local", PAGE_BACKEND, 0, true },
+        { "Backend", "Saved slots, health and MCP tool discovery", "globe",
+          "backend scan network xmpp mcp port test connection local slots api key", PAGE_BACKEND, 0, true },
+        { "Shop", "Local catalog, V-Bucks balance and purchases", "tag",
+          "shop store catalog items vbucks buy purchase locker rotation", PAGE_SHOP, 0, true },
         { "Logs", "Launcher, backend and patch log", "code",
           "logs console activity history filter launcher backend patches", PAGE_LOGS, 0, false },
         { "Settings", "Account, IP address, password and updates", "settings",
@@ -1837,6 +1938,8 @@ void AlkuoneActivity::refreshSearchPage() {
           "test backend connection http tls mcp xmpp", -1, 4, true },
         { "Check for updates", "Look for a new Alkuone version", "refresh",
           "check update ota alkuone", -1, 3, false },
+        { "Refresh shop", "Reload catalog, V-Bucks balance and locker", "tag",
+          "shop refresh catalog balance locker", -1, 5, true },
     };
 
     const std::string q = toLower(trim(searchQuery_));
@@ -1933,14 +2036,51 @@ void AlkuoneActivity::selectLobby(const std::string& filename) {
 // Navigation & Refresh
 // ---------------------------------------------------------------------------
 
+int AlkuoneActivity::navPageForIndex(int index) const {
+    static const int kPages[kNavCount] = { PAGE_PLAY, PAGE_SERVERS, PAGE_BACKEND, PAGE_SHOP,
+                                           PAGE_LOGS, PAGE_INFO, PAGE_SETTINGS };
+    return (index >= 0 && index < kNavCount) ? kPages[index] : PAGE_PLAY;
+}
+
+int AlkuoneActivity::navIndexForPage(int page) const {
+    switch (page) {
+        case PAGE_PLAY:
+        case PAGE_PLAY_OPTIONS:
+        case PAGE_EPIC:
+        case PAGE_VERSIONS:
+            return 0;
+        case PAGE_SERVERS:
+            return 1;
+        case PAGE_BACKEND:
+            return 2;
+        case PAGE_SHOP:
+            return 3;
+        case PAGE_LOGS:
+            return 4;
+        case PAGE_INFO:
+            return 5;
+        case PAGE_SETTINGS:
+        case PAGE_PATCHES:
+        case PAGE_OTA:
+        case PAGE_PROFILE:
+            return 6;
+        default:
+            return -1;
+    }
+}
+
+bool AlkuoneActivity::isLocalOnlyPage(int page) const {
+    return page == PAGE_SERVERS || page == PAGE_BACKEND || page == PAGE_SHOP;
+}
+
 void AlkuoneActivity::updateNavVisibility() {
     const bool epic = isEpicMode(config_);
-    const a::Visibility localOnly = epic ? a::Visibility::GONE : a::Visibility::VISIBLE;
-    if (nav_[PAGE_SERVERS] != nullptr) {
-        nav_[PAGE_SERVERS]->setVisibility(localOnly);
-    }
-    if (nav_[PAGE_BACKEND] != nullptr) {
-        nav_[PAGE_BACKEND]->setVisibility(localOnly);
+    for (int i = 0; i < kNavCount; ++i) {
+        if (nav_[i] == nullptr) {
+            continue;
+        }
+        const bool hide = epic && isLocalOnlyPage(navPageForIndex(i));
+        nav_[i]->setVisibility(hide ? a::Visibility::GONE : a::Visibility::VISIBLE);
     }
 }
 
@@ -1948,7 +2088,7 @@ void AlkuoneActivity::showPage(int page) {
     if (page < 0 || page >= kPageCount) {
         return;
     }
-    if (isEpicMode(config_) && (page == PAGE_SERVERS || page == PAGE_BACKEND)) {
+    if (isEpicMode(config_) && isLocalOnlyPage(page)) {
         page = PAGE_PLAY;
     }
     updateNavVisibility();
@@ -1958,14 +2098,7 @@ void AlkuoneActivity::showPage(int page) {
             pageBox_[i]->setVisibility(i == page ? a::Visibility::VISIBLE : a::Visibility::GONE);
         }
     }
-    int navIdx = -1;
-    if (page < kNavCount) {
-        navIdx = page;
-    } else if (page == PAGE_PLAY_OPTIONS || page == PAGE_EPIC || page == PAGE_VERSIONS) {
-        navIdx = PAGE_PLAY;
-    } else if (page != PAGE_SEARCH) {
-        navIdx = PAGE_SETTINGS;
-    }
+    const int navIdx = navIndexForPage(page);
     for (int i = 0; i < kNavCount; ++i) {
         if (nav_[i] != nullptr) {
             nav_[i]->setSelected(i == navIdx);
@@ -1991,9 +2124,22 @@ void AlkuoneActivity::refreshActivePage() {
             break;
         case PAGE_SERVERS:
             refreshServersPage();
+            if (!isEpicMode(config_) && !gameServersFetched_ && !gameServersBusy_) {
+                startGameServersFetch(false);
+            }
             break;
         case PAGE_BACKEND:
             refreshBackendPage();
+            if (!isEpicMode(config_) && !mcpAutoTried_ && !mcpBusy_) {
+                mcpAutoTried_ = true;
+                startMcpProbe(false);
+            }
+            break;
+        case PAGE_SHOP:
+            refreshShopPage();
+            if (!isEpicMode(config_) && !shopLoaded_ && !shopBusy_) {
+                startShopRefresh(false);
+            }
             break;
         case PAGE_LOGS:
             refreshLogsPage();
@@ -2043,6 +2189,7 @@ void AlkuoneActivity::refreshAll() {
     refreshPlayOptionsPage();
     refreshServersPage();
     refreshBackendPage();
+    refreshShopPage();
     refreshLogsPage();
     refreshSettingsPage();
     refreshPatchesPage();
@@ -2199,7 +2346,9 @@ void AlkuoneActivity::refreshPlayPage() {
     }
     if (stripServersSub_ != nullptr) {
         stripServersSub_->setText(epic ? "Official server"
-                                       : (backends_.empty() ? "Scan in Servers" : "LAN detected"));
+                                       : (config_.gameServerPort > 0
+                                              ? ("Play target " + config_.gameServerHost + ":" + std::to_string(config_.gameServerPort))
+                                              : (backends_.empty() ? "Scan in Servers" : "LAN detected")));
     }
     if (stripBackendVal_ != nullptr) {
         stripBackendVal_->setText(epic ? "Epic account"
@@ -2251,6 +2400,304 @@ void AlkuoneActivity::refreshPlayPage() {
     }
 }
 
+a::Box* AlkuoneActivity::makeSlotCard(int index) {
+    if (index < 0 || index >= static_cast<int>(config_.backendSlots.size())) {
+        return new a::Box();
+    }
+    const BackendSlot slot = config_.backendSlots[static_cast<size_t>(index)];
+    const SlotHealth health = index < static_cast<int>(slotHealth_.size()) ? slotHealth_[static_cast<size_t>(index)] : SlotHealth{};
+    const bool checking = index < static_cast<int>(slotChecking_.size()) && slotChecking_[static_cast<size_t>(index)];
+    const bool isDefault = index == config_.defaultSlot;
+    const bool isActive = (slot.port == config_.backendPort) &&
+                          (slot.host == config_.serverIp || slot.name == config_.backendName);
+    const NVGcolor accent = checking ? vk::kIce
+                                     : (health.tested ? (health.online ? vk::kTeal : vk::kCoral) : vk::kInkMuted);
+
+    auto* card = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+    card->setAlignItems(a::AlignItems::STRETCH);
+    card->setPadding(10.0f, 16.0f, 10.0f, 18.0f);
+    card->setGap(6.0f);
+    card->setAccentStrip(accent, true);
+
+    auto* top = new a::Box(a::Axis::ROW);
+    top->setAlignItems(a::AlignItems::CENTER);
+    top->setGap(8.0f);
+    top->addView(vk::makeTitle(slot.name.empty() ? slot.host : slot.name, 16.5f, vk::kInk));
+    if (isDefault) {
+        top->addView(new vk::StatusPill("Default", vk::kAmber));
+    }
+    if (isActive) {
+        top->addView(new vk::StatusPill("Active", vk::kAccent));
+    }
+    if (!slot.apiKey.empty()) {
+        top->addView(new vk::StatusPill("API key", vk::kIris));
+    }
+    if (!slot.notes.empty()) {
+        top->addView(new vk::StatusPill(slot.notes, vk::kInkMuted));
+    }
+    top->addView(growSpacer());
+    const std::string healthText = checking ? "Checking..."
+                                            : (health.tested ? (health.online ? "Online" : "Offline") : "Not tested");
+    top->addView(new vk::StatusPill(healthText, accent));
+    if (!checking && health.online) {
+        if (!health.version.empty()) {
+            top->addView(new vk::StatusPill("v" + health.version, vk::kAccent));
+        }
+        top->addView(new vk::StatusPill(std::to_string(health.latencyMs) + " ms", vk::kTeal));
+    }
+    card->addView(top);
+
+    std::string detail = slot.host + ":" + std::to_string(slot.port);
+    if (health.tested && !health.online && !health.error.empty()) {
+        detail += " · " + health.error;
+    } else if (health.online && health.toolsCount >= 0) {
+        detail += " · MCP: " + std::to_string(health.toolsCount) + " tool(s)";
+    }
+    card->addView(vk::makeLabel(detail, 11.5f, vk::kInkSoft, true));
+
+    auto* actions = new a::Box(a::Axis::ROW);
+    actions->setGap(8.0f);
+    auto* useBtn = new vk::AuroraButton(isActive ? "Active" : "Use", !isActive, "check", 36.0f);
+    useBtn->setWidth(132.0f);
+    useBtn->registerClickAction([this, index](a::View*) {
+        activateSlot(index);
+        return true;
+    });
+    actions->addView(useBtn);
+    auto* defBtn = new vk::AuroraButton(isDefault ? "Default" : "Set default", isDefault, "save", 36.0f);
+    defBtn->setWidth(158.0f);
+    defBtn->registerClickAction([this, index](a::View*) {
+        setDefaultSlot(index);
+        return true;
+    });
+    actions->addView(defBtn);
+    auto* testBtn = new vk::AuroraButton(checking ? "Testing..." : "Test", false, "bolt", 36.0f);
+    testBtn->setWidth(120.0f);
+    testBtn->registerClickAction([this, index](a::View*) {
+        startSlotCheck(index, true);
+        return true;
+    });
+    actions->addView(testBtn);
+    auto* delBtn = new vk::AuroraButton("Remove", false, "trash", 36.0f);
+    delBtn->setWidth(124.0f);
+    delBtn->registerClickAction([this, index](a::View*) {
+        deleteSlot(index);
+        return true;
+    });
+    actions->addView(delBtn);
+    card->addView(actions);
+    return card;
+}
+
+a::Box* AlkuoneActivity::makeGameServerCard(const GameServerInfo& gs) {
+    const bool isTarget = config_.gameServerPort == gs.port && config_.gameServerHost == gs.host;
+    const NVGcolor accent = gs.online ? vk::kTeal : vk::kInkMuted;
+    auto* card = new vk::Panel(8.0f, true, a::Axis::ROW);
+    card->setAlignItems(a::AlignItems::CENTER);
+    card->setPadding(8.0f, 14.0f, 8.0f, 16.0f);
+    card->setGap(12.0f);
+    card->setAccentStrip(accent, true);
+    card->addView(vk::makeIconTile("gamepad", accent, 36.0f));
+    auto* col = new a::Box(a::Axis::COLUMN);
+    col->setGrow(1.0f);
+    col->setGap(2.0f);
+    std::string title = gs.name.empty() ? (gs.host + ":" + std::to_string(gs.port)) : gs.name;
+    col->addView(vk::makeTitle(title, 15.0f, vk::kInk));
+    std::string sub = gs.host + ":" + std::to_string(gs.port);
+    if (!gs.version.empty()) {
+        sub += " · v" + gs.version;
+    }
+    if (gs.players >= 0) {
+        sub += " · " + std::to_string(gs.players) + (gs.maxPlayers > 0 ? "/" + std::to_string(gs.maxPlayers) : "") + " players";
+    }
+    sub += gs.fromLan ? " · LAN port" : " · API";
+    col->addView(vk::makeLabel(sub, 11.5f, vk::kInkSoft, true));
+    card->addView(col);
+    card->addView(new vk::StatusPill(gs.online ? "Online" : "Offline", accent));
+    auto* useBtn = new vk::AuroraButton(isTarget ? "Play target" : "Use for Play", !isTarget, "check", 38.0f);
+    useBtn->setWidth(172.0f);
+    useBtn->registerClickAction([this, gs](a::View*) {
+        config_.gameServerName = gs.name;
+        config_.gameServerHost = gs.host;
+        config_.gameServerPort = gs.port;
+        addLog(LogSource::BACKEND, "Game server target: " + gs.host + ":" + std::to_string(gs.port));
+        saveConfig();
+        cu::notify("Play target: " + gs.host + ":" + std::to_string(gs.port), cu::Toast::Done);
+        return true;
+    });
+    card->addView(useBtn);
+    return card;
+}
+
+void AlkuoneActivity::refreshSlotsList() {
+    if (slotsList_ == nullptr) {
+        return;
+    }
+    std::string sig = std::to_string(config_.defaultSlot) + "|" + config_.serverIp + ":" + std::to_string(config_.backendPort) +
+                      "|" + config_.backendName + "|" + std::to_string(config_.backendSlots.size());
+    for (size_t i = 0; i < config_.backendSlots.size(); ++i) {
+        const auto& s = config_.backendSlots[i];
+        sig += "|" + s.name + "," + s.host + "," + std::to_string(s.port) + "," + s.apiKey + "," + s.notes;
+        if (i < slotHealth_.size()) {
+            const auto& h = slotHealth_[i];
+            sig += "," + std::string(h.tested ? "1" : "0") + (h.online ? "1" : "0") + "," + h.version + "," +
+                   std::to_string(h.latencyMs) + "," + std::to_string(h.toolsCount) + "," + h.error;
+        }
+        sig += (i < slotChecking_.size() && slotChecking_[i]) ? ",c" : ",-";
+    }
+    if (sig == slotsSig_) {
+        return;
+    }
+    slotsSig_ = sig;
+    slotsList_->clearViews(true);
+    if (config_.backendSlots.empty()) {
+        slotsList_->addView(vk::makeLabel("No backend slot yet. Press Add slot.", 12.0f, vk::kInkMuted, true));
+        return;
+    }
+    for (size_t i = 0; i < config_.backendSlots.size(); ++i) {
+        slotsList_->addView(makeSlotCard(static_cast<int>(i)));
+    }
+}
+
+void AlkuoneActivity::refreshShopPage() {
+    if (shopBalanceLabel_ != nullptr) {
+        shopBalanceLabel_->setText(shopBalance_ >= 0 ? ("V-Bucks: " + std::to_string(shopBalance_)) : "V-Bucks: -");
+    }
+    if (shopRefreshBtn_ != nullptr) {
+        shopRefreshBtn_->setText(shopBusy_ ? "Loading..." : "Refresh");
+    }
+    if (shopStatusLabel_ != nullptr) {
+        std::string text;
+        NVGcolor color = vk::kInkSoft;
+        if (shopBusy_) {
+            text = "Loading catalog, balance and locker...";
+            color = vk::kIce;
+        } else if (!shopError_.empty()) {
+            text = shopError_;
+            color = vk::kCoral;
+        } else if (!shopNotice_.empty()) {
+            text = shopNotice_;
+            color = vk::kTeal;
+        } else if (shopLoaded_) {
+            text = "Catalog: " + std::to_string(shopItems_.size()) + " item(s)";
+        } else {
+            text = "Shop not loaded. Press Refresh.";
+        }
+        shopStatusLabel_->setText(text);
+        shopStatusLabel_->setTextColor(color);
+    }
+    if (shopLockerLabel_ != nullptr) {
+        shopLockerLabel_->setText(shopLockerKnown_ ? ("Locker: " + std::to_string(shopLocker_.size()) + " item(s)")
+                                                   : "Locker: not loaded");
+    }
+    if (shopItemsBox_ == nullptr) {
+        return;
+    }
+
+    std::string sig = std::string(shopBusy_ ? "b" : "-") + (shopLoaded_ ? "l" : "-") + "|" + shopError_ + "|" +
+                      std::to_string(shopItems_.size()) + "|" + std::to_string(shopBalance_) + "|" +
+                      (shopLockerKnown_ ? "k" : "-") + std::to_string(shopLocker_.size());
+    for (const auto& it : shopItems_) {
+        sig += "|" + it.id + "," + it.name + "," + std::to_string(it.price) + "," + it.rarity + "," +
+               (it.owned ? "1" : "0") + "," + it.description;
+    }
+    const std::string effectiveSig = sig + "|" + shopNotice_;
+    if (effectiveSig == shopSig_) {
+        return;
+    }
+    shopSig_ = effectiveSig;
+    shopItemsBox_->clearViews(true);
+
+    auto addEmpty = [this](const char* title, const std::string& message, const std::string& detail) {
+        auto* empty = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+        empty->setAlignItems(a::AlignItems::CENTER);
+        empty->setJustifyContent(a::JustifyContent::CENTER);
+        empty->setPadding(26.0f, 26.0f, 26.0f, 26.0f);
+        empty->setGap(8.0f);
+        empty->addView(vk::makeDisplay(title, 28.0f, vk::kInk));
+        empty->addView(vk::makeLabel(message, 13.0f, vk::kInkSoft));
+        if (!detail.empty()) {
+            auto* d = vk::makeLabel(detail, 11.5f, vk::kInkMuted);
+            d->setLineHeight(1.35f);
+            empty->addView(d);
+        }
+        shopItemsBox_->addView(empty);
+    };
+
+    if (shopBusy_ && !shopLoaded_) {
+        addEmpty("LOADING SHOP", "Reading the catalog from the local backend.", "");
+        return;
+    }
+    if (!shopError_.empty() || (shopLoaded_ && shopItems_.empty())) {
+        const bool unsupported = shopError_.find("not available") != std::string::npos ||
+                                 shopError_.find("not provided") != std::string::npos ||
+                                 shopError_.find("404") != std::string::npos;
+        addEmpty(unsupported ? "SHOP CATALOG NOT PROVIDED" : "SHOP UNAVAILABLE",
+                 unsupported ? "This backend does not expose the shop catalog yet."
+                             : (shopError_.empty() ? "The shop catalog is empty." : shopError_),
+                 "Expected API on the local backend: GET /api/shop/catalog, GET /api/shop/balance, "
+                 "POST /api/shop/purchase, GET /api/locker, GET /api/game-servers (X-API-Key header).");
+        return;
+    }
+    if (!shopLoaded_) {
+        addEmpty("SHOP NOT LOADED", "Press Refresh to load the catalog from the local backend.", "");
+        return;
+    }
+
+    auto rarityColor = [](const std::string& rarity) -> NVGcolor {
+        if (rarity == "uncommon") return vk::kTeal;
+        if (rarity == "rare") return vk::kAccent;
+        if (rarity == "epic") return vk::kViolet;
+        if (rarity == "legendary") return vk::kAmber;
+        if (rarity == "mythic") return vk::kGold;
+        return vk::kInkMuted;
+    };
+    auto upperRarity = [](std::string r) {
+        for (char& c : r) {
+            c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+        return r.empty() ? std::string("COMMON") : r;
+    };
+    for (const auto& item : shopItems_) {
+        bool owned = item.owned;
+        for (const auto& id : shopLocker_) {
+            if (id == item.id) {
+                owned = true;
+                break;
+            }
+        }
+        const NVGcolor rarityAccent = rarityColor(item.rarity);
+        auto* card = new vk::Panel(8.0f, false, a::Axis::ROW);
+        card->setAlignItems(a::AlignItems::CENTER);
+        card->setPadding(8.0f, 12.0f, 8.0f, 14.0f);
+        card->setGap(12.0f);
+        card->setAccentStrip(rarityAccent, true);
+        card->addView(vk::makeIconTile("tag", rarityAccent, 42.0f));
+        auto* col = new a::Box(a::Axis::COLUMN);
+        col->setGrow(1.0f);
+        col->setGap(1.0f);
+        col->addView(vk::makeTitle(item.name, 15.5f, vk::kInk));
+        col->addView(vk::makeKicker(upperRarity(item.rarity) + (owned ? " · OWNED" : ""), rarityAccent));
+        if (!item.description.empty()) {
+            col->addView(vk::makeLabel(item.description, 11.0f, vk::kInkMuted, true));
+        }
+        card->addView(col);
+        card->addView(vk::makeTitle(std::to_string(item.price) + " V-Bucks", 15.0f, vk::kGold));
+        auto* buyBtn = new vk::AuroraButton(owned ? "Owned" : "BUY", !owned, "tag", 38.0f);
+        buyBtn->setWidth(118.0f);
+        buyBtn->registerClickAction([this, item, owned](a::View*) {
+            if (owned) {
+                cu::notify("Already owned: " + item.name, cu::Toast::Info);
+                return true;
+            }
+            startShopPurchase(item);
+            return true;
+        });
+        card->addView(buyBtn);
+        shopItemsBox_->addView(card);
+    }
+}
+
 void AlkuoneActivity::refreshPlayOptionsPage() {
     if (optionsArgsVal_ != nullptr) {
         std::string extra = trim(config_.customArgs);
@@ -2276,22 +2723,84 @@ void AlkuoneActivity::refreshServersPage() {
             serversMeta_->setText("Battle Royale · local servers & matchmaking");
         }
     }
-    if (serversEmpty_ == nullptr || serversList_ == nullptr || scanBusy_ || !serversDirty_) {
+    if (gameServersMeta_ != nullptr) {
+        if (gameServersBusy_) {
+            gameServersMeta_->setText("Fetching game servers...");
+        } else if (!gameServersError_.empty()) {
+            gameServersMeta_->setText("API: " + gameServersError_);
+        } else if (gameServersFetched_) {
+            gameServersMeta_->setText("API checked");
+        } else {
+            gameServersMeta_->setText("Not checked");
+        }
+    }
+    if (gameServersRefreshBtn_ != nullptr) {
+        gameServersRefreshBtn_->setText(gameServersBusy_ ? "Fetching..." : "Fetch");
+    }
+    if (serversEmpty_ == nullptr || serversList_ == nullptr || gameServersList_ == nullptr) {
         return;
     }
-    serversDirty_ = false;
-    if (backends_.empty()) {
-        serversEmpty_->setVisibility(a::Visibility::VISIBLE);
-        serversList_->setVisibility(a::Visibility::GONE);
-        serversList_->clearViews(true);
-    } else {
-        serversEmpty_->setVisibility(a::Visibility::GONE);
-        serversList_->setVisibility(a::Visibility::VISIBLE);
-        serversList_->clearViews(true);
-        const size_t limit = backends_.size() > 4 ? 4 : backends_.size();
-        for (size_t i = 0; i < limit; ++i) {
-            serversList_->addView(makeServerCard(backends_[i], false));
+    if (!scanBusy_ && serversDirty_) {
+        serversDirty_ = false;
+        if (backends_.empty()) {
+            serversEmpty_->setVisibility(a::Visibility::VISIBLE);
+            serversList_->setVisibility(a::Visibility::GONE);
+            serversList_->clearViews(true);
+        } else {
+            serversEmpty_->setVisibility(a::Visibility::GONE);
+            serversList_->setVisibility(a::Visibility::VISIBLE);
+            serversList_->clearViews(true);
+            const size_t limit = backends_.size() > 3 ? 3 : backends_.size();
+            for (size_t i = 0; i < limit; ++i) {
+                serversList_->addView(makeServerCard(backends_[i], false));
+            }
         }
+    }
+
+    // Local game servers: MCP API list merged with the LAN scan (ports 7777/7778/...).
+    std::vector<GameServerInfo> merged = gameServers_;
+    for (const auto& b : backends_) {
+        if (b.kind != "game" && !b.hasGameServer) {
+            continue;
+        }
+        const int port = b.gamePort > 0 ? b.gamePort : 7777;
+        bool found = false;
+        for (auto& m : merged) {
+            if (m.host == b.ip && m.port == port) {
+                m.fromLan = true;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            GameServerInfo gs;
+            gs.name = b.kind == "game" ? b.name + " (" + b.ip + ")" : b.name + " game server";
+            gs.host = b.ip;
+            gs.port = port;
+            gs.online = true;
+            gs.fromLan = true;
+            merged.push_back(gs);
+        }
+    }
+    std::string sig = std::string(scanBusy_ ? "s" : "-") + (gameServersBusy_ ? "b" : "-") + gameServersError_ + "|" +
+                      std::to_string(merged.size()) + "|" + config_.gameServerHost + ":" + std::to_string(config_.gameServerPort);
+    for (const auto& gs : merged) {
+        sig += "|" + gs.name + "," + gs.host + "," + std::to_string(gs.port) + "," + gs.version + "," +
+               std::to_string(gs.players) + "," + std::to_string(gs.maxPlayers) + "," + (gs.online ? "1" : "0") +
+               "," + (gs.fromLan ? "1" : "0");
+    }
+    if (sig == gameServersSig_) {
+        return;
+    }
+    gameServersSig_ = sig;
+    gameServersList_->clearViews(true);
+    if (merged.empty()) {
+        gameServersList_->addView(vk::makeLabel("No local game server detected. Scan the network or press Fetch.",
+                                                12.0f, vk::kInkMuted, true));
+        return;
+    }
+    for (const auto& gs : merged) {
+        gameServersList_->addView(makeGameServerCard(gs));
     }
 }
 
@@ -2323,7 +2832,35 @@ void AlkuoneActivity::refreshBackendPage() {
         backendScanBtn_->setText(scanBusy_ ? "Scanning..." : "Scan network");
     }
     if (backendTestBtn_ != nullptr) {
-        backendTestBtn_->setText(testBusy_ ? "Testing..." : "Test connection");
+        backendTestBtn_->setText(mcpBusy_ ? "Testing..." : "Test MCP");
+    }
+    if (backendMcpLabel_ != nullptr) {
+        std::string text;
+        NVGcolor color = vk::kInkSoft;
+        if (mcpBusy_) {
+            text = "MCP API: probing...";
+            color = vk::kIce;
+        } else if (!mcpOnline_) {
+            text = mcpError_.empty() ? "MCP API: not tested" : ("MCP API: " + mcpError_);
+            color = mcpError_.empty() ? vk::kInkSoft : vk::kCoral;
+        } else {
+            text = "MCP API: online · " + std::to_string(mcpLatencyMs_) + " ms";
+            if (!mcpVersion_.empty()) {
+                text += " · v" + mcpVersion_;
+            }
+            if (mcpToolsCount_ >= 0) {
+                text += " · tools (" + std::to_string(mcpToolsCount_) + "): " + mcpToolsSummary_;
+            } else {
+                text += " · MCP tools not discovered";
+            }
+            color = vk::kTeal;
+        }
+        backendMcpLabel_->setText(text);
+        backendMcpLabel_->setTextColor(color);
+    }
+    refreshSlotsList();
+    if (!isEpicMode(config_)) {
+        scheduleSlotChecks();
     }
     if (backendProgressCard_ != nullptr) {
         backendProgressCard_->setVisibility(scanBusy_ ? a::Visibility::VISIBLE : a::Visibility::GONE);
@@ -2873,8 +3410,13 @@ void AlkuoneActivity::runQuickAction(int action) {
             break;
         case 4:
             showPage(PAGE_BACKEND);
-            testBackendConnection(config_.serverIp, config_.backendPort, config_.wsPort);
+            startMcpProbe(true);
             focusLanding(PAGE_BACKEND);
+            break;
+        case 5:
+            showPage(PAGE_SHOP);
+            startShopRefresh(true);
+            focusLanding(PAGE_SHOP);
             break;
         default:
             break;
@@ -2890,6 +3432,9 @@ void AlkuoneActivity::contextAction() {
         case PAGE_SERVERS:
         case PAGE_BACKEND:
             startScanBackends();
+            break;
+        case PAGE_SHOP:
+            startShopRefresh(true);
             break;
         case PAGE_LOGS:
             editLogFilter();
@@ -2931,40 +3476,30 @@ void AlkuoneActivity::contextAction() {
 }
 
 void AlkuoneActivity::cycleSection(int delta) {
-    int base = PAGE_PLAY;
-    if (page_ == PAGE_PLAY || page_ == PAGE_PLAY_OPTIONS || page_ == PAGE_EPIC || page_ == PAGE_VERSIONS) {
-        base = PAGE_PLAY;
-    } else if (page_ == PAGE_SETTINGS || page_ == PAGE_PATCHES || page_ == PAGE_OTA) {
-        base = PAGE_SETTINGS;
-    } else if (page_ >= 0 && page_ < kNavCount && page_ != PAGE_SEARCH) {
-        base = page_;
+    int current = navIndexForPage(page_);
+    if (current < 0) {
+        current = 0;
     }
     const bool epic = isEpicMode(config_);
-    int next = base;
+    int nextPage = navPageForIndex(current);
     for (int step = 0; step < kNavCount; ++step) {
-        next = (next + delta + kNavCount) % kNavCount;
-        if (epic && (next == PAGE_SERVERS || next == PAGE_BACKEND)) {
+        current = (current + delta + kNavCount) % kNavCount;
+        nextPage = navPageForIndex(current);
+        if (epic && isLocalOnlyPage(nextPage)) {
             continue;
         }
         break;
     }
-    if (next == page_) {
+    if (nextPage == page_) {
         return;
     }
-    showPage(next);
-    focusLanding(next);
+    showPage(nextPage);
+    focusLanding(nextPage);
 }
 
 void AlkuoneActivity::focusLanding(int page) {
     a::View* target = nullptr;
-    int navIdx = -1;
-    if (page < kNavCount) {
-        navIdx = page;
-    } else if (page == PAGE_PLAY_OPTIONS || page == PAGE_EPIC || page == PAGE_VERSIONS) {
-        navIdx = PAGE_PLAY;
-    } else if (page == PAGE_PATCHES || page == PAGE_OTA) {
-        navIdx = PAGE_SETTINGS;
-    }
+    const int navIdx = navIndexForPage(page);
     switch (page) {
         case PAGE_PLAY:
             target = launchBtn_;
@@ -2974,6 +3509,9 @@ void AlkuoneActivity::focusLanding(int page) {
             break;
         case PAGE_BACKEND:
             target = backendScanBtn_;
+            break;
+        case PAGE_SHOP:
+            target = shopRefreshBtn_;
             break;
         case PAGE_LOGS:
             target = logTabBtn_[0];
@@ -3028,6 +3566,9 @@ void AlkuoneActivity::updateHints() {
             break;
         case PAGE_BACKEND:
             hint = "X : scan   B : back";
+            break;
+        case PAGE_SHOP:
+            hint = "X : refresh   B : back";
             break;
         case PAGE_LOGS:
             hint = "X : filter   B : back";
@@ -3085,6 +3626,529 @@ void AlkuoneActivity::refreshScanProgress() {
 // Actions: Scan / Select / Test / Install / Restore / Launch / OTA
 // ---------------------------------------------------------------------------
 
+void AlkuoneActivity::mergeScanIntoSlots() {
+    if (isEpicMode(config_)) {
+        return;
+    }
+    bool changed = false;
+    if (slotChecking_.size() != config_.backendSlots.size()) {
+        slotChecking_.resize(config_.backendSlots.size(), false);
+    }
+    if (slotHealth_.size() < config_.backendSlots.size()) {
+        slotHealth_.resize(config_.backendSlots.size());
+    }
+    for (const auto& b : backends_) {
+        if (b.httpPort <= 0) {
+            continue;
+        }
+        bool exists = false;
+        for (auto& s : config_.backendSlots) {
+            if (s.host == b.ip && s.port == b.httpPort) {
+                exists = true;
+                if (s.name.empty()) {
+                    s.name = b.name;
+                }
+                break;
+            }
+        }
+        if (!exists && config_.backendSlots.size() < 16) {
+            BackendSlot s;
+            s.name = b.name.empty() ? ("Backend " + b.ip) : b.name;
+            s.host = b.ip;
+            s.port = b.httpPort;
+            s.notes = "Detected on LAN";
+            config_.backendSlots.push_back(s);
+            slotChecking_.push_back(false);
+            slotHealth_.push_back(SlotHealth{});
+            changed = true;
+        }
+    }
+    if (slotChecking_.size() != config_.backendSlots.size()) {
+        slotChecking_.resize(config_.backendSlots.size(), false);
+    }
+    if (slotHealth_.size() < config_.backendSlots.size()) {
+        slotHealth_.resize(config_.backendSlots.size());
+    }
+    if (changed) {
+        config_.save();
+    }
+}
+
+void AlkuoneActivity::activateSlot(int index) {
+    if (index < 0 || index >= static_cast<int>(config_.backendSlots.size())) {
+        return;
+    }
+    const BackendSlot slot = config_.backendSlots[static_cast<size_t>(index)];
+    std::string ip;
+    if (!resolveIPv4(slot.host, ip)) {
+        cu::error("Backend slot", "Cannot resolve host: " + slot.host);
+        return;
+    }
+    config_.serverIp = ip;
+    config_.backendPort = slot.port > 0 ? slot.port : 3551;
+    config_.backendName = slot.name;
+    config_.apiKey = slot.apiKey;
+    hasReport_ = false;
+    mcpAutoTried_ = false;
+    mcpOnline_ = false;
+    mcpError_.clear();
+    mcpToolsCount_ = -1;
+    mcpToolsSummary_.clear();
+    mcpVersion_.clear();
+    addLog(LogSource::BACKEND, "Slot activated: " + slot.name + " (" + ip + ":" + std::to_string(config_.backendPort) + ")");
+    saveConfig();
+    cu::notify("Backend: " + slot.name, cu::Toast::Done);
+}
+
+void AlkuoneActivity::setDefaultSlot(int index) {
+    if (index < 0 || index >= static_cast<int>(config_.backendSlots.size())) {
+        return;
+    }
+    const BackendSlot slot = config_.backendSlots[static_cast<size_t>(index)];
+    std::string ip;
+    if (!resolveIPv4(slot.host, ip)) {
+        cu::error("Backend slot", "Cannot resolve host: " + slot.host);
+        return;
+    }
+    config_.defaultSlot = index;
+    config_.serverIp = ip;
+    config_.backendPort = slot.port > 0 ? slot.port : 3551;
+    config_.backendName = slot.name;
+    config_.apiKey = slot.apiKey;
+    hasReport_ = false;
+    mcpAutoTried_ = false;
+    mcpOnline_ = false;
+    mcpError_.clear();
+    mcpToolsCount_ = -1;
+    mcpToolsSummary_.clear();
+    mcpVersion_.clear();
+    addLog(LogSource::BACKEND, "Default slot: " + slot.name + " (" + ip + ":" + std::to_string(config_.backendPort) + ")");
+    saveConfig();
+    cu::notify("Default backend: " + slot.name, cu::Toast::Done);
+}
+
+void AlkuoneActivity::addSlotFlow() {
+    if (isEpicMode(config_)) {
+        return;
+    }
+    auto alive = root_->aliveToken();
+    const std::string defName = "Backend " + std::to_string(config_.backendSlots.size() + 1);
+    cu::prompt_text("Slot name", defName, 32, [this, alive](std::string name) {
+        if (alive.expired()) {
+            return;
+        }
+        name = trim(name);
+        if (name.empty()) {
+            return;
+        }
+        cu::prompt_text("URL or IP (host or host:port)", "192.168.1.50", 80, [this, alive, name](std::string addr) {
+            if (alive.expired()) {
+                return;
+            }
+            std::string host;
+            int parsedPort = 0;
+            if (!parseBackendAddress(addr, host, parsedPort)) {
+                cu::error("Invalid address", "Enter an IPv4 address or a host name, for example 192.168.1.50.");
+                return;
+            }
+            cu::prompt_text("Port", parsedPort > 0 ? std::to_string(parsedPort) : "3551", 5,
+                            [this, alive, name, host](std::string portStr) {
+                if (alive.expired()) {
+                    return;
+                }
+                const int port = std::atoi(trim(portStr).c_str());
+                if (port <= 0 || port > 65535) {
+                    cu::error("Invalid port", "Enter a port between 1 and 65535.");
+                    return;
+                }
+                cu::prompt_text("API key (- for none)", "-", 96,
+                                [this, alive, name, host, port](std::string key) {
+                    if (alive.expired()) {
+                        return;
+                    }
+                    key = trim(key);
+                    if (key == "-") {
+                        key.clear();
+                    }
+                    cu::prompt_text("Notes (- for none)", "-", 64,
+                                    [this, alive, name, host, port, key](std::string notes) {
+                        if (alive.expired()) {
+                            return;
+                        }
+                        notes = trim(notes);
+                        if (notes == "-") {
+                            notes.clear();
+                        }
+                        if (config_.backendSlots.size() >= 16) {
+                            cu::error("Slots full", "Maximum 16 backend slots.");
+                            return;
+                        }
+                        BackendSlot s;
+                        s.name = name;
+                        s.host = host;
+                        s.port = port;
+                        s.apiKey = key;
+                        s.notes = notes;
+                        config_.backendSlots.push_back(s);
+                        const int idx = static_cast<int>(config_.backendSlots.size()) - 1;
+                        slotChecking_.resize(config_.backendSlots.size(), false);
+                        slotHealth_.resize(config_.backendSlots.size());
+                        if (config_.defaultSlot < 0) {
+                            config_.defaultSlot = idx;
+                        }
+                        addLog(LogSource::BACKEND, "Slot added: " + name + " (" + host + ":" + std::to_string(port) + ")");
+                        saveConfig();
+                        startSlotCheck(idx, true);
+                        cu::notify("Slot added: " + name, cu::Toast::Done);
+                    });
+                });
+            });
+        });
+    });
+}
+
+void AlkuoneActivity::deleteSlot(int index) {
+    if (index < 0 || index >= static_cast<int>(config_.backendSlots.size())) {
+        return;
+    }
+    auto alive = root_->aliveToken();
+    const std::string name = config_.backendSlots[static_cast<size_t>(index)].name;
+    cu::confirm_danger(
+        "Remove this backend slot: " + name + "?",
+        "Remove", [this, alive, index, name]() {
+            if (alive.expired()) {
+                return;
+            }
+            if (index < 0 || index >= static_cast<int>(config_.backendSlots.size())) {
+                return;
+            }
+            config_.backendSlots.erase(config_.backendSlots.begin() + index);
+            if (index < static_cast<int>(slotHealth_.size())) {
+                slotHealth_.erase(slotHealth_.begin() + index);
+            }
+            if (index < static_cast<int>(slotChecking_.size())) {
+                slotChecking_.erase(slotChecking_.begin() + index);
+            }
+            if (config_.defaultSlot == index) {
+                config_.defaultSlot = config_.backendSlots.empty() ? -1 : 0;
+            } else if (config_.defaultSlot > index) {
+                --config_.defaultSlot;
+            }
+            addLog(LogSource::BACKEND, "Slot removed: " + name);
+            saveConfig();
+            cu::notify("Slot removed: " + name, cu::Toast::Done);
+        });
+}
+
+void AlkuoneActivity::startSlotCheck(int index, bool announce) {
+    if (index < 0 || index >= static_cast<int>(config_.backendSlots.size())) {
+        return;
+    }
+    if (slotChecking_.size() != config_.backendSlots.size()) {
+        slotChecking_.resize(config_.backendSlots.size(), false);
+    }
+    if (slotChecking_[static_cast<size_t>(index)]) {
+        return;
+    }
+    slotChecking_[static_cast<size_t>(index)] = true;
+    if (slotHealth_.size() < config_.backendSlots.size()) {
+        slotHealth_.resize(config_.backendSlots.size());
+    }
+    refreshSlotsList();
+    const BackendSlot slot = config_.backendSlots[static_cast<size_t>(index)];
+    auto alive = root_->aliveToken();
+    a::async([this, alive, slot, index, announce]() {
+        SlotHealth h = mcpProbe(slotEndpoint(slot), 4);
+        a::sync([this, alive, h, index, announce, slot]() {
+            if (alive.expired()) {
+                return;
+            }
+            if (slotChecking_.size() != config_.backendSlots.size()) {
+                slotChecking_.resize(config_.backendSlots.size(), false);
+            }
+            if (index < static_cast<int>(slotChecking_.size())) {
+                slotChecking_[static_cast<size_t>(index)] = false;
+            }
+            if (slotHealth_.size() < config_.backendSlots.size()) {
+                slotHealth_.resize(config_.backendSlots.size());
+            }
+            if (index < static_cast<int>(slotHealth_.size())) {
+                slotHealth_[static_cast<size_t>(index)] = h;
+            }
+            addLog(LogSource::BACKEND, "Slot " + slot.name + ": " +
+                                            (h.online ? ("online (" + std::to_string(h.latencyMs) + " ms)")
+                                                      : ("offline (" + h.error + ")")));
+            refreshBackendPage();
+            refreshSlotsList();
+            if (announce) {
+                if (h.online) {
+                    cu::notify(slot.name + ": online" + (h.version.empty() ? "" : " · v" + h.version) + " · " +
+                                   std::to_string(h.latencyMs) + " ms",
+                               cu::Toast::Done);
+                } else {
+                    cu::error("Slot offline", slot.name + ": " + (h.error.empty() ? "unreachable" : h.error));
+                }
+            }
+        });
+    });
+}
+
+void AlkuoneActivity::scheduleSlotChecks() {
+    if (config_.backendSlots.empty()) {
+        return;
+    }
+    if (slotChecking_.size() != config_.backendSlots.size()) {
+        slotChecking_.resize(config_.backendSlots.size(), false);
+    }
+    if (slotHealth_.size() < config_.backendSlots.size()) {
+        slotHealth_.resize(config_.backendSlots.size());
+    }
+    for (bool c : slotChecking_) {
+        if (c) {
+            return;
+        }
+    }
+    for (size_t i = 0; i < config_.backendSlots.size(); ++i) {
+        if (i >= slotHealth_.size() || !slotHealth_[i].tested) {
+            startSlotCheck(static_cast<int>(i), false);
+            return;
+        }
+    }
+}
+
+void AlkuoneActivity::startMcpProbe(bool announce) {
+    if (mcpBusy_ || isEpicMode(config_)) {
+        return;
+    }
+    mcpBusy_ = true;
+    mcpError_.clear();
+    refreshBackendPage();
+    const McpEndpoint ep = configEndpoint(config_);
+    const std::string activeName = config_.backendName;
+    const int activePort = config_.backendPort;
+    auto alive = root_->aliveToken();
+    a::async([this, alive, ep, announce, activeName, activePort]() {
+        SlotHealth h = mcpProbe(ep, 4);
+        a::sync([this, alive, h, announce, activeName, activePort, ep]() {
+            if (alive.expired()) {
+                return;
+            }
+            mcpBusy_ = false;
+            mcpOnline_ = h.online;
+            mcpLatencyMs_ = h.latencyMs;
+            mcpVersion_ = h.version;
+            mcpToolsCount_ = h.toolsCount;
+            mcpToolsSummary_ = h.toolsSummary;
+            mcpError_ = h.online ? ((h.toolsCount < 0 && !h.error.empty()) ? h.error : "")
+                                 : (h.error.empty() ? "Backend unreachable" : h.error);
+            for (size_t i = 0; i < config_.backendSlots.size(); ++i) {
+                const auto& s = config_.backendSlots[i];
+                if (s.port == activePort && (s.host == ep.host || s.name == activeName)) {
+                    if (slotHealth_.size() < config_.backendSlots.size()) {
+                        slotHealth_.resize(config_.backendSlots.size());
+                    }
+                    if (i < slotHealth_.size()) {
+                        slotHealth_[i] = h;
+                    }
+                    break;
+                }
+            }
+            addLog(LogSource::BACKEND, h.online
+                                           ? ("MCP probe: online, " + std::to_string(h.toolsCount) + " tool(s)")
+                                           : ("MCP probe failed: " + mcpError_));
+            refreshAll();
+            if (announce) {
+                if (h.online) {
+                    cu::notify("MCP online · " + std::to_string(h.latencyMs) + " ms" +
+                                   (h.toolsCount >= 0 ? " · " + std::to_string(h.toolsCount) + " tool(s)" : ""),
+                               cu::Toast::Done);
+                } else {
+                    cu::error("MCP unreachable", mcpError_);
+                }
+            }
+        });
+    });
+}
+
+void AlkuoneActivity::startGameServersFetch(bool announce) {
+    if (gameServersBusy_ || isEpicMode(config_)) {
+        return;
+    }
+    gameServersBusy_ = true;
+    refreshServersPage();
+    const Config cfg = config_;
+    auto alive = root_->aliveToken();
+    a::async([this, alive, cfg, announce]() {
+        std::vector<GameServerInfo> found;
+        std::string err;
+        const bool ok = mcpGameServers(cfg, found, err);
+        a::sync([this, alive, ok, found, err, announce]() {
+            if (alive.expired()) {
+                return;
+            }
+            gameServersBusy_ = false;
+            gameServersFetched_ = true;
+            if (ok) {
+                gameServers_ = found;
+                gameServersError_.clear();
+                addLog(LogSource::BACKEND, "Game servers API: " + std::to_string(found.size()) + " server(s)");
+            } else {
+                gameServersError_ = err;
+                addLog(LogSource::BACKEND, "Game servers API unavailable: " + err);
+            }
+            refreshServersPage();
+            if (announce) {
+                if (ok) {
+                    cu::notify(std::to_string(found.size()) + " game server(s) from the API", cu::Toast::Done);
+                } else {
+                    cu::info("Game server API not available: " + err);
+                }
+            }
+        });
+    });
+}
+
+void AlkuoneActivity::startShopRefresh(bool announce) {
+    if (shopBusy_ || isEpicMode(config_)) {
+        return;
+    }
+    shopBusy_ = true;
+    shopError_.clear();
+    shopNotice_.clear();
+    refreshShopPage();
+    const Config cfg = config_;
+    auto alive = root_->aliveToken();
+    a::async([this, alive, cfg, announce]() {
+        ShopCatalog catalog = mcpShopCatalog(cfg);
+        ShopBalance balance = mcpShopBalance(cfg);
+        LockerResult locker = mcpLocker(cfg);
+        a::sync([this, alive, catalog, balance, locker, announce]() {
+            if (alive.expired()) {
+                return;
+            }
+            shopBusy_ = false;
+            shopLoaded_ = true;
+            shopItems_ = catalog.items;
+            shopError_ = catalog.ok ? std::string() : catalog.error;
+            if (balance.ok) {
+                shopBalance_ = balance.vbucks;
+            }
+            shopLockerKnown_ = locker.ok;
+            if (locker.ok) {
+                shopLocker_ = locker.items;
+            }
+            for (const auto& id : shopLocker_) {
+                for (auto& item : shopItems_) {
+                    if (item.id == id) {
+                        item.owned = true;
+                    }
+                }
+            }
+            addLog(LogSource::BACKEND, catalog.ok ? ("Shop catalog: " + std::to_string(catalog.items.size()) + " item(s)" +
+                                                       (balance.ok ? ", balance " + std::to_string(balance.vbucks) + " V-Bucks" : ""))
+                                                  : ("Shop catalog unavailable: " + catalog.error));
+            refreshShopPage();
+            if (announce) {
+                if (catalog.ok) {
+                    cu::notify("Shop loaded: " + std::to_string(catalog.items.size()) + " item(s)", cu::Toast::Done);
+                } else if (catalog.unsupported) {
+                    cu::info("This backend does not expose the shop catalog yet.");
+                } else {
+                    cu::error("Shop unavailable", catalog.error);
+                }
+            }
+        });
+    });
+}
+
+void AlkuoneActivity::startShopPurchase(const ShopItem& item) {
+    if (shopBusy_ || shopPurchaseBusy_ || isEpicMode(config_)) {
+        return;
+    }
+    auto alive = root_->aliveToken();
+    cu::confirm_danger(
+        "Buy " + item.name + " for " + std::to_string(item.price) + " V-Bucks?\n\nThe V-Bucks balance is refreshed after the purchase.",
+        "Buy", [this, alive, item]() {
+            if (alive.expired()) {
+                return;
+            }
+            shopPurchaseBusy_ = true;
+            shopNotice_.clear();
+            refreshShopPage();
+            const Config cfg = config_;
+            a::async([this, alive, cfg, item]() {
+                ShopPurchaseResult res = mcpShopPurchase(cfg, item.id, item.price);
+                ShopBalance balance;
+                LockerResult locker;
+                if (res.status == ShopPurchaseResult::Status::Success ||
+                    res.status == ShopPurchaseResult::Status::AlreadyOwned) {
+                    balance = mcpShopBalance(cfg);
+                    locker = mcpLocker(cfg);
+                }
+                a::sync([this, alive, res, balance, locker, item]() {
+                    if (alive.expired()) {
+                        return;
+                    }
+                    shopPurchaseBusy_ = false;
+                    if (res.status == ShopPurchaseResult::Status::Success) {
+                        if (res.balance >= 0) {
+                            shopBalance_ = res.balance;
+                        } else if (balance.ok) {
+                            shopBalance_ = balance.vbucks;
+                        }
+                        if (locker.ok) {
+                            shopLockerKnown_ = true;
+                            shopLocker_ = locker.items;
+                        }
+                        bool inLocker = false;
+                        for (const auto& id : shopLocker_) {
+                            if (id == item.id) {
+                                inLocker = true;
+                                break;
+                            }
+                        }
+                        if (!inLocker) {
+                            shopLocker_.push_back(item.id);
+                        }
+                        for (auto& it : shopItems_) {
+                            if (it.id == item.id) {
+                                it.owned = true;
+                            }
+                        }
+                        shopNotice_ = "Purchased: " + item.name;
+                        addLog(LogSource::BACKEND, "Shop purchase: " + item.name + " (" + item.id + ")");
+                        refreshShopPage();
+                        cu::notice("check", cu::Check::Ok, "Purchase complete", item.name + " added to your locker.");
+                    } else if (res.status == ShopPurchaseResult::Status::AlreadyOwned) {
+                        if (locker.ok) {
+                            shopLockerKnown_ = true;
+                            shopLocker_ = locker.items;
+                        }
+                        for (auto& it : shopItems_) {
+                            if (it.id == item.id) {
+                                it.owned = true;
+                            }
+                        }
+                        shopNotice_ = "Already owned: " + item.name;
+                        addLog(LogSource::BACKEND, "Shop purchase: already owned " + item.id);
+                        refreshShopPage();
+                        cu::notice("tag", cu::Check::Info, "Already owned", item.name + " is already in your locker.");
+                    } else if (res.status == ShopPurchaseResult::Status::Refused) {
+                        shopNotice_ = "Refused: " + item.name + " (" + res.message + ")";
+                        addLog(LogSource::BACKEND, "Shop purchase refused: " + item.id + " (" + res.message + ")");
+                        refreshShopPage();
+                        cu::notice("tag", cu::Check::Warn, "Purchase refused", item.name + ": " + res.message);
+                    } else {
+                        addLog(LogSource::BACKEND, "Shop purchase failed: " + item.id + " (" + res.message + ")");
+                        refreshShopPage();
+                        cu::error("Purchase failed", res.message);
+                    }
+                    focusLanding(PAGE_SHOP);
+                });
+            });
+        });
+}
+
 void AlkuoneActivity::startScanBackends() {
     if (scanBusy_) {
         return;
@@ -3128,6 +4192,7 @@ void AlkuoneActivity::startScanBackends() {
             backends_ = found;
             serversDirty_ = true;
             backendResultsDirty_ = true;
+            mergeScanIntoSlots();
             addLog(LogSource::BACKEND, "Scan done: " + std::to_string(found.size()) + " server(s) found");
             for (const auto& b : found) {
                 addLog(LogSource::BACKEND, b.name + " · " + b.detail);
@@ -3157,6 +4222,14 @@ void AlkuoneActivity::startScanBackends() {
                     }
                     if (best->wsPort > 0) {
                         config_.wsPort = best->wsPort;
+                    }
+                    for (size_t si = 0; si < config_.backendSlots.size(); ++si) {
+                        if (config_.backendSlots[si].host == best->ip &&
+                            config_.backendSlots[si].port == config_.backendPort) {
+                            config_.defaultSlot = static_cast<int>(si);
+                            config_.apiKey = config_.backendSlots[si].apiKey;
+                            break;
+                        }
                     }
                     config_.save();
                     syncInstalled();
@@ -3189,6 +4262,27 @@ void AlkuoneActivity::selectBackend(const BackendInfo& info) {
     }
     if (info.wsPort > 0) {
         config_.wsPort = info.wsPort;
+    }
+    bool slotFound = false;
+    for (size_t i = 0; i < config_.backendSlots.size(); ++i) {
+        if (config_.backendSlots[i].host == info.ip && config_.backendSlots[i].port == config_.backendPort) {
+            config_.defaultSlot = static_cast<int>(i);
+            config_.apiKey = config_.backendSlots[i].apiKey;
+            slotFound = true;
+            break;
+        }
+    }
+    if (!slotFound && config_.backendSlots.size() < 16) {
+        BackendSlot s;
+        s.name = info.name.empty() ? info.ip : info.name;
+        s.host = info.ip;
+        s.port = config_.backendPort;
+        s.notes = "Detected on LAN";
+        config_.backendSlots.push_back(s);
+        slotChecking_.resize(config_.backendSlots.size(), false);
+        slotHealth_.resize(config_.backendSlots.size());
+        config_.defaultSlot = static_cast<int>(config_.backendSlots.size()) - 1;
+        config_.apiKey.clear();
     }
     if (!config_.save()) {
         cu::error("Configuration", "Cannot save the selected backend.");

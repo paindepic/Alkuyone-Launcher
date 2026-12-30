@@ -1,17 +1,20 @@
 # Alkuone — plan (Nintendo Switch version of Reboot Launcher)
 
-Status: **v0.3.0** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
+Status: **v0.4.0** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
 Graphite style: solid panels, shadows, blurred lobby backdrop, Burbank titles,
 per-section colour accents, controller shortcuts X/Y/L/R and quick-search page,
 per-page refresh, parallel LAN port probing),
 English-only interface, explicit account choice at first run and on the Play
 page (Epic Games account with QR code sign-in + exchange code on the official
 servers, or local account on a private Reboot server with switchable
-FortPatcher-NX patches per version; Servers and Backend tabs are local-only),
-patch installation (Fortnite NSO, SSL CA bypass, NIFM, Atmosphère hosts,
-UECommandLine.txt), LAN detection of every backend and game server (any common
-port, e.g. 3551, 5595, 8080, 3000, 7777...), OTA, dead code and AI-style copy
-removed.
+FortPatcher-NX patches per version; Servers, Backend and Shop tabs are
+local-only), universal local layer (saved backend slots with health checks,
+local game server detection and Play target, single MCP/API client with tool
+discovery, timeouts and API key auth for every backend request), local Shop
+(catalog, V-Bucks balance, purchase, locker refresh, clean empty state when the
+backend has no catalog), patch installation (Fortnite NSO, SSL CA bypass, NIFM,
+Atmosphère hosts, UECommandLine.txt), LAN detection of every backend and game
+server (any common port, e.g. 3551, 5595, 8080, 3000, 7777...), OTA.
 The backend and the game server still run on the PC for now (relay
 `pc/reboot-lan-proxy.py` for port 443 -> backend port, e.g. `--backend-port 5595`).
 

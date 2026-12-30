@@ -2,6 +2,7 @@
 
 #include "config.hpp"
 #include "fsutil.hpp"
+#include "mcp.hpp"
 #include "version.hpp"
 
 #include <switch.h>
@@ -535,7 +536,7 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs,
             continue;
         }
         std::string base = "http://" + ip + ":" + std::to_string(p);
-        LanHttpResult root = lanHttpGet(base + "/", false, 650);
+        LanHttpResult root = lanHttpGet(base + mcpPaths::kRoot, false, 650);
         if (!root.ok) {
             // Open TCP port that does not speak HTTP: probable game server.
             if (isGamePort(p) || p == 5595) {
@@ -548,14 +549,14 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs,
         }
         // Any other open server that is not a Fortnite backend is ignored on random ports.
         std::string portCombined = toLower(root.headers + "\n" + root.body) + "\n";
-        LanHttpResult ver = lanHttpGet(base + "/fortnite/api/v2/versioncheck/Windows", false, 650);
+        LanHttpResult ver = lanHttpGet(base + mcpPaths::kVersionCheck, false, 650);
         bool mcp = false;
         if (ver.ok) {
             portCombined += toLower(ver.headers + "\n" + ver.body) + "\n";
             mcp = looksLikeMcpResponse(ver);
         }
         if (!mcp) {
-            LanHttpResult ls = lanHttpGet(base + "/lightswitch/api/service/Fortnite/status", false, 650);
+            LanHttpResult ls = lanHttpGet(base + mcpPaths::kLightswitchStatus, false, 650);
             if (looksLikeMcpResponse(ls)) {
                 mcp = true;
                 portCombined += toLower(ls.headers + "\n" + ls.body) + "\n";
@@ -590,17 +591,17 @@ bool probeBackendHost(const std::string& ip, BackendInfo& out, int tcpTimeoutMs,
         }
     }
     if (p443Open) {
-        LanHttpResult health = lanHttpGet("https://" + ip + "/__alkuone_health", true, 650);
+        LanHttpResult health = lanHttpGet("https://" + ip + mcpPaths::kLegacyHealth, true, 650);
         if (health.ok && health.status > 0) {
             out.hasTlsProxy = true;
         } else {
-            LanHttpResult hv = lanHttpGet("https://" + ip + "/fortnite/api/v2/versioncheck/Windows", true, 650);
+            LanHttpResult hv = lanHttpGet("https://" + ip + mcpPaths::kVersionCheck, true, 650);
             if (hv.ok && (hv.status > 0 || looksLikeMcpResponse(hv))) {
                 out.hasTlsProxy = true;
             }
         }
         if (out.httpPort == 0) {
-            LanHttpResult ver = lanHttpGet("https://" + ip + "/fortnite/api/v2/versioncheck/Windows", true, 650);
+            LanHttpResult ver = lanHttpGet("https://" + ip + mcpPaths::kVersionCheck, true, 650);
             std::string tlsCombined = toLower(ver.headers + "\n" + ver.body) + "\n";
             if (looksLikeMcpResponse(ver) || hasBackendMarker(tlsCombined)) {
                 out.hasHttp = true;
@@ -779,17 +780,17 @@ ConnectionReport verifyBackendConnection(const std::string& ip, int backendPort,
     // 1. Explicit HTTP check on the configured backend port.
     {
         std::string base = "http://" + ip + ":" + std::to_string(httpPort);
-        LanHttpResult root = lanHttpGet(base + "/", false, 700);
+        LanHttpResult root = lanHttpGet(base + mcpPaths::kRoot, false, 700);
         if (root.ok) {
             rep.backendReachable = true;
             combined += toLower(root.headers + "\n" + root.body) + "\n";
-            LanHttpResult ver = lanHttpGet(base + "/fortnite/api/v2/versioncheck/Windows", false, 700);
+            LanHttpResult ver = lanHttpGet(base + mcpPaths::kVersionCheck, false, 700);
             rep.mcpOk = looksLikeMcpResponse(ver);
             if (ver.ok) {
                 combined += toLower(ver.headers + "\n" + ver.body) + "\n";
             }
             if (!rep.mcpOk) {
-                LanHttpResult ls = lanHttpGet(base + "/lightswitch/api/service/Fortnite/status", false, 700);
+                LanHttpResult ls = lanHttpGet(base + mcpPaths::kLightswitchStatus, false, 700);
                 rep.mcpOk = looksLikeMcpResponse(ls);
             }
         }
@@ -832,11 +833,11 @@ ConnectionReport verifyBackendConnection(const std::string& ip, int backendPort,
 
     // 3. TLS 443 proxy.
     if (!rep.proxyReachable) {
-        LanHttpResult h = lanHttpGet("https://" + ip + "/__alkuone_health", true, 700);
+        LanHttpResult h = lanHttpGet("https://" + ip + mcpPaths::kLegacyHealth, true, 700);
         if (h.ok) {
             rep.proxyReachable = true;
         } else {
-            LanHttpResult hv = lanHttpGet("https://" + ip + "/fortnite/api/v2/versioncheck/Windows", true, 700);
+            LanHttpResult hv = lanHttpGet("https://" + ip + mcpPaths::kVersionCheck, true, 700);
             rep.proxyReachable = hv.ok;
         }
     }
