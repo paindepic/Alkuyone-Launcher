@@ -58,6 +58,10 @@ struct Config {
     // Reduced motion: cuts page, keyart, lift, pulse, spinner and toast animations.
     bool reduceMotion = false;
 
+    // Slots found in config.ini by the last load() (before the default slot is
+    // seeded). 0 on a fresh install: the first-run backend wizard is then shown.
+    int loadedSlotCount = 0;
+
     // Load config.ini. Returns false if the file was missing or unreadable
     // (fields keep their defaults).
     bool load();

@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <functional>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -304,6 +305,10 @@ NVGcolor AlkuoneActivity::sectionAccent(int page) const {
         case PAGE_PROFILE:
         case PAGE_SETTINGS:
             return vk::kAmber;
+        case PAGE_SELFCHECK:
+            return vk::kTeal;
+        case PAGE_REPAIR:
+            return vk::kCoral;
         case PAGE_INFO:
         case PAGE_WHATS_NEW:
         case PAGE_DIAGNOSTICS:
@@ -317,8 +322,10 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     vk::initDisplayFont();
     addLog(LogSource::LAUNCHER, std::string("Alkuone ") + kAppVersion + " (data " + kDataVersion + ")");
     if (!config_.load()) {
-        addLog(LogSource::LAUNCHER, "config.ini not found or unreadable");
-        config_.save();
+        addLog(LogSource::LAUNCHER, "[E-CFG-01] config.ini not found or unreadable; defaults used");
+        if (!config_.save()) {
+            addLog(LogSource::LAUNCHER, "[E-CFG-02] Cannot save config.ini on the SD card");
+        }
         addLog(LogSource::LAUNCHER, "First run: config.ini created");
     } else {
         addLog(LogSource::LAUNCHER, "config.ini loaded");
@@ -359,6 +366,8 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     pageTitles_[PAGE_WHATS_NEW]    = "WHAT'S NEW";
     pageTitles_[PAGE_DIAGNOSTICS]  = "DIAGNOSTICS";
     pageTitles_[PAGE_KEYARTS]      = "KEY ART";
+    pageTitles_[PAGE_SELFCHECK]    = "SELF CHECK";
+    pageTitles_[PAGE_REPAIR]       = "REPAIR";
 
     addLog(LogSource::LAUNCHER, "Building root shell");
     root_          = new vk::Shell();
@@ -366,8 +375,10 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     mainLayout_    = buildMainLayout();
     addLog(LogSource::LAUNCHER, "Building onboarding");
     onboardingBox_ = buildOnboarding();
+    wizardBox_ = buildWizard();
     root_->addView(mainLayout_);
     root_->addView(onboardingBox_);
+    root_->addView(wizardBox_);
 
     const bool needOnboarding = !config_.profileCreated;
     addLog(LogSource::LAUNCHER, needOnboarding ? "Showing onboarding (no profile yet)"
@@ -383,6 +394,9 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
         if (!config_.profileCreated) {
             return false;
         }
+        if (wizardVisible_) {
+            return true; // the wizard closes only with its own buttons
+        }
         if (page_ == PAGE_SEARCH) {
             showPage(searchReturnPage_);
             return true;
@@ -396,6 +410,16 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
             const int back = whatsNewReturnPage_ == PAGE_WHATS_NEW ? PAGE_INFO : whatsNewReturnPage_;
             showPage(back);
             focusLanding(back);
+            return true;
+        }
+        if (page_ == PAGE_REPAIR) {
+            showPage(PAGE_SELFCHECK);
+            focusLanding(PAGE_SELFCHECK);
+            return true;
+        }
+        if (page_ == PAGE_SELFCHECK) {
+            showPage(PAGE_DIAGNOSTICS);
+            focusLanding(PAGE_DIAGNOSTICS);
             return true;
         }
         if (page_ == PAGE_DIAGNOSTICS) {
@@ -430,32 +454,35 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     // Controller shortcuts: + opens the quick menu, Y opens the quick search,
     // X runs the page's main action, L/R move between the sidebar sections.
     root_->registerAction("Quick menu", a::BUTTON_START, [this](a::View*) {
+        if (wizardVisible_) {
+            return false;
+        }
         openQuickMenu();
         return true;
     }, true);
     root_->registerAction("Quick search", a::BUTTON_Y, [this](a::View*) {
-        if (!config_.profileCreated) {
+        if (!config_.profileCreated || wizardVisible_) {
             return false;
         }
         openQuickSearch();
         return true;
     }, true);
     root_->registerAction("Quick action", a::BUTTON_X, [this](a::View*) {
-        if (!config_.profileCreated) {
+        if (!config_.profileCreated || wizardVisible_) {
             return false;
         }
         contextAction();
         return true;
     }, true);
     root_->registerAction("Previous section", a::BUTTON_LB, [this](a::View*) {
-        if (!config_.profileCreated) {
+        if (!config_.profileCreated || wizardVisible_) {
             return false;
         }
         cycleSection(-1);
         return true;
     }, true);
     root_->registerAction("Next section", a::BUTTON_RB, [this](a::View*) {
-        if (!config_.profileCreated) {
+        if (!config_.profileCreated || wizardVisible_) {
             return false;
         }
         cycleSection(1);
@@ -665,6 +692,12 @@ void AlkuoneActivity::finishOnboarding() {
     }
     addLog(LogSource::LAUNCHER, "Profile created: " + effectiveUsername(config_));
     onboardingBox_->setVisibility(a::Visibility::GONE);
+    if (!isEpicMode(config_) && config_.loadedSlotCount == 0) {
+        // Fresh install: no backend slot in config.ini yet, run the 3-step wizard.
+        addLog(LogSource::LAUNCHER, "First-run wizard required: no backend slot saved");
+        openWizard();
+        return;
+    }
     mainLayout_->setVisibility(a::Visibility::VISIBLE);
     refreshAll();
     cu::notify("Profile created: " + effectiveUsername(config_), cu::Toast::Done);
@@ -872,6 +905,10 @@ a::Box* AlkuoneActivity::buildContent() {
     pageBox_[PAGE_DIAGNOSTICS]  = buildDiagnosticsPage();
     addLog(LogSource::LAUNCHER, "buildContent: Key art page");
     pageBox_[PAGE_KEYARTS]      = buildKeyartPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Self check page");
+    pageBox_[PAGE_SELFCHECK]    = buildSelfCheckPage();
+    addLog(LogSource::LAUNCHER, "buildContent: Repair page");
+    pageBox_[PAGE_REPAIR]       = buildRepairPage();
     addLog(LogSource::LAUNCHER, "buildContent: all pages built");
     for (int i = 0; i < kPageCount; ++i) {
         pageBox_[i]->setGrow(1.0f);
@@ -2108,6 +2145,13 @@ a::Box* AlkuoneActivity::buildDiagnosticsPage() {
         return true;
     });
     footer->addView(diagExportBtn_);
+    auto* selfCheckBtn = new vk::AuroraButton("Self check", false, "shield", 46.0f);
+    selfCheckBtn->setWidth(176.0f);
+    selfCheckBtn->registerClickAction([this](a::View*) {
+        openSelfCheck();
+        return true;
+    });
+    footer->addView(selfCheckBtn);
     auto* backBtn = new vk::AuroraButton("Back", false, "chevron-left", 46.0f);
     backBtn->setWidth(160.0f);
     backBtn->registerClickAction([this](a::View*) {
@@ -2203,6 +2247,358 @@ a::Box* AlkuoneActivity::buildKeyartPage() {
     actions->addView(backBtn);
     page->addView(actions);
     return page;
+}
+
+// ---------------------------------------------------------------------------
+// Self check: OK / FAIL for every subsystem, with the action to fix a FAIL
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildSelfCheckPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+
+    auto* head = new vk::Panel(12.0f, false, a::Axis::ROW);
+    head->setAlignItems(a::AlignItems::CENTER);
+    head->setPadding(14.0f, 18.0f, 14.0f, 18.0f);
+    head->setGap(14.0f);
+    head->addView(vk::makeIconTile("shield", vk::kTeal, 40.0f));
+    auto* titles = new a::Box(a::Axis::COLUMN);
+    titles->setGrow(1.0f);
+    titles->setGap(2.0f);
+    titles->addView(vk::makeKicker("SELF CHECK", vk::kTeal));
+    titles->addView(vk::makeTitle("Launcher self check", 20.0f, vk::kInk));
+    titles->addView(vk::makeLabel("SD card write, key art, every backend route, console clock, config file, GitHub update source and free space. Each FAIL says what to do; press A on a FAIL to open Repair.", 12.0f, vk::kInkSoft));
+    head->addView(titles);
+    selfCheckSummary_ = vk::makeLabel("Not run yet", 12.5f, vk::kInkMuted, true);
+    head->addView(selfCheckSummary_);
+    page->addView(head);
+
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setMarginTop(10.0f);
+    scroll->setGrow(1.0f);
+    selfCheckList_ = new a::Box(a::Axis::COLUMN);
+    selfCheckList_->setGap(6.0f);
+    selfCheckList_->setPadding(0.0f, 2.0f, 0.0f, 2.0f);
+    selfCheckList_->addView(vk::makeLabel("Press Run self check to start.", 12.5f, vk::kInkMuted, true));
+    scroll->setContentView(selfCheckList_);
+    page->addView(scroll);
+
+    auto* footer = new a::Box(a::Axis::ROW);
+    footer->setGap(10.0f);
+    footer->setMarginTop(10.0f);
+    selfCheckRunBtn_ = new vk::AuroraButton("Run self check", true, "play", 48.0f);
+    selfCheckRunBtn_->setGrow(1.0f);
+    selfCheckRunBtn_->registerClickAction([this](a::View*) {
+        runSelfCheck();
+        return true;
+    });
+    footer->addView(selfCheckRunBtn_);
+    auto* repairBtn = new vk::AuroraButton("Repair", false, "tools", 48.0f);
+    repairBtn->setWidth(176.0f);
+    repairBtn->registerClickAction([this](a::View*) {
+        openRepair();
+        return true;
+    });
+    footer->addView(repairBtn);
+    auto* backBtn = new vk::AuroraButton("Back", false, "chevron-left", 48.0f);
+    backBtn->setWidth(150.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_DIAGNOSTICS);
+        focusLanding(PAGE_DIAGNOSTICS);
+        return true;
+    });
+    footer->addView(backBtn);
+    page->addView(footer);
+    return page;
+}
+
+// ---------------------------------------------------------------------------
+// Repair: one-button repair and individual actions, every deletion confirmed
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildRepairPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    auto* body = new a::Box(a::Axis::COLUMN);
+    body->setGap(10.0f);
+
+    auto* hero = new vk::Panel(12.0f, false, a::Axis::COLUMN);
+    hero->setAlignItems(a::AlignItems::STRETCH);
+    hero->setPadding(14.0f, 18.0f, 14.0f, 18.0f);
+    hero->setGap(8.0f);
+    hero->setAccentStrip(vk::kCoral, true);
+    auto* heroRow = new a::Box(a::Axis::ROW);
+    heroRow->setAlignItems(a::AlignItems::CENTER);
+    heroRow->setGap(12.0f);
+    heroRow->addView(vk::makeIconTile("tools", vk::kCoral, 38.0f));
+    auto* heroCol = new a::Box(a::Axis::COLUMN);
+    heroCol->setGrow(1.0f);
+    heroCol->setGap(2.0f);
+    heroCol->addView(vk::makeKicker("ONE-BUTTON REPAIR", vk::kCoral));
+    heroCol->addView(vk::makeTitle("Repair everything", 20.0f, vk::kInk));
+    heroRow->addView(heroCol);
+    hero->addView(heroRow);
+    auto* heroText = vk::makeLabel("Resets config.ini to defaults, clears the SD caches and downloads the missing key art again. Installed patches, the Epic sign-in and Fortnite files are not touched. You confirm before anything is deleted; the first-run setup runs again after a configuration reset.", 12.5f, vk::kInkSoft);
+    heroText->setLineHeight(1.35f);
+    hero->addView(heroText);
+    repairAllBtn_ = new vk::AuroraButton("REPAIR EVERYTHING", true, "tools", 52.0f);
+    repairAllBtn_->setMarginTop(2.0f);
+    repairAllBtn_->registerClickAction([this](a::View*) {
+        repairAll();
+        return true;
+    });
+    hero->addView(repairAllBtn_);
+    body->addView(hero);
+
+    auto* listCard = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+    listCard->setAlignItems(a::AlignItems::STRETCH);
+    listCard->setPadding(12.0f, 18.0f, 12.0f, 18.0f);
+    listCard->setGap(8.0f);
+    listCard->addView(vk::makeKicker("INDIVIDUAL ACTIONS", vk::kAmber));
+    auto addAction = [&](const char* icon, NVGcolor accent, const char* title, const char* sub, const char* btnLabel,
+                         const std::function<void()>& onPress) {
+        auto* row = new vk::Panel(8.0f, true);
+        row->setAlignItems(a::AlignItems::CENTER);
+        row->setPadding(10.0f, 12.0f, 10.0f, 14.0f);
+        row->setGap(12.0f);
+        row->setMinHeight(64.0f);
+        row->addView(vk::makeIconTile(icon, accent, 34.0f));
+        auto* col = new a::Box(a::Axis::COLUMN);
+        col->setGrow(1.0f);
+        col->setGap(1.0f);
+        col->addView(vk::makeTitle(title, 15.0f, vk::kInk));
+        auto* subLabel = vk::makeLabel(sub, 11.5f, vk::kInkMuted);
+        subLabel->setLineHeight(1.3f);
+        col->addView(subLabel);
+        row->addView(col);
+        auto* btn = new vk::AuroraButton(btnLabel, false, icon, 40.0f);
+        btn->setWidth(176.0f);
+        btn->registerClickAction([onPress](a::View*) {
+            onPress();
+            return true;
+        });
+        row->addView(btn);
+        listCard->addView(row);
+    };
+    addAction("restore", vk::kAmber, "Reset the configuration",
+              "Restore config.ini defaults: backend slots, account, IP address, OTA repository and settings.", "Reset config",
+              [this]() { resetConfiguration(); });
+    addAction("download", vk::kTeal, "Re-download the missing key art",
+              "Download the key art files that are missing or broken. Valid files already on the SD card are kept.", "Download",
+              [this]() { startArtworkDownload(true); });
+    addAction("trash", vk::kCoral, "Clear the caches",
+              "Remove the offline shop and game server cache and every downloaded key art file.", "Clear caches",
+              [this]() { clearAllCaches(); });
+    body->addView(listCard);
+
+    repairStatus_ = vk::makeLabel(repairNote_, 12.0f, vk::kInkMuted, true);
+    body->addView(repairStatus_);
+
+    scroll->setContentView(body);
+    page->addView(scroll);
+
+    auto* footer = new a::Box(a::Axis::ROW);
+    footer->setGap(10.0f);
+    footer->setMarginTop(10.0f);
+    auto* backBtn = new vk::AuroraButton("Back to Self check", false, "chevron-left", 46.0f);
+    backBtn->setWidth(246.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_SELFCHECK);
+        focusLanding(PAGE_SELFCHECK);
+        return true;
+    });
+    footer->addView(backBtn);
+    page->addView(footer);
+    return page;
+}
+
+// ---------------------------------------------------------------------------
+// First-run backend wizard: choose or type the backend, test it, finish
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildWizard() {
+    auto* outer = new a::Box(a::Axis::COLUMN);
+    outer->setGrow(1.0f);
+    outer->setWidthPercentage(100.0f);
+    outer->setHeightPercentage(100.0f);
+    outer->setAlignItems(a::AlignItems::CENTER);
+    outer->setJustifyContent(a::JustifyContent::CENTER);
+    outer->setPadding(30.0f, 30.0f, 30.0f, 30.0f);
+
+    auto* card = new vk::Panel(12.0f, false, a::Axis::COLUMN);
+    card->setWidth(740.0f);
+    card->setPadding(20.0f, 28.0f, 18.0f, 28.0f);
+    card->setAlignItems(a::AlignItems::STRETCH);
+    card->setGap(11.0f);
+
+    auto* head = new a::Box(a::Axis::ROW);
+    head->setAlignItems(a::AlignItems::CENTER);
+    head->setGap(14.0f);
+    head->addView(vk::makeIconTile("server", vk::kAccent, 42.0f));
+    auto* titles = new a::Box(a::Axis::COLUMN);
+    titles->setGrow(1.0f);
+    titles->setGap(2.0f);
+    titles->addView(vk::makeKicker("FIRST RUN · BACKEND SETUP", vk::kGold));
+    titles->addView(vk::makeTitle("Connect your backend", 22.0f, vk::kInk));
+    titles->addView(vk::makeLabel("Three short steps. You can change the backend later in the Backend page.", 12.0f, vk::kInkSoft, true));
+    head->addView(titles);
+    card->addView(head);
+    card->addView(makeRule(0.8f));
+    wizardStepLabel_ = vk::makeKicker("STEP 1 OF 3 · CHOOSE THE BACKEND", vk::kAccent);
+    card->addView(wizardStepLabel_);
+
+    // Step 1: choose a detected backend or type its address.
+    auto* s1 = new a::Box(a::Axis::COLUMN);
+    s1->setGap(8.0f);
+    auto* s1Text = vk::makeLabel("Pick a backend found on your local network, or type its address (PC IP and port).", 13.0f, vk::kInkSoft);
+    s1->addView(s1Text);
+    wizardFoundHint_ = vk::makeLabel("Not searched yet.", 11.5f, vk::kInkMuted);
+    s1->addView(wizardFoundHint_);
+    wizardFoundBox_ = new a::Box(a::Axis::COLUMN);
+    wizardFoundBox_->setGap(6.0f);
+    s1->addView(wizardFoundBox_);
+    auto* s1Btns = new a::Box(a::Axis::ROW);
+    s1Btns->setGap(8.0f);
+    auto* searchBtn = new vk::AuroraButton("Search the network", false, "search", 42.0f);
+    searchBtn->setGrow(1.0f);
+    searchBtn->registerClickAction([this](a::View*) {
+        if (!netConnected()) {
+            cu::error("No connection", "Connect the Switch to the same Wi-Fi as the PC, then press Search again.");
+            refreshWizard();
+            return true;
+        }
+        wizardFoundSig_ = "\x01";
+        startScanBackends();
+        refreshWizard();
+        return true;
+    });
+    s1Btns->addView(searchBtn);
+    auto* typeBtn = new vk::AuroraButton("Type the address", false, "pencil", 42.0f);
+    typeBtn->setGrow(1.0f);
+    typeBtn->registerClickAction([this](a::View*) {
+        auto alive = root_->aliveToken();
+        const std::string initial = wizardHost_.empty() ? std::string("192.168.1.50:3551")
+                                                        : (wizardHost_ + ":" + std::to_string(wizardPort_));
+        cu::prompt_text("Backend address (IP or IP:port)", initial, 40, [this, alive](std::string value) {
+            if (alive.expired()) {
+                return;
+            }
+            std::string host;
+            int port = 0;
+            if (!parseBackendAddress(value, host, port)) {
+                cu::error("Invalid address", "Enter the PC address, for example 192.168.1.50 or 192.168.1.50:3551.");
+                return;
+            }
+            wizardHost_ = host;
+            wizardPort_ = port > 0 ? port : 3551;
+            wizardTested_ = false;
+            wizardTestOk_ = false;
+            wizardTestMsg_.clear();
+            wizardStatusText_.clear();
+            refreshWizard();
+        });
+        return true;
+    });
+    s1Btns->addView(typeBtn);
+    s1->addView(s1Btns);
+    wizardNextBtn_ = new vk::AuroraButton("Next: test the connection", true, "chevron-right", 46.0f);
+    wizardNextBtn_->registerClickAction([this](a::View*) {
+        if (wizardHost_.empty()) {
+            cu::notify("Choose or type a backend first", cu::Toast::Info);
+            return true;
+        }
+        wizardStep_ = 1;
+        refreshWizard();
+        if (wizardTestBtn_ != nullptr) {
+            a::Application::giveFocus(wizardTestBtn_);
+        }
+        return true;
+    });
+    s1->addView(wizardNextBtn_);
+    wizardStepBox_[0] = s1;
+    card->addView(s1);
+
+    // Step 2: test the connection.
+    auto* s2 = new a::Box(a::Axis::COLUMN);
+    s2->setGap(8.0f);
+    wizardAddressLabel_ = vk::makeTitle("No backend chosen yet.", 16.0f, vk::kInk);
+    s2->addView(wizardAddressLabel_);
+    auto* stRow = new a::Box(a::Axis::ROW);
+    stRow->setAlignItems(a::AlignItems::CENTER);
+    stRow->setGap(10.0f);
+    wizardTestPill_ = new vk::StatusPill("Not tested", vk::kInkMuted);
+    stRow->addView(wizardTestPill_);
+    wizardTestLabel_ = vk::makeLabel("Press Test connection to check the backend.", 12.5f, vk::kInkSoft);
+    wizardTestLabel_->setGrow(1.0f);
+    stRow->addView(wizardTestLabel_);
+    s2->addView(stRow);
+    wizardTestBtn_ = new vk::AuroraButton("Test connection", true, "bolt", 46.0f);
+    wizardTestBtn_->registerClickAction([this](a::View*) {
+        startWizardTest();
+        return true;
+    });
+    s2->addView(wizardTestBtn_);
+    auto* s2Btns = new a::Box(a::Axis::ROW);
+    s2Btns->setGap(8.0f);
+    auto* back1 = new vk::AuroraButton("Back", false, "chevron-left", 44.0f);
+    back1->setWidth(150.0f);
+    back1->registerClickAction([this](a::View*) {
+        wizardStep_ = 0;
+        refreshWizard();
+        return true;
+    });
+    s2Btns->addView(back1);
+    auto* next2 = new vk::AuroraButton("Next: finish", false, "chevron-right", 44.0f);
+    next2->setGrow(1.0f);
+    next2->registerClickAction([this](a::View*) {
+        wizardStep_ = 2;
+        refreshWizard();
+        return true;
+    });
+    s2Btns->addView(next2);
+    s2->addView(s2Btns);
+    wizardStepBox_[1] = s2;
+    card->addView(s2);
+
+    // Step 3: finish or skip.
+    auto* s3 = new a::Box(a::Axis::COLUMN);
+    s3->setGap(8.0f);
+    wizardSummary_ = vk::makeLabel("...", 13.5f, vk::kInkSoft);
+    wizardSummary_->setLineHeight(1.35f);
+    s3->addView(wizardSummary_);
+    auto* finishBtn = new vk::AuroraButton("Use this backend and finish", true, "check", 48.0f);
+    finishBtn->registerClickAction([this](a::View*) {
+        finishWizard(true);
+        return true;
+    });
+    s3->addView(finishBtn);
+    auto* skipRow = new a::Box(a::Axis::ROW);
+    skipRow->setGap(8.0f);
+    auto* back2 = new vk::AuroraButton("Back", false, "chevron-left", 42.0f);
+    back2->setWidth(140.0f);
+    back2->registerClickAction([this](a::View*) {
+        wizardStep_ = 1;
+        refreshWizard();
+        return true;
+    });
+    skipRow->addView(back2);
+    auto* skipBtn = new vk::AuroraButton("Skip for now", false, "chevron-right", 42.0f);
+    skipBtn->setGrow(1.0f);
+    skipBtn->registerClickAction([this](a::View*) {
+        finishWizard(false);
+        return true;
+    });
+    skipRow->addView(skipBtn);
+    s3->addView(skipRow);
+    wizardStepBox_[2] = s3;
+    card->addView(s3);
+
+    outer->addView(card);
+    for (int i = 0; i < 3; ++i) {
+        wizardStepBox_[i]->setVisibility(i == 0 ? a::Visibility::VISIBLE : a::Visibility::GONE);
+    }
+    outer->setVisibility(a::Visibility::GONE);
+    return outer;
 }
 
 a::Box* AlkuoneActivity::buildProfilePage() {
@@ -2650,7 +3046,7 @@ void AlkuoneActivity::refreshSearchPage() {
         const char* icon;
         const char* keywords;
         int page;   // -1 when the entry runs an action
-        int action; // 0 = open page, 1 = switch account type, 2 = scan, 3 = OTA check, 4 = test backend
+        int action; // 0 = open page, 1 = switch account type, 2 = scan, 3 = OTA check, 4 = test backend, 5 = refresh shop, 6 = setup wizard
         bool localOnly; // hidden in Epic Games account mode
     };
     static const SearchEntry kEntries[] = {
@@ -2688,6 +3084,12 @@ void AlkuoneActivity::refreshSearchPage() {
           "diagnostics diag log export firmware sd space free ip signal frame time error support", PAGE_DIAGNOSTICS, 0, false },
         { "Key art manager", "Cache size, download missing key art, clear cache", "palette",
           "key art keyart cache images download clear size seasons artwork", PAGE_KEYARTS, 0, false },
+        { "Self check", "Test SD card, key art, backend routes, clock, config, GitHub, space", "shield",
+          "self check selfcheck verify test diagnose sd keyart backend github clock config space ok fail", PAGE_SELFCHECK, 0, false },
+        { "Repair", "Reset config, re-download key art, clear caches", "tools",
+          "repair reset fix clear cache config key art reinstall", PAGE_REPAIR, 0, false },
+        { "Setup wizard", "3 steps: choose the backend, test it, finish", "server",
+          "wizard setup first run backend connect steps", -1, 6, false },
         { "Switch account type", "Epic Games account or local account", "restore",
           "switch account type change epic official local", -1, 1, false },
         { "Scan the network", "Find local backends and game servers", "search",
@@ -2823,6 +3225,8 @@ int AlkuoneActivity::navIndexForPage(int page) const {
         case PAGE_INFO:
         case PAGE_WHATS_NEW:
         case PAGE_DIAGNOSTICS:
+        case PAGE_SELFCHECK:
+        case PAGE_REPAIR:
             return 5;
         case PAGE_SETTINGS:
         case PAGE_PATCHES:
@@ -2986,6 +3390,12 @@ void AlkuoneActivity::refreshActivePage() {
                 startArtworkDownload();
             }
             break;
+        case PAGE_SELFCHECK:
+            refreshSelfCheckPage();
+            break;
+        case PAGE_REPAIR:
+            refreshRepairPage();
+            break;
         default:
             break;
     }
@@ -3018,12 +3428,15 @@ void AlkuoneActivity::refreshAll() {
     refreshBackendSetupPage();
     refreshDiagnosticsPage();
     refreshKeyartPage();
+    refreshSelfCheckPage();
+    refreshRepairPage();
+    refreshWizard();
     updateKeyartScene();
 }
 
 bool AlkuoneActivity::anyBusy() const {
     if (mcpBusy_ || gameServersBusy_ || shopBusy_ || shopPurchaseBusy_ || scanBusy_ || testBusy_ ||
-        otaBusy_ || installBusy_ || epicBusy_ || artworkBusy_ || slotBatchBusy_) {
+        otaBusy_ || installBusy_ || epicBusy_ || artworkBusy_ || slotBatchBusy_ || selfCheckBusy_) {
         return true;
     }
     for (bool checking : slotChecking_) {
@@ -3275,7 +3688,7 @@ void AlkuoneActivity::startArtworkDownload(bool userRequested) {
                 updateKeyartScene();
             }
             if (run.interrupted) {
-                addLog(LogSource::LAUNCHER, "Artwork cache: interrupted, resumes when Wi-Fi is back");
+                addLog(LogSource::LAUNCHER, "[E-ART-01] Artwork cache: interrupted, resumes when Wi-Fi is back");
             } else if (run.downloadedFiles == 0) {
                 addLog(LogSource::LAUNCHER, run.unavailable > 0
                                                ? ("Artwork cache: " + std::to_string(run.unavailable) + " season(s) unavailable")
@@ -3738,7 +4151,7 @@ void AlkuoneActivity::saveShopCache() {
         }
         addLog(LogSource::LAUNCHER, "Cache: shop saved (" + std::to_string(shopItems_.size()) + " item(s))");
     } else {
-        addLog(LogSource::LAUNCHER, "Cache: shop write error");
+        addLog(LogSource::LAUNCHER, "[E-CACHE-01] Cache: shop write error");
     }
 }
 
@@ -4693,6 +5106,534 @@ void AlkuoneActivity::clearKeyartCache() {
 }
 
 // ---------------------------------------------------------------------------
+// Self check and Repair
+// ---------------------------------------------------------------------------
+
+void AlkuoneActivity::openSelfCheck() {
+    showPage(PAGE_SELFCHECK);
+    focusLanding(PAGE_SELFCHECK);
+}
+
+void AlkuoneActivity::openRepair() {
+    showPage(PAGE_REPAIR);
+    focusLanding(PAGE_REPAIR);
+}
+
+void AlkuoneActivity::runSelfCheck() {
+    if (selfCheckBusy_ || root_ == nullptr) {
+        return;
+    }
+    selfCheckBusy_ = true;
+    selfCheckSig_ = "\x01";
+    addLog(LogSource::LAUNCHER, "Self check: started");
+    refreshSelfCheckPage();
+    const Config cfg = config_;
+    auto alive = root_->aliveToken();
+    std::thread([this, alive, cfg]() {
+        std::vector<selfcheck::CheckResult> results;
+        try {
+            results = selfcheck::runAll(cfg);
+        } catch (...) {
+            results.clear();
+        }
+        if (results.empty()) {
+            selfcheck::CheckResult r;
+            r.code = "E-INT-01";
+            r.title = "Self check";
+            r.ok = false;
+            r.detail = "The check stopped on an internal error";
+            r.action = "Restart Alkuone and run the check again.";
+            results.push_back(r);
+        }
+        a::sync([this, alive, results]() {
+            if (alive.expired()) {
+                return;
+            }
+            selfCheckBusy_ = false;
+            selfCheckDone_ = true;
+            selfCheckResults_ = results;
+            int ok = 0;
+            int fail = 0;
+            for (const auto& r : results) {
+                if (r.ok) {
+                    ++ok;
+                } else {
+                    ++fail;
+                }
+                addLog(LogSource::LAUNCHER, std::string("[SELFCHECK] ") + (r.ok ? "OK " : "FAIL [" + r.code + "] ") + r.title +
+                                                 " · " + r.detail + (r.ok ? "" : (" · Do: " + r.action)));
+            }
+            addLog(LogSource::LAUNCHER, "Self check: " + std::to_string(ok) + " OK, " + std::to_string(fail) + " FAIL");
+            selfCheckSig_ = "\x01";
+            refreshSelfCheckPage();
+            cu::notify("Self check: " + std::to_string(ok) + " OK, " + std::to_string(fail) + " FAIL",
+                       fail == 0 ? cu::Toast::Done : cu::Toast::Info);
+            a::Application::requestRedraw();
+        });
+    }).detach();
+}
+
+void AlkuoneActivity::refreshSelfCheckPage() {
+    if (page_ != PAGE_SELFCHECK) {
+        return;
+    }
+    if (selfCheckRunBtn_ != nullptr) {
+        selfCheckRunBtn_->setText(selfCheckBusy_ ? "Running..." : "Run self check");
+    }
+    int ok = 0;
+    int fail = 0;
+    std::string sig = selfCheckBusy_ ? "b" : "-";
+    for (const auto& r : selfCheckResults_) {
+        if (r.ok) {
+            ++ok;
+        } else {
+            ++fail;
+        }
+        sig += "|" + r.code + r.title + r.detail + r.action + (r.ok ? "1" : "0");
+    }
+    if (selfCheckSummary_ != nullptr) {
+        if (selfCheckBusy_) {
+            selfCheckSummary_->setText("Running...");
+        } else if (!selfCheckDone_) {
+            selfCheckSummary_->setText("Not run yet");
+        } else {
+            selfCheckSummary_->setText(std::to_string(ok) + " OK · " + std::to_string(fail) + " FAIL");
+        }
+        selfCheckSummary_->setTextColor(!selfCheckDone_ || selfCheckBusy_ ? vk::kInkMuted : (fail == 0 ? vk::kTeal : vk::kCoral));
+    }
+    if (selfCheckList_ == nullptr || sig == selfCheckSig_) {
+        return;
+    }
+    selfCheckSig_ = sig;
+    selfCheckList_->clearViews(true);
+    if (selfCheckBusy_) {
+        selfCheckList_->addView(vk::makeLabel("Running the checks... Network checks stop after a short timeout.", 12.5f, vk::kIce));
+        return;
+    }
+    if (!selfCheckDone_) {
+        selfCheckList_->addView(vk::makeLabel("Press Run self check to start.", 12.5f, vk::kInkMuted));
+        return;
+    }
+    a::View* firstRow = nullptr;
+    for (const auto& r : selfCheckResults_) {
+        auto* row = new vk::Panel(8.0f, false, a::Axis::COLUMN);
+        row->setAlignItems(a::AlignItems::STRETCH);
+        row->setPadding(10.0f, 12.0f, 10.0f, 14.0f);
+        row->setGap(4.0f);
+        row->setAccentStrip(r.ok ? vk::kTeal : vk::kCoral, true);
+        // Focusable so the list scrolls row by row; A on a FAIL opens Repair.
+        row->setAccessibilityRole(a::AccessibilityRole::BUTTON);
+        const bool rowOk = r.ok;
+        row->registerClickAction([this, rowOk](a::View*) {
+            if (!rowOk) {
+                openRepair();
+            }
+            return true;
+        });
+        auto* top = new a::Box(a::Axis::ROW);
+        top->setAlignItems(a::AlignItems::CENTER);
+        top->setGap(10.0f);
+        top->addView(vk::makeIconTile(r.ok ? "check" : "alert", r.ok ? vk::kTeal : vk::kCoral, 30.0f));
+        auto* col = new a::Box(a::Axis::COLUMN);
+        col->setGrow(1.0f);
+        col->setGap(1.0f);
+        col->addView(vk::makeTitle(r.title, 14.5f, vk::kInk));
+        auto* detail = vk::makeLabel(r.detail, 12.0f, vk::kInkSoft);
+        detail->setLineHeight(1.3f);
+        col->addView(detail);
+        top->addView(col);
+        top->addView(new vk::StatusPill(r.ok ? "OK" : "FAIL", r.ok ? vk::kTeal : vk::kCoral));
+        row->addView(top);
+        if (!r.ok && !r.action.empty()) {
+            auto* act = vk::makeLabel("Do: " + r.action, 12.0f, vk::kGold);
+            act->setLineHeight(1.3f);
+            row->addView(act);
+        }
+        selfCheckList_->addView(row);
+        if (firstRow == nullptr) {
+            firstRow = row;
+        }
+    }
+    if (firstRow != nullptr && page_ == PAGE_SELFCHECK) {
+        a::Application::giveFocus(firstRow);
+    }
+}
+
+void AlkuoneActivity::refreshRepairPage() {
+    if (page_ != PAGE_REPAIR) {
+        return;
+    }
+    if (repairStatus_ != nullptr) {
+        repairStatus_->setText(repairNote_);
+    }
+    if (repairAllBtn_ != nullptr) {
+        repairAllBtn_->setText("REPAIR EVERYTHING");
+    }
+}
+
+void AlkuoneActivity::clearCachesNow() {
+    const long long appBytes = cache::totalBytes();
+    const ArtworkStats art = artworkStats();
+    cache::clear();
+    artworkClearCache();
+    vk::clearMissingKeyart();
+    vk::releaseKeyartLarge();
+    shopItems_.clear();
+    shopLoaded_ = false;
+    shopBusy_ = false;
+    shopFromCache_ = false;
+    shopOfflineCache_ = false;
+    shopBalance_ = -1;
+    shopLockerKnown_ = false;
+    shopLocker_.clear();
+    shopError_.clear();
+    shopNotice_.clear();
+    shopCacheText_.clear();
+    shopSig_.clear();
+    gameServers_.clear();
+    gameServersFetched_ = false;
+    gameServersFromCache_ = false;
+    gameServersCacheText_.clear();
+    gameServersError_.clear();
+    gameServersSig_.clear();
+    addLog(LogSource::LAUNCHER, "Repair: caches cleared (" + formatBytes(appBytes) + " app cache, " + formatBytes(art.bytes) +
+                                     " key art, " + std::to_string(art.cached) + " seasons)");
+}
+
+void AlkuoneActivity::clearAllCaches() {
+    auto alive = root_->aliveToken();
+    const ArtworkStats art = artworkStats();
+    cu::confirm_danger("Clear all caches?\n\n• Offline shop and game server cache: " + formatBytes(cache::totalBytes()) +
+                           "\n• Downloaded key art: " + std::to_string(art.cached) + " cached seasons, " + formatBytes(art.bytes) +
+                           "\n\nThey are downloaded again when needed.",
+                       "Clear", [this, alive]() {
+                           if (alive.expired()) {
+                               return;
+                           }
+                           clearCachesNow();
+                           artworkPending_ = true;
+                           repairNote_ = "Caches cleared. Missing key art downloads again when online.";
+                           refreshAll();
+                           if (netConnected() && !artworkBusy_) {
+                               startArtworkDownload();
+                           }
+                           cu::notify("Caches cleared", cu::Toast::Done);
+                           a::Application::requestRedraw();
+                       });
+}
+
+void AlkuoneActivity::resetConfigNow() {
+    config_ = Config{};
+    if (!config_.save()) {
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] Repair: cannot write config.ini");
+        cu::error("Configuration", "Cannot save config.ini on the SD card.");
+        return;
+    }
+    addLog(LogSource::LAUNCHER, "Repair: configuration reset to defaults");
+    mcpOnline_ = false;
+    mcpError_.clear();
+    mcpAutoTried_ = false;
+    mcpVersion_.clear();
+    mcpToolsCount_ = -1;
+    mcpToolsSummary_.clear();
+    hasReport_ = false;
+    lastReport_ = ConnectionReport{};
+    slotHealth_.clear();
+    slotChecking_.clear();
+    scanDone_ = false;
+    backends_.clear();
+    ota_ = OtaCheck{};
+    otaChecked_ = false;
+    otaInstalled_ = false;
+    otaInstalledVersion_.clear();
+    repairNote_ = "Configuration reset to defaults.";
+    refreshAll();
+    refreshOnboarding();
+    if (onboardingBox_ != nullptr) {
+        onboardingBox_->setVisibility(a::Visibility::VISIBLE);
+    }
+    if (mainLayout_ != nullptr) {
+        mainLayout_->setVisibility(a::Visibility::GONE);
+    }
+    a::Application::requestRedraw();
+}
+
+void AlkuoneActivity::resetConfiguration() {
+    auto alive = root_->aliveToken();
+    cu::confirm_danger("Reset the configuration?\n\n• config.ini goes back to defaults: backend slots, account name, IP address, OTA repository and settings.\n• Installed patches, the Epic sign-in and Fortnite files are kept.\n\nAlkuone shows the first-run setup again.",
+                       "Reset", [this, alive]() {
+                           if (alive.expired()) {
+                               return;
+                           }
+                           resetConfigNow();
+                           cu::notify("Configuration reset: first-run setup", cu::Toast::Done);
+                       });
+}
+
+void AlkuoneActivity::repairAll() {
+    auto alive = root_->aliveToken();
+    const ArtworkStats art = artworkStats();
+    const std::string body = "Repair everything?\n\n• Reset config.ini to defaults (backend slots, account, IP, OTA repository, settings). The first-run setup runs again.\n• Clear the caches: " +
+                             formatBytes(cache::totalBytes()) + " app cache, " + std::to_string(art.cached) + " cached key art seasons (" +
+                             formatBytes(art.bytes) + ").\n• Download the missing key art again.\n\nInstalled patches, the Epic sign-in and Fortnite files are kept.";
+    cu::confirm_danger(body, "Repair", [this, alive]() {
+        if (alive.expired()) {
+            return;
+        }
+        clearCachesNow();
+        artworkPending_ = true;
+        resetConfigNow();
+        if (netConnected() && !artworkBusy_) {
+            startArtworkDownload(true);
+        }
+        addLog(LogSource::LAUNCHER, "Repair: all done (config reset, caches cleared, key art download requested)");
+        cu::notify("Repair done: config reset, caches cleared, key art download started", cu::Toast::Done);
+        a::Application::requestRedraw();
+    });
+}
+
+// ---------------------------------------------------------------------------
+// First-run backend wizard
+// ---------------------------------------------------------------------------
+
+void AlkuoneActivity::openWizard() {
+    if (wizardBox_ == nullptr) {
+        return;
+    }
+    wizardVisible_ = true;
+    wizardStep_ = 0;
+    wizardHost_.clear();
+    wizardPort_ = 3551;
+    wizardTestBusy_ = false;
+    wizardTested_ = false;
+    wizardTestOk_ = false;
+    wizardLatencyMs_ = 0;
+    wizardTestMsg_.clear();
+    wizardStatusText_.clear();
+    wizardFoundSig_ = "\x01";
+    if (onboardingBox_ != nullptr) {
+        onboardingBox_->setVisibility(a::Visibility::GONE);
+    }
+    if (mainLayout_ != nullptr) {
+        mainLayout_->setVisibility(a::Visibility::GONE);
+    }
+    wizardBox_->setVisibility(a::Visibility::VISIBLE);
+    addLog(LogSource::LAUNCHER, "Backend wizard opened");
+    refreshWizard();
+    if (netConnected() && !scanBusy_) {
+        startScanBackends();
+    }
+    if (wizardNextBtn_ != nullptr) {
+        a::Application::giveFocus(wizardNextBtn_);
+    }
+    a::Application::requestRedraw();
+}
+
+void AlkuoneActivity::refreshWizard() {
+    if (!wizardVisible_ || wizardBox_ == nullptr) {
+        return;
+    }
+    for (int i = 0; i < 3; ++i) {
+        if (wizardStepBox_[i] != nullptr) {
+            wizardStepBox_[i]->setVisibility(i == wizardStep_ ? a::Visibility::VISIBLE : a::Visibility::GONE);
+        }
+    }
+    static const char* kStepNames[3] = { "CHOOSE THE BACKEND", "TEST THE CONNECTION", "FINISH" };
+    if (wizardStepLabel_ != nullptr) {
+        const int step = (wizardStep_ < 0 || wizardStep_ > 2) ? 0 : wizardStep_;
+        wizardStepLabel_->setText(std::string("STEP ") + std::to_string(step + 1) + " OF 3 · " + kStepNames[step]);
+    }
+    if (wizardFoundBox_ != nullptr) {
+        std::string sig = (scanBusy_ ? "s" : "-") + wizardHost_ + ":" + std::to_string(wizardPort_);
+        for (const auto& b : backends_) {
+            sig += "|" + b.name + "," + b.ip + ":" + std::to_string(b.httpPort) + ":" + std::to_string(b.wsPort);
+        }
+        if (sig != wizardFoundSig_) {
+            wizardFoundSig_ = sig;
+            wizardFoundBox_->clearViews(true);
+            if (backends_.empty()) {
+                wizardFoundBox_->addView(vk::makeLabel(scanBusy_ ? "Searching the local network..."
+                                                                : "No backend found yet. Check Wi-Fi and the PC firewall, press Search the network, or type the address.",
+                                                       12.0f, vk::kInkMuted));
+            } else {
+                for (const auto& b : backends_) {
+                    const int port = b.httpPort > 0 ? b.httpPort : (b.gamePort > 0 ? b.gamePort : 3551);
+                    const bool sel = b.ip == wizardHost_ && port == wizardPort_;
+                    auto* btn = new vk::AuroraButton(b.name + " · " + b.ip + ":" + std::to_string(port) + (sel ? " · selected" : ""), sel,
+                                                     "server", 40.0f);
+                    btn->setGrow(1.0f);
+                    const std::string host = b.ip;
+                    const int p = port;
+                    btn->registerClickAction([this, host, p](a::View*) {
+                        wizardHost_ = host;
+                        wizardPort_ = p;
+                        wizardTested_ = false;
+                        wizardTestOk_ = false;
+                        wizardTestMsg_.clear();
+                        wizardStatusText_.clear();
+                        refreshWizard();
+                        return true;
+                    });
+                    wizardFoundBox_->addView(btn);
+                }
+            }
+        }
+    }
+    if (wizardFoundHint_ != nullptr) {
+        wizardFoundHint_->setText(scanBusy_ ? "Scanning the local network..."
+                                            : (backends_.empty() ? "No backend detected yet"
+                                                                 : std::to_string(backends_.size()) +
+                                                                       " backend(s) detected · pick one or type an address"));
+    }
+    const bool haveAddr = !wizardHost_.empty();
+    const std::string addr = wizardHost_ + ":" + std::to_string(wizardPort_);
+    if (wizardNextBtn_ != nullptr) {
+        wizardNextBtn_->setPrimary(haveAddr);
+    }
+    if (wizardAddressLabel_ != nullptr) {
+        wizardAddressLabel_->setText(haveAddr ? ("Backend address: " + addr)
+                                              : "No backend chosen yet. Go back to step 1 and choose or type an address.");
+    }
+    if (wizardTestBtn_ != nullptr) {
+        wizardTestBtn_->setText(wizardTestBusy_ ? "Testing..." : "Test connection");
+    }
+    if (wizardTestPill_ != nullptr && wizardTestLabel_ != nullptr) {
+        if (wizardTestBusy_) {
+            wizardTestPill_->set("Testing...", vk::kIce);
+            wizardTestLabel_->setText("Checking " + addr + "...");
+        } else if (!haveAddr) {
+            wizardTestPill_->set("No address", vk::kInkMuted);
+            wizardTestLabel_->setText("Return to step 1 and choose or type a backend.");
+        } else if (!wizardTested_) {
+            wizardTestPill_->set("Not tested", vk::kInkMuted);
+            wizardTestLabel_->setText("Press Test connection to check the backend.");
+        } else if (wizardTestOk_) {
+            wizardTestPill_->set("Online", vk::kTeal);
+            wizardTestLabel_->setText("Backend answers in " + std::to_string(wizardLatencyMs_) + " ms" +
+                                      (wizardStatusText_.empty() ? std::string() : " · " + wizardStatusText_));
+        } else {
+            wizardTestPill_->set("Not reachable", vk::kCoral);
+            wizardTestLabel_->setText(wizardTestMsg_.empty() ? ("No answer from " + addr) : wizardTestMsg_);
+        }
+    }
+    if (wizardSummary_ != nullptr) {
+        if (!haveAddr) {
+            wizardSummary_->setText("No backend selected. Go back to step 1 and choose or type one, or skip for now and configure it later in the Backend page.");
+        } else {
+            std::string s = "Backend: " + addr;
+            if (!wizardTested_) {
+                s += " · not tested";
+            } else if (wizardTestOk_) {
+                s += " · test OK (" + std::to_string(wizardLatencyMs_) + " ms)";
+            } else {
+                s += " · test failed (" + (wizardTestMsg_.empty() ? std::string("no answer") : wizardTestMsg_) + ")";
+            }
+            s += "\nThis saves the backend slot in config.ini and selects it. You can edit or add slots later in Backend.";
+            wizardSummary_->setText(s);
+        }
+    }
+}
+
+void AlkuoneActivity::startWizardTest() {
+    if (wizardTestBusy_) {
+        return;
+    }
+    if (wizardHost_.empty()) {
+        cu::notify("Choose or type a backend first", cu::Toast::Info);
+        return;
+    }
+    if (!netConnected()) {
+        wizardTested_ = true;
+        wizardTestOk_ = false;
+        wizardTestMsg_ = "No connection: connect the Switch to Wi-Fi and test again.";
+        refreshWizard();
+        return;
+    }
+    wizardTestBusy_ = true;
+    wizardTested_ = false;
+    wizardTestOk_ = false;
+    wizardTestMsg_.clear();
+    wizardStatusText_.clear();
+    const std::string host = wizardHost_;
+    const int port = wizardPort_;
+    refreshWizard();
+    McpEndpoint ep;
+    ep.host = host;
+    ep.port = port;
+    ep.apiKey = config_.apiKey;
+    auto alive = root_->aliveToken();
+    a::async([this, alive, ep, host, port]() {
+        SlotHealth h = mcpProbe(ep, 3);
+        a::sync([this, alive, h, ep, host, port]() {
+            if (alive.expired()) {
+                return;
+            }
+            wizardTestBusy_ = false;
+            wizardTested_ = true;
+            wizardTestOk_ = h.online;
+            wizardLatencyMs_ = h.latencyMs;
+            wizardTestMsg_ = h.online ? std::string() : (h.error.empty() ? std::string("No answer from the backend") : h.error);
+            wizardStatusText_ = (h.online && !h.version.empty()) ? ("backend v" + h.version) : std::string();
+            addLog(LogSource::BACKEND, "Wizard test " + ep.host + ":" + std::to_string(ep.port) + ": " +
+                                           (h.online ? ("online (" + std::to_string(h.latencyMs) + " ms)")
+                                                     : ("failed (" + wizardTestMsg_ + ")")));
+            refreshWizard();
+            a::Application::requestRedraw();
+        });
+    });
+}
+
+void AlkuoneActivity::finishWizard(bool useBackend) {
+    if (!wizardVisible_) {
+        return;
+    }
+    if (useBackend && !wizardHost_.empty()) {
+        BackendInfo chosen;
+        bool found = false;
+        for (const auto& b : backends_) {
+            const int port = b.httpPort > 0 ? b.httpPort : (b.gamePort > 0 ? b.gamePort : 3551);
+            if (b.ip == wizardHost_ && port == wizardPort_) {
+                chosen = b;
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            chosen.ip = wizardHost_;
+            chosen.name = wizardHost_ == "127.0.0.1" ? std::string("Local backend") : ("Backend " + wizardHost_);
+            chosen.httpPort = wizardPort_;
+            chosen.wsPort = 80;
+            chosen.hasHttp = true;
+            chosen.hasMcp = wizardTested_ && wizardTestOk_;
+            chosen.statusText = (wizardTested_ && wizardTestOk_) ? std::string("Online") : std::string("Selected");
+            chosen.detail = wizardHost_ + ":" + std::to_string(wizardPort_) + " · first-run wizard";
+        }
+        config_.profileCreated = true;
+        selectBackend(chosen);
+        addLog(LogSource::LAUNCHER, "Backend wizard: slot saved for " + wizardHost_ + ":" + std::to_string(wizardPort_));
+    }
+    wizardVisible_ = false;
+    if (wizardBox_ != nullptr) {
+        wizardBox_->setVisibility(a::Visibility::GONE);
+    }
+    config_.profileCreated = true;
+    if (!config_.save()) {
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] Backend wizard: cannot save config.ini");
+    }
+    if (mainLayout_ != nullptr) {
+        mainLayout_->setVisibility(a::Visibility::VISIBLE);
+    }
+    addLog(LogSource::LAUNCHER, (useBackend && !wizardHost_.empty()) ? "Backend wizard: finished" : "Backend wizard: skipped");
+    refreshAll();
+    showPage(PAGE_PLAY);
+    focusLanding(PAGE_PLAY);
+    if (!(useBackend && !wizardHost_.empty())) {
+        cu::notify("Backend setup skipped: configure it later in Backend", cu::Toast::Info);
+    }
+    a::Application::requestRedraw();
+}
+
+// ---------------------------------------------------------------------------
 // Diagnostics
 // ---------------------------------------------------------------------------
 
@@ -4799,7 +5740,7 @@ void AlkuoneActivity::toggleAutoSelectFastest() {
 
 void AlkuoneActivity::saveConfig() {
     if (!config_.save()) {
-        addLog(LogSource::LAUNCHER, "config.ini save error");
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] config.ini save error");
         cu::error("Configuration", "Cannot save to sdmc:/switch/Alkuone/config.ini.");
         return;
     }
@@ -5039,6 +5980,9 @@ void AlkuoneActivity::openQuickMenu() {
                                  focusLanding(PAGE_DIAGNOSTICS);
                              },
                              "activity", "", "SYSTEM");
+        choices.emplace_back("Self check", [this]() { openSelfCheck(); }, "shield", "Test the launcher", "SYSTEM");
+        choices.emplace_back("Repair", [this]() { openRepair(); }, "tools", "Reset, key art, caches", "SYSTEM");
+        choices.emplace_back("Setup wizard", [this]() { openWizard(); }, "list", "Connect a backend", "SYSTEM");
         choices.emplace_back("Key art manager",
                              [this]() {
                                  showPage(PAGE_KEYARTS);
@@ -5102,6 +6046,10 @@ void AlkuoneActivity::runQuickAction(int action) {
             startShopRefresh(true);
             focusLanding(PAGE_SHOP);
             break;
+        case 6:
+            showPage(PAGE_PLAY);
+            openWizard();
+            break;
         default:
             break;
     }
@@ -5122,6 +6070,12 @@ void AlkuoneActivity::contextAction() {
             break;
         case PAGE_DIAGNOSTICS:
             exportDiagnostics();
+            break;
+        case PAGE_SELFCHECK:
+            runSelfCheck();
+            break;
+        case PAGE_REPAIR:
+            repairAll();
             break;
         case PAGE_KEYARTS:
             startArtworkDownload(true);
@@ -5211,6 +6165,12 @@ void AlkuoneActivity::focusLanding(int page) {
             break;
         case PAGE_KEYARTS:
             target = keyartDownloadBtn_;
+            break;
+        case PAGE_SELFCHECK:
+            target = selfCheckRunBtn_;
+            break;
+        case PAGE_REPAIR:
+            target = repairAllBtn_;
             break;
         case PAGE_SHOP:
             target = shopRefreshBtn_;
@@ -5855,6 +6815,8 @@ void AlkuoneActivity::startGameServersFetch(bool announce) {
                 snap.servers = found;
                 if (cache::saveServers(snap)) {
                     addLog(LogSource::LAUNCHER, "Cache: game servers saved");
+                } else {
+                    addLog(LogSource::LAUNCHER, "[E-CACHE-01] Cache: game servers write error");
                 }
             } else {
                 gameServersError_ = err;
@@ -6055,7 +7017,7 @@ void AlkuoneActivity::startScanBackends() {
         return;
     }
     if (!netConnected()) {
-        addLog(LogSource::BACKEND, "Scan cancelled: Switch offline");
+        addLog(LogSource::BACKEND, "[E-NET-01] Scan cancelled: Switch offline");
         cu::error("Network required", "Connect the Switch to the same Wi-Fi network as the PC, then try again.");
         return;
     }
@@ -6186,6 +7148,7 @@ void AlkuoneActivity::selectBackend(const BackendInfo& info) {
         config_.apiKey.clear();
     }
     if (!config_.save()) {
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] Cannot save the selected backend in config.ini");
         cu::error("Configuration", "Cannot save the selected backend.");
         return;
     }
@@ -6602,7 +7565,7 @@ void AlkuoneActivity::startOtaCheck(bool manual) {
         return;
     }
     if (!netConnected()) {
-        addLog(LogSource::LAUNCHER, "OTA check skipped: Switch offline");
+        addLog(LogSource::LAUNCHER, "[E-NET-01] OTA check skipped: Switch offline");
         if (manual) {
             cu::error("No connection", "Connect the Switch to Wi-Fi, then check for updates again.");
         }
@@ -6627,7 +7590,7 @@ void AlkuoneActivity::startOtaCheck(bool manual) {
             otaChecked_   = true;
             otaBusy_      = false;
             otaInstalled_ = false;
-            addLog(LogSource::LAUNCHER, res.reachable ? ("OTA: latest release " + res.remoteVersion) : ("OTA error: " + res.error));
+            addLog(LogSource::LAUNCHER, res.reachable ? ("OTA: latest release " + res.remoteVersion) : ("[E-OTA-01] OTA error: " + res.error));
             refreshOtaPage();
             if (!res.reachable) {
                 if (manual) {
@@ -6712,7 +7675,7 @@ void AlkuoneActivity::startOtaInstall() {
                 otaInstalledVersion_ = ver;
                 addLog(LogSource::LAUNCHER, "OTA installed: " + ver);
             } else {
-                addLog(LogSource::LAUNCHER, "OTA failed: " + err);
+                addLog(LogSource::LAUNCHER, "[E-OTA-02] OTA failed: " + err);
             }
             refreshOtaPage();
             if (!ok) {

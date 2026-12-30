@@ -2,6 +2,27 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 0.8.0 (beta)
+
+- **Self check page** (Diagnostics > Self check, quick menu, search): one
+  button runs 11 checks and shows **OK** or **FAIL** for each, with a line that
+  says what to do on a FAIL: SD card write, key art presence and integrity,
+  backend health (`/api/health`), shop catalog, shop balance, locker, game
+  servers, console clock, config file read, GitHub update source access and
+  minimum free space (100 MB). Results are logged with error codes.
+- **First-run wizard** in 3 steps (choose a detected backend or type its
+  address, test the connection, finish or skip). It shows only when no backend
+  slot is saved in `config.ini` and is skipped when a slot is already in place.
+  It can be reopened from the quick menu, search or Info.
+- **Repair page** (Self check > Repair): **Repair everything** in one button
+  (reset the configuration, clear the caches, download the missing key art
+  again) plus the three actions separately. Every deletion shows a
+  confirmation; patches, the Epic sign-in and Fortnite files are kept.
+- **Cleanliness**: log rotation capped at 2 files of 256 KB (`alkuone.log`,
+  `alkuone.log.old`), readable error codes in the log and on Diagnostics
+  (`E-NET-xx`, `E-CFG-xx`, `E-SD-xx`, `E-ART-xx`, `E-CACHE-xx`, `E-OTA-xx`,
+  `E-TIME-xx`, table in README), no TODO left in the source.
+
 ## 0.7.0 (beta)
 
 - **Measured speed**: the Diagnostics page shows the startup time to the first

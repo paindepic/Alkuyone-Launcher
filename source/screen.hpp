@@ -19,6 +19,7 @@
 #include "mcp.hpp"
 #include "ota.hpp"
 #include "patches.hpp"
+#include "selfcheck.hpp"
 #include "views.hpp"
 
 #include <aurore.hpp>
@@ -38,7 +39,7 @@ class AlkuoneActivity : public aurore::Activity {
 
   private:
     static constexpr int kNavCount  = 7;
-    static constexpr int kPageCount = 18;
+    static constexpr int kPageCount = 20;
     enum Page {
         PAGE_PLAY = 0,
         PAGE_SERVERS,
@@ -58,6 +59,8 @@ class AlkuoneActivity : public aurore::Activity {
         PAGE_WHATS_NEW,
         PAGE_DIAGNOSTICS,
         PAGE_KEYARTS,
+        PAGE_SELFCHECK,
+        PAGE_REPAIR,
     };
 
     aurore::Box* buildMainLayout();
@@ -84,6 +87,9 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* buildWhatsNewPage();
     aurore::Box* buildDiagnosticsPage();
     aurore::Box* buildKeyartPage();
+    aurore::Box* buildSelfCheckPage();
+    aurore::Box* buildRepairPage();
+    aurore::Box* buildWizard();
 
     aurore::Box* makeServerCard(const BackendInfo& info, bool forBackendPage);
     aurore::Box* makeSlotCard(int index);
@@ -120,6 +126,20 @@ class AlkuoneActivity : public aurore::Activity {
     void refreshBackendSetupPage();
     void refreshDiagnosticsPage();
     void refreshKeyartPage();
+    void refreshSelfCheckPage();
+    void refreshRepairPage();
+    void refreshWizard();
+    void openSelfCheck();
+    void openRepair();
+    void runSelfCheck();
+    void repairAll();
+    void resetConfiguration();
+    void resetConfigNow();
+    void clearAllCaches();
+    void clearCachesNow();
+    void openWizard();
+    void finishWizard(bool useBackend);
+    void startWizardTest();
     void loadCaches();
     void saveShopCache();
     std::string pageTimesText() const;
@@ -469,6 +489,44 @@ class AlkuoneActivity : public aurore::Activity {
     double pageOpenMs_[kPageCount] = {};
     double pageOpenMaxMs_[kPageCount] = {};
     bool pageOpenSeen_[kPageCount] = {};
+
+    // Self check page
+    std::vector<selfcheck::CheckResult> selfCheckResults_;
+    bool selfCheckBusy_ = false;
+    bool selfCheckDone_ = false;
+    std::string selfCheckSig_ = "\x01";
+    aurore::Label* selfCheckSummary_ = nullptr;
+    aurore::Box* selfCheckList_ = nullptr;
+    vk::AuroraButton* selfCheckRunBtn_ = nullptr;
+
+    // Repair page
+    aurore::Label* repairStatus_ = nullptr;
+    vk::AuroraButton* repairAllBtn_ = nullptr;
+    std::string repairNote_ = "Nothing repaired since launch.";
+
+    // First-run backend wizard (3 steps, shown only when no slot is saved)
+    aurore::Box* wizardBox_ = nullptr;
+    aurore::Box* wizardStepBox_[3] = {};
+    bool wizardVisible_ = false;
+    int wizardStep_ = 0;
+    std::string wizardHost_;
+    int wizardPort_ = 3551;
+    bool wizardTestBusy_ = false;
+    bool wizardTested_ = false;
+    bool wizardTestOk_ = false;
+    int wizardLatencyMs_ = 0;
+    std::string wizardTestMsg_;
+    std::string wizardFoundSig_ = "\x01";
+    std::string wizardStatusText_; // backend version or error from the last test
+    aurore::Label* wizardStepLabel_ = nullptr;
+    aurore::Label* wizardFoundHint_ = nullptr;
+    aurore::Box* wizardFoundBox_ = nullptr;
+    aurore::Label* wizardAddressLabel_ = nullptr;
+    vk::StatusPill* wizardTestPill_ = nullptr;
+    aurore::Label* wizardTestLabel_ = nullptr;
+    aurore::Label* wizardSummary_ = nullptr;
+    vk::AuroraButton* wizardNextBtn_ = nullptr;
+    vk::AuroraButton* wizardTestBtn_ = nullptr;
 
     // Version picker page
     aurore::Box* versionsList_ = nullptr;

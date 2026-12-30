@@ -13,21 +13,33 @@ namespace alkuone {
 namespace {
 
 constexpr size_t kMaxEntries = 400;
+// Log rotation: at most 2 files (alkuone.log and alkuone.log.old), each capped
+// at 256 KB. When the current file reaches the cap it replaces the old one.
+constexpr long long kMaxLogBytes = 256 * 1024;
 std::mutex gMutex;
+std::mutex gFileMutex;
 std::vector<LogEntry> gEntries;
 
+void rotateIfNeeded(const std::string& path) {
+    struct stat st {};
+    if (stat(path.c_str(), &st) != 0 || st.st_size < kMaxLogBytes) {
+        return;
+    }
+    const std::string oldPath = path + ".old";
+    removeFile(oldPath);
+    std::rename(path.c_str(), oldPath.c_str());
+}
+
 // Append one line to sdmc:/switch/Alkuone/alkuone.log so a crash at startup
-// still leaves the last step reached. The file is rotated at 128 KB.
+// still leaves the last step reached.
 void appendLogFile(const std::string& line) {
     static bool dirReady = false;
+    std::lock_guard<std::mutex> lock(gFileMutex);
     if (!dirReady) {
         dirReady = ensureDir(kAppDir);
     }
     const std::string path = joinPath(kAppDir, "alkuone.log");
-    struct stat st {};
-    if (stat(path.c_str(), &st) == 0 && st.st_size > 128 * 1024) {
-        std::rename(path.c_str(), (path + ".old").c_str());
-    }
+    rotateIfNeeded(path);
     FILE* f = std::fopen(path.c_str(), "ab");
     if (!f && !dirReady) {
         // The SD card may not have been ready on the first write: try the folder again.

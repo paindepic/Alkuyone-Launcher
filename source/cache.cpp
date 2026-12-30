@@ -148,6 +148,12 @@ void purge() {
     }
 }
 
+void clear() {
+    for (const auto& name : listDir(dirPath())) {
+        removeFile(joinPath(dirPath(), name));
+    }
+}
+
 ShopSnapshot loadShop() {
     ShopSnapshot snap;
     Json root;

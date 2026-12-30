@@ -40,6 +40,8 @@ long long totalBytes();
 // Drop stale entries (old format, other app version, older than kMaxAgeSeconds)
 // and the oldest files while the folder is over kMaxBytes.
 void purge();
+// Remove every file of the cache folder (Repair > Clear cache).
+void clear();
 
 ShopSnapshot loadShop();
 bool saveShop(const ShopSnapshot& snap);

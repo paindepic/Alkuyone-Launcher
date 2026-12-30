@@ -28,6 +28,10 @@ void httpExit();
 // in the launcher so the user always gets one clear sentence.
 std::string shortNetError(const std::string& raw, long status = 0);
 
+// Readable error code for a failed request (E-NET-01 ... E-NET-11), written in
+// the log and shown on Diagnostics with the short error. Table in README.md.
+std::string netErrorCode(const std::string& raw, long status = 0);
+
 // Last failed request ("HH:MM:SS · reason"), empty when no request failed yet.
 // Shown on the Diagnostics page.
 std::string lastNetError();

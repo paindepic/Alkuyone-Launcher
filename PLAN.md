@@ -1,6 +1,6 @@
 # Alkuone — plan (Nintendo Switch version of Reboot Launcher)
 
-Status: **v0.7.0 beta** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
+Status: **v0.8.0 beta** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
 Graphite style: solid panels, shadows, Burbank titles, per-section colour
 accents, official Fortnite season key art per build cached on the SD card
 (`data/images`, none in the binary; small 320×180 images for lists, crisp
@@ -12,7 +12,9 @@ network errors with a next step, clean offline mode (local play works without
 Internet), 30 s busy watchdog, on-device PERF telemetry for startup, page open
 time, frame time and memory shown on Diagnostics, full offline mode with an SD
 cache (shop, locker, game servers; version + date, auto-purge, total size on
-Diagnostics), network retry with bounded delays),
+Diagnostics), network retry with bounded delays, Self check page with OK / FAIL
+and fix actions, 3-step first-run backend wizard, one-button Repair page with
+confirmations, log rotation and readable error codes),
 English-only interface, explicit account choice at first run and on the Play
 page (Epic Games account with QR code sign-in + exchange code on the official
 servers, or local account on a private Reboot server with switchable

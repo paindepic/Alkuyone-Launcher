@@ -194,6 +194,7 @@ bool Config::load() {
                            return s.name.empty();
                        }),
                        backendSlots.end());
+    loadedSlotCount = static_cast<int>(backendSlots.size());
     // First run after 0.3.0: seed one slot from the current active backend.
     if (backendSlots.empty()) {
         BackendSlot s;

@@ -1,5 +1,6 @@
 #include "http.hpp"
 
+#include "logger.hpp"
 #include "version.hpp"
 
 #include <algorithm>
@@ -17,18 +18,23 @@ namespace {
 std::mutex gNetErrMutex;
 std::string gLastNetError;
 
-// Keeps the last failed request for the Diagnostics page.
-void noteNetError(const std::string& message) {
+// Keeps the last failed request for the Diagnostics page and writes it to the
+// log with its readable error code.
+void noteNetError(const std::string& message, long status = 0) {
     if (message.empty()) {
         return;
     }
+    const std::string code = netErrorCode(message, status);
     std::time_t tt = std::time(nullptr);
     std::tm tmBuf{};
     localtime_r(&tt, &tmBuf);
     char stamp[16];
     std::snprintf(stamp, sizeof(stamp), "%02d:%02d:%02d", tmBuf.tm_hour, tmBuf.tm_min, tmBuf.tm_sec);
-    std::lock_guard<std::mutex> lock(gNetErrMutex);
-    gLastNetError = std::string(stamp) + " · " + message;
+    {
+        std::lock_guard<std::mutex> lock(gNetErrMutex);
+        gLastNetError = std::string(stamp) + " · [" + code + "] " + message;
+    }
+    traceLog("[" + code + "] " + message);
 }
 
 size_t writeString(char* ptr, size_t size, size_t nmemb, void* userdata) {
@@ -131,6 +137,45 @@ std::string shortNetError(const std::string& raw, long status) {
     return shortMsg.empty() ? std::string("Request failed") : shortMsg;
 }
 
+std::string netErrorCode(const std::string& raw, long status) {
+    if (status == 401 || status == 403) {
+        return "E-NET-06";
+    }
+    if (status == 429) {
+        return "E-NET-09";
+    }
+    if (status >= 500 && status <= 599) {
+        return "E-NET-05";
+    }
+    if (status == 404) {
+        return "E-NET-10";
+    }
+    const std::string low = lowerCopy(raw);
+    if (low.find("no connection") != std::string::npos || low.find("offline") != std::string::npos ||
+        low.find("network unavailable") != std::string::npos) {
+        return "E-NET-01";
+    }
+    if (low.find("dns") != std::string::npos || low.find("resolve") != std::string::npos ||
+        low.find("not found") != std::string::npos) {
+        return "E-NET-02";
+    }
+    if (low.find("timeout") != std::string::npos || low.find("timed out") != std::string::npos ||
+        low.find("not responding") != std::string::npos) {
+        return "E-NET-03";
+    }
+    if (low.find("refused") != std::string::npos) {
+        return "E-NET-04";
+    }
+    if (low.find("tls") != std::string::npos || low.find("ssl") != std::string::npos ||
+        low.find("certificate") != std::string::npos) {
+        return "E-NET-07";
+    }
+    if (status > 0) {
+        return "E-NET-11";
+    }
+    return "E-NET-08";
+}
+
 bool httpInit() {
     return curl_global_init(CURL_GLOBAL_DEFAULT) == CURLE_OK;
 }
@@ -204,17 +249,17 @@ HttpResponse httpRequest(const std::string& method, const std::string& url,
         if (res.body.size() > maxBytes) {
             res.ok = false;
             res.error = "Response too large";
-            noteNetError(res.error);
+            noteNetError(res.error, res.status);
         } else if (res.status < 200 || res.status >= 300) {
             res.ok = false;
             res.error = shortNetError("", res.status);
-            noteNetError(res.error);
+            noteNetError(res.error, res.status);
         } else {
             res.ok = true;
         }
     } else {
         res.error = shortNetError(errBuf[0] ? errBuf : curl_easy_strerror(rc), res.status);
-        noteNetError(res.error);
+        noteNetError(res.error, res.status);
     }
     if (headerList != nullptr) {
         curl_slist_free_all(headerList);
@@ -286,7 +331,7 @@ DownloadResult httpDownload(const std::string& url, const std::string& destPath,
         }
         break;
     }
-    noteNetError(res.error);
+    noteNetError(res.error, res.status);
     return res;
 }
 

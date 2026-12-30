@@ -18,7 +18,10 @@ page (system, frame time, last network error, log export) and the Fastest
 backend switch in Settings. Version 0.7.0 (v0.7.0 beta) adds measured speed on
 Diagnostics (startup, page open time, memory at rest, SD cache size) and the
 full offline mode with the amber **Offline, showing cached data** banner and
-its update date on the Shop page.
+its update date on the Shop page. Version 0.8.0 (v0.8.0 beta) adds the Self
+check page (teal accent rows with OK / FAIL pills and a gold `Do:` line on
+FAIL), the Repair page (coral accent, every deletion confirmed) and the
+3-step first-run backend wizard card.
 A solid, console-grade dark UI with the Fortnite identity (Burbank display face,
 gold PLAY button, emblem).
 

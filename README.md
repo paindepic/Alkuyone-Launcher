@@ -6,7 +6,7 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.7.0 beta:
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.8.0 beta:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the **Graphite**
 style (solid dark panels with drop shadows, Fortnite titles in Burbank, gold PLAY
 button, Alkuone emblem, per-section colour accents), official Fortnite season key
@@ -39,7 +39,10 @@ not only 3551), guides you through the backend setup in three steps, checks ever
 saved backend slot in the background (latency, health, fastest slot picked at
 startup), manages its key art cache (background download, resume, size in MB,
 clear), shows a Diagnostics page (versions, SD space, network, frame time, last
-network error, log export), and updates itself from the latest GitHub release.
+network error, log export), a Self check page (OK / FAIL for every subsystem
+with the action to fix a FAIL), a Repair page (one-button repair, every
+deletion confirmed), a 3-step first-run backend wizard, and updates itself from
+the latest GitHub release.
 Release history: `CHANGELOG.md`.
 
 The backend and the game server still run on the PC (see below). Porting the backend
@@ -62,6 +65,9 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 | Backend & game server detection (Local account only) | Scans the /24 LAN, 127.0.0.1 and the configured IP on all common backend ports (3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 4000, 4567, 5050, 50000, 80, 443...) and game server ports (7777, 7778, 7779, 5595...). The configured IP is always probed on every candidate port even behind a firewall. The best backend is auto-selected and its real HTTP port/WS port saved; every HTTP backend found fills the backend slots. |
 | Backend slots | Add up to 16 slots (name, URL/IP or host, port, API key, notes). Switch active slot with Use, mark one with Set default, test health (online/offline, version, latency, MCP tool count), remove slots. Slots are saved in `config.ini`. At startup every saved slot is probed in the background (parallel, 3 s timeout, UI never blocked) and its latency is shown next to it. With **Fastest backend** on (Settings, `auto_select_fastest=true`), the fastest online slot is selected at startup. |
 | Key art manager | Profile > Key art manager (also in the **+** quick menu and search): shows the cache size in MB and the number of cached seasons, downloads missing key art in the background with a visible progress bar, skips files already cached and valid (no duplicates), resumes by itself after a Wi-Fi drop (also when Wi-Fi returns after an offline pass) and clears the cache in one button. |
+| Self check | Diagnostics > Self check (also in the **+** quick menu and search): **Run self check** runs 11 checks and shows **OK** or **FAIL** for each, with a detail line and, on a FAIL, a `Do:` line that says what to do: SD card write (write + read back), key art presence and integrity (every season file a complete JPEG), backend contract routes (`GET /api/health`, `/api/shop/catalog`, `/api/shop/balance`, `/api/locker`, `/api/game-servers`), console clock, config file read, GitHub update source access (release list) and minimum free space (100 MB). Results are logged with error codes and summarised (`Self check: N OK, M FAIL`). |
+| Repair | Self check > Repair (also in the **+** quick menu and search): **Repair everything** in one button resets the configuration, clears the SD caches and downloads the missing key art again; the three actions are also available separately (Reset config, Download missing key art, Clear caches). Every deletion asks for confirmation and lists what is removed. Patches, the Epic sign-in and Fortnite files are kept; a configuration reset returns to the first-run setup. |
+| First-run wizard | Shown after the account choice only when no backend slot is saved in `config.ini` (fresh install), skipped when a slot is already in place. 3 steps: choose a backend found on the local network or type its address, test the connection (latency or readable error), then finish (saves the slot) or skip. Can be reopened from the quick menu or search (Setup wizard). |
 | Diagnostics | Info > Diagnostics (also in the **+** quick menu and search): launcher version, firmware version, SD card space used/free, IP address and Wi-Fi signal strength, SD cache size (app cache / maximum + key art), startup time to first frame and to usable UI, page open time last / max for every page, memory at rest (heap + key art), average frame time (last 120 rendered frames), last network error, and **Export log** which writes the report header and the launcher log to `sdmc:/switch/Alkuone/alkuone-export.txt`. |
 | Backend setup (Local account only) | Page reachable from Backend > Setup guide, the **+** quick menu and search. Three steps: start the backend on the PC, connect the Switch to the same Wi-Fi (shows the exact address `PC-IP:port` to use and this Switch's local IP), then a live connection test and **Use this backend**, which fills and selects the backend slot in one press. A scan starts by itself when no address is known. |
 | What's new | Page with the short release notes of the installed version, in clear text. Reachable from the **+** quick menu, Info and search; B returns to the previous page. |
@@ -86,7 +92,8 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 /switch/Alkuone/epic_auth.txt        Epic Games device auth account (created by the Epic login)
 /switch/Alkuone/data/images/         season key art cache (<season>.jpg, <season>.bg.jpg, .failed markers)
 /switch/Alkuone/cache/              offline cache: shop.json, servers.json (version + date, auto-purged)
-/switch/Alkuone/alkuone.log          startup, PERF (startup / frames / memory) and operation log
+/switch/Alkuone/alkuone.log          startup, PERF (startup / frames / memory) and operation log, rotated at 256 KB
+/switch/Alkuone/alkuone.log.old      previous log file (log rotation keeps at most 2 files)
 /switch/Alkuone/UECommandLine.orig   backup of the original command line
 /atmosphere/hosts/default.txt        "# >>> Alkuone" block added by the application
 /atmosphere/exefs_patches/alkuone_fortnite/                    Fortnite NSO patches
@@ -96,6 +103,40 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 ```
 
 Everything can be regenerated: the "Restore original state" menu removes the patches.
+
+## Error codes in the log
+
+Every failure written to `alkuone.log` carries a readable code: `[E-NET-03] Server not
+responding (timeout)` in the log and `[E-NET-03]` with the time on Diagnostics
+(last network error). Self check lines start with `[SELFCHECK] OK` or
+`[SELFCHECK] FAIL [E-...]`.
+
+| Code | Meaning |
+|---|---|
+| `E-NET-01` | No connection / offline |
+| `E-NET-02` | Server not found (DNS) |
+| `E-NET-03` | Server not responding (timeout) |
+| `E-NET-04` | Connection refused (backend off or wrong port) |
+| `E-NET-05` | Backend error (HTTP 5xx) |
+| `E-NET-06` | API key refused (HTTP 401 / 403) |
+| `E-NET-07` | TLS certificate refused |
+| `E-NET-08` | Other network error |
+| `E-NET-09` | Rate limit / server busy (HTTP 429) |
+| `E-NET-10` | Route not found (HTTP 404) |
+| `E-NET-11` | Other HTTP error |
+| `E-CFG-01` | `config.ini` missing or unreadable |
+| `E-CFG-02` | `config.ini` cannot be saved |
+| `E-CFG-03` | Invalid value in `config.ini` (IP address, OTA repository) |
+| `E-SD-01` | SD card write failed |
+| `E-SD-02` | SD card free space low or unreadable |
+| `E-ART-01` | Key art missing, broken or download interrupted |
+| `E-CACHE-01` | Cache file write error (`sdmc:/switch/Alkuone/cache`) |
+| `E-OTA-01` | Update source check failed (GitHub) |
+| `E-OTA-02` | Update download or install failed |
+| `E-TIME-01` | Console clock not set |
+| `E-INT-01` | Self check stopped on an internal error |
+
+The log is rotated: `alkuone.log` and `alkuone.log.old` at most (256 KB each).
 
 ## Configuration (`config.ini`)
 
