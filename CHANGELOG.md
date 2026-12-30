@@ -2,6 +2,14 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 1.3.4
+
+- **Startup trace committed on every step**: the 1.3.3 trace showed
+  `>sound.logged` as its last line, but its markers were written on a file
+  left open, so the last markers could be lost before reaching the SD card.
+  Each marker now opens, writes and closes `startup_trace.txt`, so its size
+  is committed at once and the last line is the real last step reached.
+
 ## 1.3.3
 
 - **Startup trace for the 1.3.x opening problem**: from the first line of

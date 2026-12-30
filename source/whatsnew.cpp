@@ -4,6 +4,7 @@ namespace alkuone::whatsnew {
 
 const std::vector<std::string>& currentNotes() {
     static const std::vector<std::string> notes = {
+        "Startup trace fix: each step of sdmc:/switch/Alkuone/startup_trace.txt is now closed right after it is written, so the last line is not lost when the launcher stops. Send this file with alkuone.log.",
         "Startup trace: from the first line of the program to the first frame, Alkuone writes sdmc:/switch/Alkuone/startup_trace.txt with direct file writes (no memory allocation, no stdio), so the last line shows the exact step reached if the launcher stops on 1.3.x. Send this file with alkuone.log.",
         "Startup fix: navigation sounds no longer start a worker thread; each tone is given to the Switch audio output from the interface thread and the interface never waits on sound. The startup step that failed is logged (Startup: sound then Sound: output ready or off).",
         "Startup fix: the theme and the framebuffer bind lists are recorded again from the start of the static deko3d command memory on each theme change instead of being appended to its fixed 4 KB chunk, and each startup step is now written to alkuone.log.",

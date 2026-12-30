@@ -22,13 +22,16 @@ std::mutex gMutex;
 std::mutex gFileMutex;
 std::vector<LogEntry> gEntries;
 
-// Startup trace: one open file descriptor, one raw write per marker.
-// Constant-initialised, so a marker works before any static constructor.
-int gTraceFd = -1;
+// Startup trace: each marker opens, writes and closes the file, so its size is
+// committed to the SD card right away (a marker on a file left open when the
+// process stops is lost). Constant-initialised, so a marker works before any
+// static constructor.
+bool gTraceActive = false;
+char gTracePath[96] = {};
 
 // Write one marker line: "L<id>.<stage>" for a log call, ">stage" otherwise.
 void rawMark(int id, const char* stage) {
-    if (gTraceFd < 0) {
+    if (!gTraceActive) {
         return;
     }
     char buf[64];
@@ -53,8 +56,13 @@ void rawMark(int id, const char* stage) {
         buf[n++] = *p;
     }
     buf[n++] = '\n';
-    const ssize_t written = ::write(gTraceFd, buf, static_cast<size_t>(n));
+    const int fd = ::open(gTracePath, O_WRONLY | O_CREAT | O_APPEND, 0666);
+    if (fd < 0) {
+        return;
+    }
+    const ssize_t written = ::write(fd, buf, static_cast<size_t>(n));
     (void)written;
+    ::close(fd);
 }
 
 void rotateIfNeeded(const std::string& path) {
@@ -136,14 +144,10 @@ void traceLog(const std::string& message) {
 }
 
 void traceStartupBegin() {
-    if (gTraceFd >= 0) {
-        ::close(gTraceFd);
-        gTraceFd = -1;
-    }
     ensureDir(kAppDir);
-    const std::string path = joinPath(kAppDir, "startup_trace.txt");
-    ::remove(path.c_str());
-    gTraceFd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    std::snprintf(gTracePath, sizeof(gTracePath), "%s/startup_trace.txt", kAppDir);
+    ::remove(gTracePath);
+    gTraceActive = true;
     rawMark(0, "trace.begin");
 }
 
@@ -153,10 +157,7 @@ void traceStartup(const char* tag) {
 
 void traceStartupEnd() {
     rawMark(0, "trace.end");
-    if (gTraceFd >= 0) {
-        ::close(gTraceFd);
-        gTraceFd = -1;
-    }
+    gTraceActive = false;
 }
 
 void addLog(LogSource source, const std::string& message) {
