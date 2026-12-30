@@ -649,7 +649,7 @@ GameServerStatus mcpGameServerStatus(const Config& cfg) {
     return out;
 }
 
-GameServerAction mcpGameServerAction(const Config& cfg, const std::string& action, int port) {
+GameServerAction mcpGameServerAction(const Config& cfg, const std::string& action, int port, long timeoutSeconds) {
     GameServerAction out;
     const char* path = mcpPaths::kGameServerStart;
     if (action == "stop") {
@@ -657,7 +657,7 @@ GameServerAction mcpGameServerAction(const Config& cfg, const std::string& actio
     } else if (action == "restart") {
         path = mcpPaths::kGameServerRestart;
     }
-    McpClient client(configEndpoint(cfg), 8);
+    McpClient client(configEndpoint(cfg), timeoutSeconds > 0 ? timeoutSeconds : 8);
     Json body = Json::object();
     if (port > 0) {
         body["port"] = port;

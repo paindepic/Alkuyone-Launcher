@@ -28,7 +28,14 @@ state pill and message, live players, port picker, time of the last update,
 Start / Restart / Stop footer) and the Bot presets page (iris accent, preset
 cards with readable value cells, Active pill and Apply button, amber offline
 cache banner). All three reuse the same panels, accent strips, pills and
-empty-state cards.
+empty-state cards. Version 1.0.0 adds the one-button Play progress card (gold
+accent strip, current step label, Cancel button, 8 px progress bar) and
+failure card (coral strip, alert icon, step and hint), the quick-resume LAST
+PROFILE card on Play (amber strip, avatar, name, last played date and games
+launched, Play again button), the password state line on the Profile page, the
+Navigation sounds row in Settings, the Start with Play button on the Game
+server page, and a lighter page transition (18 px slide, 8 px lift, fade in
+0.18 s).
 A solid, console-grade dark UI with the Fortnite identity (Burbank display face,
 gold PLAY button, emblem).
 

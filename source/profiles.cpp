@@ -3,20 +3,65 @@
 #include "fsutil.hpp"
 #include "json.hpp"
 #include "paths.hpp"
+#include "sha256.hpp"
 
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
+#include <map>
 
 namespace alkuone {
 namespace {
 
-constexpr int kProfilesVersion = 1;
+constexpr int kProfilesVersion = 2;
+std::map<std::string, std::string> g_legacyPasswords;
+
+bool isDefaultPassword(const std::string& password) {
+    return password.empty() || password == "Rebooted";
+}
 
 } // namespace
 
 const char* profilesPath() {
     static const std::string path = joinPath(kAppDir, "profiles.json");
     return path.c_str();
+}
+
+std::string profilePasswordHash(const std::string& password, const std::string& salt) {
+    const std::string data = salt + ":" + password;
+    return sha256Hex(data.data(), data.size());
+}
+
+std::string newPasswordSalt() {
+    static unsigned counter = 0;
+    char buf[64];
+    std::snprintf(buf, sizeof(buf), "%lld-%u-%p", static_cast<long long>(std::time(nullptr)), counter++,
+                  static_cast<const void*>(&counter));
+    return sha256Hex(buf, std::char_traits<char>::length(buf)).substr(0, 24);
+}
+
+void setProfilePassword(PlayerProfile& profile, const std::string& password) {
+    if (isDefaultPassword(password)) {
+        clearProfilePassword(profile);
+        return;
+    }
+    profile.passwordSalt = newPasswordSalt();
+    profile.passwordHash = profilePasswordHash(password, profile.passwordSalt);
+}
+
+void clearProfilePassword(PlayerProfile& profile) {
+    profile.passwordHash.clear();
+    profile.passwordSalt.clear();
+}
+
+bool takeLegacyProfilePassword(const std::string& id, std::string& out) {
+    auto it = g_legacyPasswords.find(id);
+    if (it == g_legacyPasswords.end()) {
+        return false;
+    }
+    out = it->second;
+    g_legacyPasswords.erase(it);
+    return true;
 }
 
 ProfilesStore loadProfiles() {
@@ -30,7 +75,8 @@ ProfilesStore loadProfiles() {
     if (!Json::parse(text, root, &err) || !root.isObject()) {
         return store;
     }
-    if (root["version"].integer(0) != kProfilesVersion) {
+    const int version = root["version"].integer(0);
+    if (version != 1 && version != kProfilesVersion) {
         return store;
     }
     store.activeId = root["active"].str();
@@ -42,7 +88,23 @@ ProfilesStore loadProfiles() {
         p.id = j["id"].str();
         p.name = j["name"].str();
         p.username = j["username"].str();
-        p.password = j["password"].str();
+        p.passwordHash = j["password_hash"].str();
+        p.passwordSalt = j["password_salt"].str();
+        // v1 files held the plain password: turn it into a fingerprint and keep
+        // the plain value in RAM only, for this session.
+        if (version == 1 && j.contains("password")) {
+            const std::string legacy = j["password"].str();
+            if (!isDefaultPassword(legacy)) {
+                p.passwordSalt = newPasswordSalt();
+                p.passwordHash = profilePasswordHash(legacy, p.passwordSalt);
+                if (!p.id.empty()) {
+                    g_legacyPasswords[p.id] = legacy;
+                }
+            }
+        }
+        if (!p.passwordHash.empty() && p.passwordSalt.empty()) {
+            p.passwordSalt = newPasswordSalt();
+        }
         p.avatar = j["avatar"].str("og01.png");
         p.created = static_cast<long long>(j["created"].number(0.0));
         p.lastPlayed = static_cast<long long>(j["last_played"].number(0.0));
@@ -82,7 +144,8 @@ bool saveProfiles(const ProfilesStore& store) {
         j["id"] = p.id;
         j["name"] = p.name;
         j["username"] = p.username;
-        j["password"] = p.password;
+        j["password_hash"] = p.passwordHash;
+        j["password_salt"] = p.passwordSalt;
         j["avatar"] = p.avatar;
         j["created"] = static_cast<long>(p.created);
         j["last_played"] = static_cast<long>(p.lastPlayed);

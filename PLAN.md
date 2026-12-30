@@ -1,6 +1,6 @@
 # Alkuone — plan (Nintendo Switch version of Reboot Launcher)
 
-Status: **v0.9.0 beta** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
+Status: **v1.0.0** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
 Graphite style: solid panels, shadows, Burbank titles, per-section colour
 accents, official Fortnite season key art per build cached on the SD card
 (`data/images`, none in the binary; small 320×180 images for lists, crisp
@@ -51,6 +51,15 @@ the console (state stopped / starting / online / error, Start, Stop, Restart in
 one button, port picker, live player count, 2-second background polling) and bot
 difficulty presets (browse, readable values, Apply, active marker; the backend
 applies the preset at the next match launch).
+v1.0.0 adds one-button Play from Home (progress bar with the current step:
+profile check, patches if needed, local game server if Start with Play is on,
+game launch; Cancel stops the sequence cleanly; a failed step is named with
+what to do and the button returns to PLAY; launch request in under 2 seconds
+outside downloads), the quick-resume LAST PROFILE card of the last used profile,
+salted SHA-256 profile passwords (no plain password on the SD card, full
+password asked at launch only when needed, never logged), lighter page
+transitions, discreet navigation sounds with an on/off switch in Settings, and
+no empty page.
 The backend and the game server still run on the PC for now (relay
 `pc/reboot-lan-proxy.py` for port 443 -> backend port, e.g. `--backend-port 5595`).
 

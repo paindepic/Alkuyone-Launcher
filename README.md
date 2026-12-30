@@ -6,7 +6,7 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.9.0 beta:
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 1.0.0:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the **Graphite**
 style (solid dark panels with drop shadows, Fortnite titles in Burbank, gold PLAY
 button, Alkuone emblem, per-section colour accents), official Fortnite season key
@@ -18,9 +18,12 @@ play works without Internet. On-device performance telemetry (startup, page open
 time, frame time, memory) is written to `alkuone.log` and shown on Diagnostics. The launcher is
 universal for local servers: saved backend slots with health checks, local game
 server detection and selection, a single MCP/API layer for every backend request,
-and a local Shop (catalog, V-Bucks balance, purchase, locker refresh). Version 0.9.0
-adds local player profiles, local game server control and bot difficulty presets,
-all driven from the console.
+and a local Shop (catalog, V-Bucks balance, purchase, locker refresh). Version 1.0.0
+adds one-button Play (progress bar, current step, Cancel, clear failure card), the
+quick-resume card of the last profile on Home, salted-hash profile passwords
+(no plain password on the SD card, asked at launch only when needed, never
+logged), lighter page transitions and discreet navigation sounds with an on/off
+switch in Settings.
 
 Alkuone has two account types, chosen at first run and switchable on the Play
 page or in Settings:
@@ -58,7 +61,10 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 | Epic account | QR code, link and code validated on epicgames.com from a phone or PC, persistent device auth in `epic_auth.txt`, fresh exchange code at each launch, `AUTH_TYPE=exchangecode` + `AuthClient`/`AuthSecret` in `UECommandLine.txt`. Epic mode removes the hosts redirection, SSL CA bypass and NIFM patch and hides the Servers and Backend tabs. |
 | Fortnite version / patches | Version picker in Play > Game options: "All versions (auto)" or one precise version (4.3.0 ... 40.40, 123 entries mapped to the official IPS build IDs). Selected version installs only its IPS files; all versions installs all 120 IPS files. Each entry shows the approximate build size, the installed version is marked `Installed` and the newest official build is marked `Latest`. |
 | Season key art | Official Fortnite key art for the 31 seasons of the version list (10.40 = Season X by default), never embedded in the NRO: downloaded once at first launch into `sdmc:/switch/Alkuone/data/images` as stable `<season>.jpg` (official 1600×900 key art) and `<season>.bg.jpg` (blurred 320×180 background), read from the SD card afterwards. `.failed` markers stop retries, the pass stops after 3 failed seasons in a row, offline launches skip it, and a tinted gradient replaces a missing image. Lists, backgrounds and version cards use the small 320×180 image (230,400 B each in RAM, decoded lazily on first draw); the crisp 1600×900 key art (5,760,000 B) is loaded only for the Play hero and freed when another page opens. Cards show their key art darkened and faded to black under the season title, with a crossfade between seasons. |
-| Motion | One shared frame clock (single clamped delta time, no sleeps): page slide + fade, card hover/focus lift, readable navigation focus, status strip and version pill pulse while a request runs, non-blocking top-bar spinner, animated toasts. **Reduced motion** in Settings (or the **+** quick menu) cuts all of it (`reduce_motion=true` in `config.ini`): page transitions, card lift, key art crossfades, focus tweens snap and the spinner stays still. |
+| Motion | One shared frame clock (single clamped delta time, no sleeps): light page transition (18 px slide, 8 px lift and fade in 0.18 s), card hover/focus lift, readable navigation focus, status strip and version pill pulse while a request runs, non-blocking top-bar spinner, animated toasts. **Reduced motion** in Settings (or the **+** quick menu) cuts all of it (`reduce_motion=true` in `config.ini`): page transitions, card lift, key art crossfades, focus tweens snap and the spinner stays still. |
+| Navigation sounds | Short, quiet tones generated on the console (no audio files): focus move, select, back and error play through the Switch audio output. **Navigation sounds** in Settings (`sound_enabled=true` in `config.ini`) turns them off and on immediately. If the audio output cannot be opened the launcher stays silent and never fails. |
+| One-button Play | A single press on PLAY (or Play again on the resume card) runs the whole sequence with a progress bar and the name of the current step: **Checking profile** (local profile and password, server address), **Patches** (only installed when a patch is missing), **Game server** (only when Start with Play is on, 2 s timeout), **Launching Fortnite**. A **Cancel** button stops the sequence cleanly at the next checkpoint. If a step fails, the card names the step, gives the hint to fix it, the PLAY button returns and a dialog shows the same detail. Epic mode runs Checking profile, Epic sign-in, Launching Fortnite. The launch request is sent in under 2 seconds once patches are ready and the game server is not started. |
+| Quick resume | The last used local profile stays on the Play page in a **LAST PROFILE** card with its avatar, name, last played date and time, games launched and a **Play again as <name>** button that switches to that profile and starts the one-button sequence. |
 | Network robustness | Every network failure becomes one short English sentence — `Server not found (DNS)`, `Server not responding (timeout)`, `Connection refused (backend off or wrong port)`, `API key refused`, `Backend error (HTTP 5xx)`, `No connection` — shown with a useful next step. Every request has a maximum delay (connect ≤ 3 s, whole request 4–6 s; downloads capped at 300 s and aborted after 30 s without progress) and GET requests retry once on a transient failure (curl error, HTTP 5xx) after 250 ms. Requests always run in a worker thread, a watchdog clears any stuck probe after 30 s, and errors in the main loop or worker threads are caught so a network failure never closes the launcher. |
 | Offline mode | With Wi-Fi off the launcher opens normally and stays usable: cached key art, the last known shop and locker (`Offline, showing cached data` banner with the update date), cached game servers, local patches and PLAY still work; the Play page reads `Offline · ready to play` / `No Internet · local play still works`, the sidebar shows `Offline mode`, and network actions answer immediately with what to do instead of waiting on a request. No empty page, no endless spinner; cached data refreshes in the background when the network returns. Epic mode explains that it needs Internet and points to the local account for offline play. |
 | SD cache | `sdmc:/switch/Alkuone/cache` holds `shop.json` and `servers.json`, each with the cache format version, the app version and the update date. Purged automatically when a file is from another version, older than 7 days or when the folder exceeds 512 KB (oldest first). Total cache size is shown on Diagnostics. |
@@ -74,7 +80,7 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 | Backend setup (Local account only) | Page reachable from Backend > Setup guide, the **+** quick menu and search. Three steps: start the backend on the PC, connect the Switch to the same Wi-Fi (shows the exact address `PC-IP:port` to use and this Switch's local IP), then a live connection test and **Use this backend**, which fills and selects the backend slot in one press. A scan starts by itself when no address is known. |
 | What's new | Page with the short release notes of the installed version, in clear text. Reachable from the **+** quick menu, Info and search; B returns to the previous page. |
 | Local game servers | LAN port detection (7777/7778/7779/5595) merged with `GET /api/game-servers` from the backend API: name, host:port, version, players/max, online state. Pick one as the local Play target (shown on the Play status strip). |
-| Player profiles (Local account only) | Several local accounts saved on the SD card in `profiles.json` (name, account name, password, avatar, basic stats: games launched, last played, created date). The Home account chip opens a quick switcher without going through Settings; the Player profiles page (Profile > Player profiles, quick menu, search) lists every profile with avatar and stats, creates a profile, switches with Use and deletes with confirmation (at least one profile is kept). The active profile is copied into `config.ini`, rewritten into `UECommandLine.txt` when patches are installed (`syncInstalled`) and is the account (`AUTH_LOGIN` / `AUTH_PASSWORD`) the backend uses at launch; a launch increments its games launched and last played. |
+| Player profiles (Local account only) | Several local accounts saved on the SD card in `profiles.json` (name, account name, salted SHA-256 password fingerprint, avatar, basic stats: games launched, last played, created date). **No plain password is ever written to the SD card**: `profiles.json` (version 2) holds only `password_hash` and `password_salt`, and `config.ini` no longer writes `password=`. A profile with a custom password shows `password asked at launch`; the full password is requested only when the launch needs it, stays in RAM for the session and is never written to `alkuone.log`. A v1 `profiles.json` or a legacy `password=` line is migrated on first start (hashed, kept in RAM for the session, then removed from the file). The Home account chip opens a quick switcher; the Player profiles page (Profile > Player profiles, quick menu, search) lists every profile with avatar, password state and stats, creates a profile, edits its password, switches with Use and deletes with confirmation (at least one profile is kept). The active profile is rewritten into `UECommandLine.txt` at launch and is the account (`AUTH_LOGIN` / `AUTH_PASSWORD`) the backend uses; a launch increments its games launched and last played (shown on the quick-resume card). |
 | Game server control (Local account only) | Servers > Game server (quick menu, search): shows the local game server state (`Stopped`, `Starting...`, `Online`, `Error`), connected players (with maximum when known), the chosen port (1024-65535, saved as `local_server_port`) and the last update time. Start, Stop and Restart buttons send the action in a worker thread; the page polls `GET /api/game-server/status` every 2 seconds while visible, so the UI stays fluid and the state updates by itself (optimistic `Starting...` / `Restarting...` / `Stopping...` while an action runs). Clear empty state when the backend has no game server routes (`Not provided`, with the expected contract). |
 | Bot presets (Local account only) | Bot presets page (Game server > Bot presets, quick menu, search): lists the difficulty preset files exposed by the backend, each card showing name, description and its main values in readable key / value cells (camelCase and snake_case keys turned into words), an `Active` pill and an Apply button. Applying calls the backend so the preset is stored for the next match launch; the summary line shows the active preset. The list and active preset are cached on SD (`cache/bots.json`) with an `Offline, showing cached data` banner for offline reading; clean empty states when the route is missing or nothing is loaded. |
 | MCP API layer | `source/mcp.cpp`: JSON-RPC 2.0 `POST /mcp` (`ping`, `tools/list`, `tools/call`) with API key headers (`X-API-Key`, `Authorization: Bearer`), route discovery on the Backend page, plus REST helpers used by Servers and Shop. Every call has a timeout and runs in a worker thread (never blocks the UI). All backend URLs live in this layer only. |
@@ -96,7 +102,7 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 /switch/Alkuone/config.ini           configuration (created on first launch)
 /switch/Alkuone/epic_auth.txt        Epic Games device auth account (created by the Epic login)
 /switch/Alkuone/data/images/         season key art cache (<season>.jpg, <season>.bg.jpg, .failed markers)
-/switch/Alkuone/profiles.json        local player profiles (accounts, avatars, stats, active profile)
+/switch/Alkuone/profiles.json        local player profiles (accounts, avatars, stats, salted password hashes, active profile; never a plain password)
 /switch/Alkuone/cache/              offline cache: shop.json, servers.json, bots.json (version + date, auto-purged)
 /switch/Alkuone/alkuone.log          startup, PERF (startup / frames / memory) and operation log, rotated at 256 KB
 /switch/Alkuone/alkuone.log.old      previous log file (log rotation keeps at most 2 files)
@@ -151,7 +157,8 @@ play_mode=local            # account type: local (local Reboot account, private 
 patch_version=all          # all (every FortPatcher-NX version) or one version, e.g. 40.40
 server_ip=192.168.1.50     # IPv4 of the PC that hosts the Reboot server (or 127.0.0.1 later)
 username=Player            # AUTH_LOGIN (if password is empty -> Player@projectreboot.dev)
-password=Rebooted          # AUTH_PASSWORD (empty -> Rebooted)
+# password= is never written by Alkuone: profiles.json stores a salted SHA-256 hash.
+# A legacy plain password= line from an older version is read once, hashed and removed on next save.
 ota_repo=paindepic/Alkuyone-Launcher  # GitHub repository of the Alkuone releases (default)
 auto_update_check=true     # check the latest GitHub release at startup and propose the update
 auto_select_fastest=true   # check every backend slot at startup and select the fastest online one
@@ -164,6 +171,9 @@ game_server_name=          # selected local game server target
 game_server_host=
 game_server_port=0
 local_server_port=7777     # port used by Game server > Start / Restart (1024-65535)
+auto_start_game_server=false  # Start with Play on the Game server page: start the local server before launching
+sound_enabled=true         # discreet navigation sounds (Settings > Navigation sounds)
+reduce_motion=false        # cut page, keyart, lift, pulse and spinner animations (Settings > Reduced motion)
 lobby=alkuone.jpg          # lobby background
 ```
 
@@ -190,8 +200,14 @@ the Play page / in Settings). Open Servers or Backend and scan; the detected bac
    restart the local server, pick its port and watch the connected players.
    Tap the account chip on **Play** to switch local profile in one press; **Player
    profiles** (Profile page, quick menu, search) creates and deletes profiles with
-   confirmation; **Bot presets** (Game server page, quick menu, search) browses the
-   difficulty presets and applies one for the next match.
+   confirmation and stores each password as a hash; **Bot presets** (Game server
+   page, quick menu, search) browses the difficulty presets and applies one for the
+   next match. Press **PLAY** once: the progress bar shows each step, **Cancel**
+   stops the sequence, and the **LAST PROFILE** card below the hero replays directly
+   with the last used profile. A custom profile password is asked at launch only,
+   kept in RAM and never logged. Turn on **Start with Play** on the Game server page
+   to start the local server as part of PLAY, and switch **Navigation sounds** on or
+   off in Settings.
 5. **Epic Games account** (current Fortnite): select "Epic Games account" on the first-run
    screen (or on the Play page / in Settings). Open Epic Games account and press
    "Sign in with Epic": scan the QR code or open the link on a phone or PC and validate
@@ -278,10 +294,10 @@ has manual Check / Update / Restart buttons and shows the release notes.
 The repository `version` file (version line + SHA-256 of the release NRO) is
 kept up to date for older 0.5.0 launchers that still read it.
 
-To publish a version: run `./build.sh`, create a prerelease or release with tag
-`vX.Y.Z` (prerelease, marked latest `false` while in beta) and attach
-`Alkuone.nro`, then update `version` on `main` with the number and the hash
-(`sha256sum Alkuone.nro` in Git Bash).
+To publish a version: run `./build.sh`, create a release with tag `vX.Y.Z`
+(not a prerelease, marked as latest) and attach `Alkuone.nro`, then update
+`version` on `main` with the number and the hash (`sha256sum Alkuone.nro` in
+Git Bash).
 
 ## Interface (Aurore / Cadran — Graphite)
 
@@ -316,9 +332,11 @@ type a keyword ("backend", "patches", "ota", "shop", "epic", "account"...) and p
 A on a result to jump there or run the action. A on the sidebar search card or X
 on Settings opens the same search. In Epic Games account mode, local-only pages
 and actions (Servers, Backend, Backend setup, Shop, Game server, Bot presets,
-Scan the network, Test backend, Refresh shop) are filtered out. The v0.9.0 pages
-(Player profiles = amber, Game server = teal, Bot presets = iris) follow the same
-Graphite cards, accent strips, status pills and empty states. The sidebar footer shows the active buttons for the
+Scan the network, Test backend, Refresh shop) are filtered out. The v1.0.0
+additions (one-button Play progress and failure cards, quick-resume card with an
+amber strip, Navigation sounds row in Settings, Start with Play on Game server)
+follow the same Graphite cards, accent strips, status pills and empty states.
+The sidebar footer shows the active buttons for the
 current page (`A: select · B: back` and `L/R: sections · Y: search · +: menu`).
 
 Navigation only refreshes the page being shown (logs, server cards, results,

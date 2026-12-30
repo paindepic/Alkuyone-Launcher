@@ -2,11 +2,42 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 1.0.0
+
+- **One-button Play** (Home): a single press runs the whole sequence with a
+  progress bar and the name of the current step: **Checking profile** (local
+  profile and password, server address), **Patches** (installed only when one is
+  missing), **Game server** (only when Start with Play is on, 2 s timeout) and
+  **Launching Fortnite**. Epic mode runs Checking profile, Epic sign-in,
+  Launching Fortnite. A **Cancel** button stops the sequence cleanly at the next
+  checkpoint. If a step fails, the card names the step with the hint to fix it
+  and a dialog repeats the detail; the button goes back to PLAY. The launch
+  request is sent in under 2 seconds once patches are ready and no game server
+  start is requested.
+- **Quick resume**: the last used profile stays on the Play page in a **LAST
+  PROFILE** card with its avatar, name, last played date and time, games
+  launched and a **Play again as <name>** button that switches to it and starts
+  the sequence.
+- **Account security**: `profiles.json` (version 2) stores a salted SHA-256
+  fingerprint (`password_hash`, `password_salt`) instead of the plain password,
+  and `config.ini` no longer writes `password=`. A profile with a custom
+  password shows `password asked at launch`; the full password is requested
+  only when the launch needs it, stays in RAM for the session and is never
+  written to the log. A v1 `profiles.json` or a legacy `password=` line is
+  migrated on first start (hashed, kept in RAM for the session, then removed
+  from the file). The profile page shows the password state.
+- **Finishing**: lighter page transition (18 px slide, 8 px lift and fade in
+  0.18 s), discreet navigation tones generated on the console (focus, select,
+  back, error; no audio files, silent fallback) with a **Navigation sounds**
+  switch in Settings (`sound_enabled` in `config.ini`), and **Start with Play**
+  on the Game server page (`auto_start_game_server` in `config.ini`).
+- **Docs**: README, CHANGELOG, DESIGN, PLAN and PRODUCT updated for 1.0.0.
+
 ## 0.9.0 (beta)
 
 - **Player profiles** (Play account chip, Profile > Player profiles, quick menu):
   several local accounts saved on the SD card in `profiles.json` (name, avatar,
-  account name, password, basic stats: games launched, last played, created
+  account name, password (plain in 0.9.0, replaced by a salted hash in 1.0.0), basic stats: games launched, last played, created
   date). Quick switch from the Home account chip without opening Settings;
   create a profile, delete one with confirmation (at least one profile is
   kept). The active profile is copied into `config.ini`, rewritten into

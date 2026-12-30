@@ -24,8 +24,11 @@ struct Config {
     // 127.0.0.1 is kept for a future on-console backend.
     std::string serverIp = "127.0.0.1";
     // Reboot account used in the game command line (AUTH_LOGIN / AUTH_PASSWORD).
+    // username is saved in config.ini. password is kept in RAM only (never
+    // written to the SD card): profiles store a salted hash of it and ask for
+    // the plain value at launch when a custom password is set.
     std::string username = "Player";
-    std::string password = "Rebooted";
+    std::string password = "";
     // GitHub repository "owner/repo" that hosts the OTA release.
     // Defaults to the Alkuone repository; an empty value in config.ini keeps this default.
     std::string otaRepo = "paindepic/Alkuyone-Launcher";
@@ -53,12 +56,16 @@ struct Config {
     int gameServerPort = 0;
     // Port used by the Game server page to start / restart the local server.
     int localServerPort = 7777;
+    // Start the local game server during the one-button Play sequence when set.
+    bool autoStartGameServer = false;
     // Selected profile avatar filename in resources/img/avatars/ (e.g. og01.png).
     std::string avatar = "og01.png";
     // Selected lobby background filename in resources/img/lobby/ (e.g. alkuone.jpg).
     std::string lobby = "alkuone.jpg";
     // Reduced motion: cuts page, keyart, lift, pulse, spinner and toast animations.
     bool reduceMotion = false;
+    // Discreet navigation sounds (UI tones), switchable in Settings.
+    bool soundEnabled = true;
 
     // Slots found in config.ini by the last load() (before the default slot is
     // seeded). 0 on a fresh install: the first-run backend wizard is then shown.

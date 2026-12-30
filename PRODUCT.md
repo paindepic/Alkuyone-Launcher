@@ -33,8 +33,16 @@ launch. A Game server page drives the local game server from the console
 (state stopped / starting / online / error, Start, Stop, Restart, port picker,
 players connected, state polled every 2 seconds in the background) and a Bot
 presets page lists the backend difficulty presets with readable values, applies
-one and marks the active one for the next match launch. The interface is
-English-only.
+one and marks the active one for the next match launch. One press on PLAY runs
+the whole launch sequence from Home with a progress bar naming the current step
+(profile check, patches if needed, local game server if Start with Play is on,
+game launch), a Cancel button that stops it cleanly and a failure card that
+names the failed step and what to do; the LAST PROFILE card of the last used
+profile stays on Play with a Play again button. Profiles store only a salted
+SHA-256 password hash, never a plain password on the SD card; a custom password
+is asked at launch only when needed, stays in RAM and is never logged. Page
+transitions are light and discreet navigation sounds can be switched off in
+Settings. The interface is English-only.
 
 **For whom.** Players with a Switch running Atmosphère (offline emuMMC
 preferred) and a PC that hosts the Reboot server. The console is plugged into

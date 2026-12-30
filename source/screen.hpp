@@ -24,7 +24,9 @@
 #include "views.hpp"
 
 #include <aurore.hpp>
+#include <atomic>
 #include <chrono>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -221,7 +223,12 @@ class AlkuoneActivity : public aurore::Activity {
     void startInstall(bool verifyAfter = false);
     void startRestore();
     void startLaunch();
-    void launchFortniteNow();
+    void refreshLaunchUi();
+    void cancelLaunch();
+    void resetLaunchSequence();
+    void failLaunchStep(const std::string& step, const std::string& hint);
+    void toggleSound();
+    void toggleAutoStartGameServer();
     void startEpicLogin();
     void startEpicLogout();
     void startOtaCheck(bool manual);
@@ -298,6 +305,30 @@ class AlkuoneActivity : public aurore::Activity {
     bool otaInstalled_ = false;
     std::string otaInstalledVersion_;
     bool installBusy_ = false;
+    // One-button Play sequence (v1.0.0)
+    bool launchRunning_ = false;
+    std::string launchStepName_;
+    float launchProgress_ = 0.0f;
+    std::string launchErrorStep_;
+    std::string launchErrorHint_;
+    std::shared_ptr<std::atomic<bool>> launchCancel_;
+    vk::Panel* launchProgCard_ = nullptr;
+    cadran::kit::Bar* launchBar_ = nullptr;
+    aurore::Label* launchStepLabel_ = nullptr;
+    vk::AuroraButton* launchCancelBtn_ = nullptr;
+    vk::Panel* launchErrorCard_ = nullptr;
+    aurore::Label* launchErrorLabel_ = nullptr;
+    // Quick resume: last used profile card on Home (v1.0.0)
+    vk::Panel* recentProfileCard_ = nullptr;
+    vk::RoundedImage* recentProfileAvatar_ = nullptr;
+    aurore::Label* recentProfileName_ = nullptr;
+    aurore::Label* recentProfileMeta_ = nullptr;
+    vk::AuroraButton* recentProfileBtn_ = nullptr;
+    std::string recentProfileId_;
+    std::string recentShownAvatar_;
+    // Profile password session (RAM only, never written to the SD card)
+    std::string profileSessionId_;
+    std::string profileSessionPassword_;
     bool bootChecked_ = false;
     int page_ = PAGE_PLAY;
 
@@ -442,6 +473,7 @@ class AlkuoneActivity : public aurore::Activity {
     vk::RoundedImage* profileAvatarImg_ = nullptr;
     aurore::Label* profileName_ = nullptr;
     aurore::Label* profileMail_ = nullptr;
+    aurore::Label* profilePassState_ = nullptr;
     aurore::Label* profileLobbyVal_ = nullptr;
 
     // Settings page
@@ -453,6 +485,7 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Label* cfgPass_ = nullptr;
     aurore::Label* cfgRepo_ = nullptr;
     aurore::Label* cfgMotion_ = nullptr;
+    aurore::Label* cfgSound_ = nullptr;
     aurore::Label* cfgFastest_ = nullptr;
 
     // Patches / Internal files page
@@ -590,6 +623,7 @@ class AlkuoneActivity : public aurore::Activity {
     vk::AuroraButton* gsStartBtn_ = nullptr;
     vk::AuroraButton* gsStopBtn_ = nullptr;
     vk::AuroraButton* gsRestartBtn_ = nullptr;
+    vk::AuroraButton* gsAutoBtn_ = nullptr;
 
     // Bot difficulty presets (v0.9.0)
     BotsPresets bots_;

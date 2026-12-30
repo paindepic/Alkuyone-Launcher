@@ -108,6 +108,7 @@ bool Config::load() {
         } else if (key == "username") {
             username = value;
         } else if (key == "password") {
+            // Legacy key: kept in RAM for migration, never written back.
             password = value;
         } else if (key == "ota_repo") {
             // An empty value keeps the default repository (paindepic/Alkuyone-Launcher).
@@ -152,6 +153,10 @@ bool Config::load() {
             if (p >= 1024 && p <= 65535) {
                 localServerPort = p;
             }
+        } else if (key == "auto_start_game_server") {
+            autoStartGameServer = parseBool(value);
+        } else if (key == "sound_enabled") {
+            soundEnabled = parseBool(value);
         } else if (key.rfind("slot", 0) == 0) {
             // slot<N>_name, slot<N>_host, slot<N>_port, slot<N>_key, slot<N>_notes
             size_t us = key.find('_');
@@ -233,9 +238,10 @@ bool Config::save() const {
     text += "# 127.0.0.1 is kept for a future on-console backend.\n";
     text += "server_ip=" + serverIp + "\n";
     text += "\n";
-    text += "# Local Reboot account sent to the game (AUTH_LOGIN / AUTH_PASSWORD).\n";
+    text += "# Local Reboot account sent to the game (AUTH_LOGIN).\n";
+    text += "# The password is never saved here: profiles store a salted hash and\n";
+    text += "# the plain password is asked at launch when one is set.\n";
     text += "username=" + username + "\n";
-    text += "password=" + password + "\n";
     text += "\n";
     text += "# GitHub repository for OTA updates, owner/repo format.\n";
     text += "# Default: paindepic/Alkuyone-Launcher.\n";
@@ -273,10 +279,14 @@ bool Config::save() const {
     text += "game_server_port=" + std::to_string(gameServerPort) + "\n";
     text += "# Port used by the Game server page to start and restart the local game server.\n";
     text += "local_server_port=" + std::to_string(localServerPort) + "\n";
+    text += "# Start the local game server during the one-button Play sequence.\n";
+    text += "auto_start_game_server=" + std::string(autoStartGameServer ? "true" : "false") + "\n";
     text += "avatar=" + avatar + "\n";
     text += "lobby=" + lobby + "\n";
     text += "# Cut page, keyart, lift, pulse and spinner animations.\n";
     text += "reduce_motion=" + std::string(reduceMotion ? "true" : "false") + "\n";
+    text += "# Discreet navigation sounds.\n";
+    text += "sound_enabled=" + std::string(soundEnabled ? "true" : "false") + "\n";
     return writeFile(kConfigPath, text);
 }
 

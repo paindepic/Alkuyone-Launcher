@@ -160,7 +160,7 @@ LockerResult mcpLocker(const Config& cfg);
 // Local game server control: GET /api/game-server/status,
 // POST /api/game-server/start|stop|restart (body {"port": N}).
 GameServerStatus mcpGameServerStatus(const Config& cfg);
-GameServerAction mcpGameServerAction(const Config& cfg, const std::string& action, int port);
+GameServerAction mcpGameServerAction(const Config& cfg, const std::string& action, int port, long timeoutSeconds = 8);
 
 // Bot difficulty presets: GET /api/bots/presets (list + active id),
 // POST /api/bots/presets/apply (body {"id": "<preset>"}).

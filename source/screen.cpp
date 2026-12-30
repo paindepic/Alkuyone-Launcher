@@ -6,6 +6,7 @@
 #include "launch.hpp"
 #include "paths.hpp"
 #include "perf.hpp"
+#include "sound.hpp"
 #include "version.hpp"
 #include "whatsnew.hpp"
 
@@ -423,6 +424,7 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
         addLog(LogSource::LAUNCHER, "config.ini loaded");
     }
     a::Application::setReduceMotion(config_.reduceMotion);
+    sound::init(config_.soundEnabled);
     addLog(LogSource::LAUNCHER, "Config: account_type=" + config_.playMode + " server_ip=" + config_.serverIp +
                                      " backend_port=" + std::to_string(config_.backendPort) +
                                      " ws_port=" + std::to_string(config_.wsPort) +
@@ -797,6 +799,15 @@ void AlkuoneActivity::finishOnboarding() {
     }
     config_.profileCreated = true;
     config_.playMode = onbEpicChoice_ ? "epic" : "local";
+    // A password typed during onboarding is stored as a hash in the active profile, RAM only.
+    if (!config_.password.empty() && config_.password != "Rebooted") {
+        if (PlayerProfile* act = activeProfile(profiles_); act != nullptr) {
+            setProfilePassword(*act, config_.password);
+            profileSessionId_ = act->id;
+            profileSessionPassword_ = config_.password;
+            saveProfiles(profiles_);
+        }
+    }
     if (!config_.save()) {
         cu::error("Profile", "Cannot save config.ini on the SD card.");
         return;
@@ -1205,6 +1216,88 @@ a::Box* AlkuoneActivity::buildPlayPage() {
 
     hero->addView(acct);
     page->addView(hero);
+
+    // Quick resume: last used local profile card (v1.0.0)
+    recentProfileCard_ = new vk::Panel(10.0f, false, a::Axis::ROW);
+    recentProfileCard_->setPadding(10.0f, 16.0f, 10.0f, 16.0f);
+    recentProfileCard_->setGap(12.0f);
+    recentProfileCard_->setAlignItems(a::AlignItems::CENTER);
+    recentProfileCard_->setAccentStrip(vk::kAmber, true);
+    recentProfileCard_->setVisibility(a::Visibility::GONE);
+    recentProfileAvatar_ = new vk::RoundedImage();
+    recentProfileAvatar_->setWidth(42.0f);
+    recentProfileAvatar_->setHeight(42.0f);
+    recentProfileAvatar_->setCornerRadius(21.0f);
+    recentProfileAvatar_->setRing(vk::kAmber, vk::kAmber, 1.6f);
+    recentProfileAvatar_->setScalingType(a::ImageScalingType::FILL);
+    recentProfileAvatar_->setImageFromRes(std::string("img/avatars/") + config_.avatar);
+    recentProfileCard_->addView(recentProfileAvatar_);
+    auto* recentCol = new a::Box(a::Axis::COLUMN);
+    recentCol->setGrow(1.0f);
+    recentCol->setGap(1.0f);
+    recentCol->addView(vk::makeKicker("LAST PROFILE", vk::kAmber));
+    recentProfileName_ = vk::makeTitle("-", 16.0f, vk::kInk);
+    recentCol->addView(recentProfileName_);
+    recentProfileMeta_ = vk::makeLabel("", 11.5f, vk::kInkSoft, true);
+    recentCol->addView(recentProfileMeta_);
+    recentProfileCard_->addView(recentCol);
+    recentProfileBtn_ = new vk::AuroraButton("Play again", true, "bolt", 38.0f);
+    recentProfileBtn_->setWidth(270.0f);
+    recentProfileBtn_->registerClickAction([this](a::View*) {
+        if (launchRunning_ || installBusy_) {
+            return true;
+        }
+        const std::string id = recentProfileId_;
+        if (id.empty()) {
+            return true;
+        }
+        if (profiles_.activeId != id) {
+            switchProfile(id);
+        }
+        startLaunch();
+        return true;
+    });
+    recentProfileCard_->addView(recentProfileBtn_);
+    page->addView(recentProfileCard_);
+
+    // One-button Play progress card (hidden when idle)
+    launchProgCard_ = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+    launchProgCard_->setPadding(12.0f, 18.0f, 12.0f, 18.0f);
+    launchProgCard_->setGap(8.0f);
+    launchProgCard_->setAccentStrip(vk::kGold, true);
+    launchProgCard_->setVisibility(a::Visibility::GONE);
+    auto* progRow = new a::Box(a::Axis::ROW);
+    progRow->setAlignItems(a::AlignItems::CENTER);
+    progRow->setGap(12.0f);
+    launchStepLabel_ = vk::makeLabel("Checking profile...", 13.5f, vk::kInk, true);
+    launchStepLabel_->setGrow(1.0f);
+    progRow->addView(launchStepLabel_);
+    launchCancelBtn_ = new vk::AuroraButton("Cancel", false, "stop", 34.0f);
+    launchCancelBtn_->setWidth(132.0f);
+    launchCancelBtn_->registerClickAction([this](a::View*) {
+        cancelLaunch();
+        return true;
+    });
+    progRow->addView(launchCancelBtn_);
+    launchProgCard_->addView(progRow);
+    launchBar_ = new ck::Bar();
+    launchBar_->setHeight(8.0f);
+    launchProgCard_->addView(launchBar_);
+    page->addView(launchProgCard_);
+
+    // Launch failure card: which step failed and what to do
+    launchErrorCard_ = new vk::Panel(10.0f, false, a::Axis::ROW);
+    launchErrorCard_->setPadding(10.0f, 16.0f, 10.0f, 16.0f);
+    launchErrorCard_->setGap(12.0f);
+    launchErrorCard_->setAlignItems(a::AlignItems::CENTER);
+    launchErrorCard_->setAccentStrip(vk::kCoral, true);
+    launchErrorCard_->setVisibility(a::Visibility::GONE);
+    launchErrorCard_->addView(vk::makeIconTile("alert", vk::kCoral, 30.0f));
+    launchErrorLabel_ = vk::makeLabel("", 12.5f, vk::kInk);
+    launchErrorLabel_->setGrow(1.0f);
+    launchErrorLabel_->setLineHeight(1.3f);
+    launchErrorCard_->addView(launchErrorLabel_);
+    page->addView(launchErrorCard_);
 
     // 4-column status strip
     playStrip_ = new vk::Panel(10.0f, false, a::Axis::ROW);
@@ -1874,10 +1967,12 @@ a::Box* AlkuoneActivity::buildSettingsPage() {
             [this]() { editServerIp(); });
     makeRow("user", vk::kAccent, "Local profile", "Avatar, account name and lobby background", cfgUser_, "", true,
             [this]() { showPage(PAGE_PROFILE); });
-    makeRow("lock", vk::kIris, "Password", "Empty = default password", cfgPass_, "", true,
-            [this]() { editPassword(false); });
+    makeRow("lock", vk::kIris, "Password", "Hashed in the profile · plain value asked at launch", cfgPass_, "",
+            true, [this]() { editPassword(false); });
     makeRow("wave", vk::kViolet, "Reduced motion", "Cuts page, keyart, lift, pulse and spinner animations",
             cfgMotion_, "Off", false, [this]() { toggleReduceMotion(); });
+    makeRow("bell", vk::kIris, "Navigation sounds", "Discreet tones on focus, select and back", cfgSound_, "On",
+            false, [this]() { toggleSound(); });
     makeRow("bolt", vk::kTeal, "Fastest backend", "Check every slot at startup and select the fastest", cfgFastest_,
             "On", false, [this]() { toggleAutoSelectFastest(); });
     makeRow("download", vk::kTeal, "OTA update", "GitHub repository and automatic check", cfgRepo_, "", true,
@@ -2762,8 +2857,10 @@ a::Box* AlkuoneActivity::buildProfilePage() {
     ht->setGap(3.0f);
     profileName_ = vk::makeTitle(effectiveUsername(config_), 22.0f, vk::kInk);
     profileMail_ = vk::makeLabel("player@projectreboot.dev", 13.0f, vk::kInkSoft, true);
+    profilePassState_ = vk::makeLabel("Password: default (no password)", 11.5f, vk::kInkMuted, true);
     ht->addView(profileName_);
     ht->addView(profileMail_);
+    ht->addView(profilePassState_);
     head->addView(ht);
 
     auto* editUserBtn = new vk::AuroraButton("Name", false, "user", 40.0f);
@@ -3438,6 +3535,7 @@ void AlkuoneActivity::showPage(int page) {
                 pageBox_[i]->setVisibility(a::Visibility::GONE);
                 pageBox_[i]->setAlpha(1.0f);
                 pageBox_[i]->setTranslationX(0.0f);
+                pageBox_[i]->setTranslationY(0.0f);
             }
         }
     }
@@ -3616,6 +3714,7 @@ void AlkuoneActivity::refreshAll() {
     refreshProfilesPage();
     refreshGameServerPage();
     refreshBotPresetsPage();
+    refreshLaunchUi();
     refreshWizard();
     updateKeyartScene();
 }
@@ -3641,12 +3740,14 @@ void AlkuoneActivity::applyPageAnim() {
     if (!vk::motionEnabled() || pageAnim_ >= 1.0f) {
         box->setAlpha(1.0f);
         box->setTranslationX(0.0f);
+        box->setTranslationY(0.0f);
         return;
     }
     const float t = std::clamp(pageAnim_, 0.0f, 1.0f);
     const float inv = 1.0f - t;
     box->setAlpha(t);
-    box->setTranslationX(26.0f * inv * inv * inv);
+    box->setTranslationX(18.0f * inv * inv * inv);
+    box->setTranslationY(8.0f * inv * inv);
 }
 
 int AlkuoneActivity::focusedSeasonIndex() {
@@ -3739,7 +3840,7 @@ void AlkuoneActivity::tickFrame() {
     const bool motion = vk::motionEnabled();
     const bool pageWasAnimating = pageAnim_ < 1.0f;
     if (pageWasAnimating) {
-        pageAnim_ = motion ? std::min(1.0f, pageAnim_ + vk::frameDelta() / 0.22f) : 1.0f;
+        pageAnim_ = motion ? std::min(1.0f, pageAnim_ + vk::frameDelta() / 0.18f) : 1.0f;
         applyPageAnim();
     }
 
@@ -3928,13 +4029,17 @@ void AlkuoneActivity::refreshOnboarding() {
 }
 
 void AlkuoneActivity::refreshProfile() {
-    const std::string user = effectiveUsername(config_);
+    const PlayerProfile* actProf = findProfile(profiles_, profiles_.activeId);
+    const bool customLogin = actProf != nullptr && actProf->hasPassword();
+    const std::string login = trim(config_.username);
+    const std::string user =
+        customLogin ? (login.empty() ? std::string("Player") : login) : effectiveUsername(config_);
     if (userName_ != nullptr) {
         userName_->setText(user);
     }
     if (userMail_ != nullptr) {
-        std::string mail = toLower(user);
-        if (mail.find('@') == std::string::npos) {
+        std::string mail = toLower(login);
+        if (!customLogin && mail.find('@') == std::string::npos) {
             mail += "@projectreboot.dev";
         }
         userMail_->setText(mail);
@@ -3949,13 +4054,16 @@ void AlkuoneActivity::refreshProfile() {
 }
 
 void AlkuoneActivity::refreshProfilePage() {
-    const std::string user = effectiveUsername(config_);
+    const PlayerProfile* actProf = findProfile(profiles_, profiles_.activeId);
+    const bool customLogin = actProf != nullptr && actProf->hasPassword();
+    const std::string login = trim(config_.username);
+    const std::string user = customLogin ? (login.empty() ? std::string("Player") : login) : effectiveUsername(config_);
     if (profileName_ != nullptr) {
         profileName_->setText(user);
     }
     if (profileMail_ != nullptr) {
-        std::string mail = toLower(user);
-        if (mail.find('@') == std::string::npos) {
+        std::string mail = toLower(login);
+        if (!customLogin && mail.find('@') == std::string::npos) {
             mail += "@projectreboot.dev";
         }
         profileMail_->setText(mail);
@@ -3966,6 +4074,18 @@ void AlkuoneActivity::refreshProfilePage() {
     }
     if (profileLobbyVal_ != nullptr) {
         profileLobbyVal_->setText(config_.lobby);
+    }
+    if (profilePassState_ != nullptr) {
+        const PlayerProfile* act = findProfile(profiles_, profiles_.activeId);
+        if (act != nullptr && act->hasPassword()) {
+            const bool ready = profileSessionId_ == act->id && !profileSessionPassword_.empty();
+            profilePassState_->setText(ready ? "Password: set · stored as a hash (ready for this session)"
+                                             : "Password: set · stored as a hash (asked at launch)");
+            profilePassState_->setTextColor(vk::kInkSoft);
+        } else {
+            profilePassState_->setText("Password: default (no password)");
+            profilePassState_->setTextColor(vk::kInkMuted);
+        }
     }
 }
 
@@ -4074,9 +4194,55 @@ void AlkuoneActivity::refreshPlayPage() {
     if (playUserVal_ != nullptr) {
         playUserVal_->setText(epic ? (epicLogged ? epicName : std::string("Not signed in")) : effectiveUsername(config_));
     }
+    const PlayerProfile* actProfile = profilesLoaded_ ? findProfile(profiles_, profiles_.activeId) : nullptr;
     if (playPassVal_ != nullptr) {
-        playPassVal_->setText(epic ? (epicLogged ? std::string("Epic account") : std::string("-"))
-                                   : (config_.password.empty() ? std::string("(default)") : std::string("••••••••")));
+        if (epic) {
+            playPassVal_->setText(epicLogged ? std::string("Epic account") : std::string("-"));
+        } else if (actProfile != nullptr && actProfile->hasPassword()) {
+            const bool ready = profileSessionId_ == actProfile->id && !profileSessionPassword_.empty();
+            playPassVal_->setText(ready ? std::string("••••••••") : std::string("password asked at launch"));
+        } else {
+            playPassVal_->setText("(default)");
+        }
+    }
+
+    // Quick resume card: last used profile (highest last played date, else active).
+    const PlayerProfile* lastUsed = nullptr;
+    for (const auto& p : profiles_.profiles) {
+        if (p.lastPlayed > 0 && (lastUsed == nullptr || p.lastPlayed > lastUsed->lastPlayed)) {
+            lastUsed = &p;
+        }
+    }
+    if (lastUsed == nullptr) {
+        lastUsed = actProfile;
+    }
+    if (recentProfileCard_ != nullptr) {
+        const bool show = !epic && lastUsed != nullptr;
+        recentProfileCard_->setVisibility(show ? a::Visibility::VISIBLE : a::Visibility::GONE);
+        if (show) {
+            recentProfileId_ = lastUsed->id;
+            if (recentProfileName_ != nullptr) {
+                recentProfileName_->setText(lastUsed->name);
+            }
+            if (recentProfileMeta_ != nullptr) {
+                std::string meta = lastUsed->lastPlayed > 0
+                                       ? ("Last played " + dateOnlyText(lastUsed->lastPlayed) + " at " +
+                                          clockText(lastUsed->lastPlayed).substr(0, 5))
+                                       : std::string("No game played yet");
+                meta += " · " + std::to_string(lastUsed->launches) +
+                        (lastUsed->launches == 1 ? " game launched" : " games launched");
+                recentProfileMeta_->setText(meta);
+            }
+            if (recentProfileAvatar_ != nullptr && recentShownAvatar_ != lastUsed->avatar) {
+                recentShownAvatar_ = lastUsed->avatar;
+                recentProfileAvatar_->setImageFromRes("img/avatars/" + lastUsed->avatar);
+            }
+            if (recentProfileBtn_ != nullptr) {
+                recentProfileBtn_->setText("Play again as " + lastUsed->name);
+            }
+        } else {
+            recentProfileId_.clear();
+        }
     }
 
     if (stripServersVal_ != nullptr) {
@@ -4780,7 +4946,15 @@ void AlkuoneActivity::refreshSettingsPage() {
         cfgUser_->setText(effectiveUsername(config_));
     }
     if (cfgPass_ != nullptr) {
-        cfgPass_->setText(config_.password.empty() ? "(default)" : "••••••••");
+        const PlayerProfile* act = findProfile(profiles_, profiles_.activeId);
+        if (act != nullptr && act->hasPassword()) {
+            cfgPass_->setText(profileSessionId_ == act->id ? "Set · hashed" : "Set · asked at launch");
+        } else {
+            cfgPass_->setText("(no password)");
+        }
+    }
+    if (cfgSound_ != nullptr) {
+        cfgSound_->setText(config_.soundEnabled ? "On" : "Off");
     }
     if (cfgRepo_ != nullptr) {
         cfgRepo_->setText(trim(config_.otaRepo).empty() ? "Disabled" : trim(config_.otaRepo));
@@ -6024,12 +6198,19 @@ void AlkuoneActivity::syncInstalled() {
     bool hadCmd = readFile(kUeCommandLinePath, cmdText) &&
                   (cmdText.find("-AUTH_TYPE=epic") != std::string::npos ||
                    cmdText.find("-AUTH_TYPE=exchangecode") != std::string::npos);
+    // A profile with a custom password keeps its password in RAM only: never
+    // rewrite UECommandLine.txt with the default password while it is locked.
+    const PlayerProfile* actP = profilesLoaded_ ? findProfile(profiles_, profiles_.activeId) : nullptr;
+    const bool lockedPassword = actP != nullptr && actP->hasPassword() &&
+                                !(profileSessionId_ == actP->id && !profileSessionPassword_.empty());
     std::string err;
     if (hadHosts && !isEpicMode(config_) && !installHosts(config_.serverIp, err)) {
         addLog(LogSource::PATCHES, "Hosts update error: " + err);
         cu::error("Redirect", "Cannot update the hosts file:\n" + err);
     }
-    if (hadCmd && !isEpicMode(config_) && !installCommandLine(config_, err)) {
+    if (hadCmd && !isEpicMode(config_) && lockedPassword) {
+        addLog(LogSource::PATCHES, "UECommandLine kept: profile password is asked at launch");
+    } else if (hadCmd && !isEpicMode(config_) && !installCommandLine(config_, err)) {
         addLog(LogSource::PATCHES, "UECommandLine update error: " + err);
         cu::error("Command line", "Cannot update UECommandLine.txt:\n" + err);
     }
@@ -6075,15 +6256,39 @@ void AlkuoneActivity::editUsername(bool onboarding) {
 
 void AlkuoneActivity::editPassword(bool onboarding) {
     auto alive = root_->aliveToken();
-    cu::prompt_text("Password (empty = default)", config_.password, 64, [this, alive, onboarding](std::string value) {
+    cu::prompt_text("New password (empty = no password)", "", 64, [this, alive, onboarding](std::string value) {
         if (alive.expired()) {
             return;
         }
-        config_.password = value;
+        const bool isDefault = value.empty() || value == "Rebooted";
+        PlayerProfile* act = activeProfile(profiles_);
+        if (act != nullptr) {
+            if (isDefault) {
+                clearProfilePassword(*act);
+                if (profileSessionId_ == act->id) {
+                    profileSessionId_.clear();
+                    profileSessionPassword_.clear();
+                }
+                config_.password.clear();
+            } else {
+                setProfilePassword(*act, value);
+                profileSessionId_ = act->id;
+                profileSessionPassword_ = value;
+                config_.password = value;
+            }
+            if (!saveProfiles(profiles_)) {
+                addLog(LogSource::LAUNCHER, "[E-CFG-02] Profiles: cannot write profiles.json");
+            }
+            profilesSig_.clear();
+        } else {
+            config_.password = isDefault ? std::string() : value;
+        }
+        // Never log the password value itself.
+        addLog(LogSource::LAUNCHER, (act != nullptr && act->hasPassword()) ? "Profile password set (stored as a hash)"
+                                                                           : "Profile password cleared (default)");
         if (onboarding) {
             refreshOnboarding();
         } else {
-            addLog(LogSource::LAUNCHER, "Password updated");
             saveConfig();
         }
     });
@@ -7585,114 +7790,349 @@ void AlkuoneActivity::startRestore() {
         });
 }
 
-void AlkuoneActivity::launchFortniteNow() {
-    addLog(LogSource::LAUNCHER, "Launching Fortnite (010025400AECE000)");
-    refreshAll();
-
+void AlkuoneActivity::refreshLaunchUi() {
     if (launchBtn_ != nullptr) {
-        launchBtn_->setText("Launching...");
+        launchBtn_->setText(launchRunning_ ? "Launching..." : "PLAY");
+    }
+    if (launchProgCard_ != nullptr) {
+        launchProgCard_->setVisibility(launchRunning_ ? a::Visibility::VISIBLE : a::Visibility::GONE);
+    }
+    if (launchBar_ != nullptr) {
+        launchBar_->set(std::clamp(launchProgress_, 0.0f, 1.0f));
+    }
+    if (launchStepLabel_ != nullptr) {
+        launchStepLabel_->setText(launchStepName_.empty() ? std::string("Preparing...") : launchStepName_);
+    }
+    if (launchCancelBtn_ != nullptr) {
+        const bool cancelling = launchCancel_ && launchCancel_->load();
+        launchCancelBtn_->setText(cancelling ? "Cancelling..." : "Cancel");
+    }
+    if (launchErrorCard_ != nullptr) {
+        const bool show = !launchRunning_ && !launchErrorStep_.empty();
+        launchErrorCard_->setVisibility(show ? a::Visibility::VISIBLE : a::Visibility::GONE);
+        if (show && launchErrorLabel_ != nullptr) {
+            launchErrorLabel_->setText(launchErrorStep_ + " failed. " + launchErrorHint_);
+        }
     }
     a::Application::requestRedraw();
+}
 
-    auto alive = root_->aliveToken();
-    a::delay(450, [this, alive]() {
-        if (alive.expired()) {
-            return;
-        }
-        if (launchBtn_ != nullptr) {
-            launchBtn_->setText("PLAY");
-        }
-        Result rc = launchFortnite();
-        if (R_FAILED(rc)) {
-            char buf[256];
-            std::snprintf(buf, sizeof(buf),
-                          "appletRequestLaunchApplication failed (0x%08X).\n"
-                          "Try full memory mode: hold R while launching hbmenu.",
-                          static_cast<unsigned>(rc));
-            addLog(LogSource::LAUNCHER, buf);
-            cu::error("Launch error", buf);
-        }
-    });
+void AlkuoneActivity::cancelLaunch() {
+    if (!launchRunning_ || !launchCancel_) {
+        return;
+    }
+    if (!launchCancel_->load()) {
+        launchCancel_->store(true);
+        launchStepName_ = "Cancelling...";
+        addLog(LogSource::LAUNCHER, "Launch sequence cancelled by the user");
+        refreshLaunchUi();
+    }
+}
+
+void AlkuoneActivity::resetLaunchSequence() {
+    launchRunning_ = false;
+    installBusy_ = false;
+    launchStepName_.clear();
+    launchProgress_ = 0.0f;
+    launchCancel_.reset();
+    refreshLaunchUi();
+}
+
+void AlkuoneActivity::failLaunchStep(const std::string& step, const std::string& hint) {
+    launchRunning_ = false;
+    installBusy_ = false;
+    launchStepName_.clear();
+    launchProgress_ = 0.0f;
+    launchCancel_.reset();
+    launchErrorStep_ = step;
+    launchErrorHint_ = hint.empty() ? std::string("Check the settings, then press PLAY to try again.") : hint;
+    addLog(LogSource::LAUNCHER, "Launch failed at step '" + step + "': " + launchErrorHint_);
+    refreshAll();
+    cu::error("Cannot launch", step + " failed.\n" + launchErrorHint_);
 }
 
 void AlkuoneActivity::startLaunch() {
-    if (installBusy_) {
+    if (installBusy_ || launchRunning_) {
         return;
     }
+    launchErrorStep_.clear();
+    launchErrorHint_.clear();
 
-    if (isEpicMode(config_)) {
-        // Official Epic servers: get a fresh exchange code from the device auth, write
-        // UECommandLine.txt (AUTH_TYPE=exchangecode) and launch Fortnite.
+    const bool epic = isEpicMode(config_);
+    if (epic) {
+        // Step 1 for Epic mode: the Epic account must be signed in with Internet.
         if (!epicAuth_.valid()) {
-            cu::error("Cannot launch",
-                      "No Epic account signed in.\nOpen Epic Games account and sign in to play on the official servers.");
-            showPage(PAGE_EPIC);
+            failLaunchStep("Checking profile",
+                           "No Epic account signed in. Open Epic Games account and sign in to play on the official servers.");
             return;
         }
         if (!netConnected()) {
-            cu::error("No connection", "Epic mode needs Internet to sign in.\nConnect Wi-Fi and try again, or switch to a local account to play offline.");
+            failLaunchStep("Checking profile",
+                           "Epic mode needs Internet to sign in. Connect Wi-Fi or switch to the local account.");
             return;
         }
-        installBusy_ = true;
-        addLog(LogSource::LAUNCHER, "Epic mode launch: requesting exchange code");
-        const bool needReboot = status_.ca || status_.nifm || status_.hosts;
-        refreshAll();
-        const Config cfg = config_;
-        const EpicAuth auth = epicAuth_;
-        auto alive = root_->aliveToken();
-        a::async([this, alive, cfg, auth, needReboot]() {
-            std::string err;
-            std::string code = getEpicExchangeCode(auth, err);
-            InstallOutcome out;
-            if (code.empty()) {
-                out.log.push_back("Epic sign-in: FAILED - " + (err.empty() ? std::string("code unavailable") : err));
-            } else {
-                out = installEpic(cfg, code);
-            }
-            a::sync([this, alive, out, needReboot]() {
+    } else {
+        PlayerProfile* act = profilesLoaded_ ? activeProfile(profiles_) : nullptr;
+        if (act == nullptr) {
+            failLaunchStep("Checking profile", "No local profile selected. Open Player profiles and create one.");
+            return;
+        }
+        if (!isValidIPv4(config_.serverIp)) {
+            failLaunchStep("Checking profile",
+                           "The server address is invalid. Open Settings and enter the backend IPv4 address.");
+            return;
+        }
+        // Step 1 for local mode: the profile and its password. A custom password
+        // is only asked here when it is needed for the launch; it stays in RAM.
+        if (act->hasPassword() && !(profileSessionId_ == act->id && !profileSessionPassword_.empty())) {
+            auto alive = root_->aliveToken();
+            const std::string promptId = act->id;
+            const std::string promptName = act->name;
+            cu::prompt_text("Password for " + promptName, "", 64, [this, alive, promptId, promptName](std::string value) {
                 if (alive.expired()) {
                     return;
                 }
-                installBusy_ = false;
+                if (value.empty()) {
+                    resetLaunchSequence();
+                    return;
+                }
+                profileSessionId_ = promptId;
+                profileSessionPassword_ = value;
+                if (PlayerProfile* cur = activeProfile(profiles_); cur != nullptr && cur->id == promptId) {
+                    config_.password = value;
+                }
+                addLog(LogSource::LAUNCHER, "Profile password entered for " + promptName + " (RAM only, not logged)");
+                refreshProfilePage();
+                refreshSettingsPage();
+                refreshPlayPage();
+                startLaunch();
+            });
+            return;
+        }
+        config_.password = (act->hasPassword() && profileSessionId_ == act->id) ? profileSessionPassword_ : std::string();
+    }
+
+    std::vector<std::string> steps;
+    steps.push_back("Checking profile");
+    if (epic) {
+        steps.push_back("Epic sign-in");
+    } else {
+        steps.push_back("Patches");
+        if (config_.autoStartGameServer) {
+            steps.push_back("Game server");
+        }
+    }
+    steps.push_back("Launching Fortnite");
+    const int total = static_cast<int>(steps.size());
+
+    launchRunning_ = true;
+    installBusy_ = true;
+    launchCancel_ = std::make_shared<std::atomic<bool>>(false);
+    launchStepName_ = steps[0];
+    launchProgress_ = 0.0f;
+    addLog(LogSource::LAUNCHER, epic ? "One-button launch: Epic account" : "One-button launch: local account");
+    refreshAll();
+    refreshLaunchUi();
+
+    const Config cfg = config_;
+    const EpicAuth auth = epicAuth_;
+    const bool needReboot = status_.ca || status_.nifm || status_.hosts;
+    auto cancel = launchCancel_;
+    auto alive = root_->aliveToken();
+    std::thread([this, alive, cfg, auth, cancel, steps, total, epic, needReboot]() {
+        const auto fail = [&](int index, const std::string& hint) {
+            const std::string step = steps[static_cast<size_t>(index)];
+            a::sync([this, alive, step, hint]() {
+                if (alive.expired()) {
+                    return;
+                }
+                failLaunchStep(step, hint);
+            });
+        };
+        const auto post = [&](int index, float frac, const std::string& text) {
+            a::sync([this, alive, index, total, frac, text]() {
+                if (alive.expired()) {
+                    return;
+                }
+                launchStepName_ = text;
+                launchProgress_ = (static_cast<float>(index) + frac) / static_cast<float>(total);
+                refreshLaunchUi();
+            });
+        };
+        const auto cancelled = [&]() {
+            a::sync([this, alive]() {
+                if (alive.expired()) {
+                    return;
+                }
+                resetLaunchSequence();
+                cu::notify("Launch cancelled", cu::Toast::Info);
+            });
+        };
+
+        int idx = 1;
+        if (epic) {
+            post(idx, 0.0f, "Epic sign-in · requesting exchange code");
+            std::string err;
+            const std::string code = getEpicExchangeCode(auth, err);
+            if (cancel->load()) {
+                cancelled();
+                return;
+            }
+            if (code.empty()) {
+                fail(idx, "Epic sign-in failed (" + (err.empty() ? std::string("code unavailable") : err) +
+                              "). Open Epic Games account and sign in again.");
+                return;
+            }
+            post(idx, 0.5f, "Epic sign-in · writing command line");
+            const InstallOutcome out = installEpic(cfg, code);
+            a::sync([this, alive, out]() {
+                if (alive.expired()) {
+                    return;
+                }
                 for (const auto& l : out.log) {
                     addLog(LogSource::PATCHES, l);
                 }
-                if (!out.ok) {
-                    refreshAll();
-                    cu::error("Cannot launch", joinLines(out.log));
-                    return;
-                }
-                if (needReboot) {
-                    // Atmosphere only unloads hosts / exefs patches on reboot.
+            });
+            if (!out.ok) {
+                fail(idx, "Epic sign-in or patch setup failed.\n" + joinLines(out.log));
+                return;
+            }
+            if (needReboot) {
+                a::sync([this, alive]() {
+                    if (alive.expired()) {
+                        return;
+                    }
+                    resetLaunchSequence();
                     refreshAll();
                     cu::notice("globe", cu::Check::Warn, "Restart required",
                                "Local redirects removed and Epic account ready.\nRestart the console, then open Alkuone and press PLAY to join the official Epic servers.");
+                });
+                return;
+            }
+            if (cancel->load()) {
+                cancelled();
+                return;
+            }
+            post(idx, 1.0f, "Epic sign-in · ready");
+            idx++;
+        } else {
+            post(idx, 0.0f, "Patches · checking");
+            const PatchStatus st = checkStatus(cfg);
+            if (cancel->load()) {
+                cancelled();
+                return;
+            }
+            if (!(st.fortnite && st.ca && st.nifm && st.hosts && st.cmdline)) {
+                post(idx, 0.4f, "Patches · installing");
+                const InstallOutcome out = installAll(cfg);
+                const std::vector<std::string> logs = out.log;
+                if (!out.ok) {
+                    fail(idx, "Patch installation failed.\n" + joinLines(logs) +
+                                  "\nOpen Patches & proxy, then press Install patches & proxy.");
                     return;
                 }
-                launchFortniteNow();
+                a::sync([this, alive, logs]() {
+                    if (alive.expired()) {
+                        return;
+                    }
+                    for (const auto& l : logs) {
+                        addLog(LogSource::PATCHES, l);
+                    }
+                });
+            }
+            if (cancel->load()) {
+                cancelled();
+                return;
+            }
+            post(idx, 1.0f, "Patches · ready");
+            idx++;
+            if (cfg.autoStartGameServer) {
+                post(idx, 0.0f, "Game server · starting");
+                const int port = cfg.localServerPort > 0 ? cfg.localServerPort : 7777;
+                GameServerAction res = mcpGameServerAction(cfg, "start", port, 2);
+                if (cancel->load()) {
+                    cancelled();
+                    return;
+                }
+                if (!res.ok && !res.unsupported) {
+                    const GameServerStatus stat = mcpGameServerStatus(cfg);
+                    if (stat.ok && stat.state == "online") {
+                        res.ok = true;
+                    } else if (res.error.empty() && !stat.error.empty()) {
+                        res.error = stat.error;
+                    }
+                }
+                if (cancel->load()) {
+                    cancelled();
+                    return;
+                }
+                if (!res.ok) {
+                    if (res.unsupported) {
+                        fail(idx, "This backend does not provide game server control.\nOpen Game server and turn Start with Play off, or update the backend.");
+                    } else {
+                        fail(idx, "Cannot start the local game server on port " + std::to_string(port) +
+                                      (res.error.empty() ? std::string() : ": " + res.error) +
+                                      ".\nOpen Game server and press Start server, or turn Start with Play off.");
+                    }
+                    return;
+                }
+                a::sync([this, alive]() {
+                    if (!alive.expired()) {
+                        addLog(LogSource::BACKEND, "Game server: start requested by PLAY");
+                    }
+                });
+                post(idx, 1.0f, "Game server · ready");
+                idx++;
+            }
+        }
+
+        if (cancel->load()) {
+            cancelled();
+            return;
+        }
+        post(total - 1, 1.0f, "Launching Fortnite");
+        a::sync([this, alive, cancel]() {
+            if (alive.expired()) {
+                return;
+            }
+            if (cancel->load()) {
+                resetLaunchSequence();
+                cu::notify("Launch cancelled", cu::Toast::Info);
+                return;
+            }
+            auto alive2 = root_->aliveToken();
+            a::delay(220, [this, alive2, cancel]() {
+                if (alive2.expired()) {
+                    return;
+                }
+                if (cancel->load()) {
+                    resetLaunchSequence();
+                    cu::notify("Launch cancelled", cu::Toast::Info);
+                    return;
+                }
+                const bool epicMode = isEpicMode(config_);
+                if (!epicMode) {
+                    bumpActiveProfileLaunch();
+                }
+                addLog(LogSource::LAUNCHER, "Launching Fortnite (010025400AECE000)");
+                const Result rc = launchFortnite();
+                if (R_FAILED(rc)) {
+                    char buf[32];
+                    std::snprintf(buf, sizeof(buf), "0x%08X", static_cast<unsigned>(rc));
+                    failLaunchStep("Launching Fortnite",
+                                   std::string("The console refused the launch (") + buf +
+                                       "). Try full memory mode: hold R while launching hbmenu.");
+                    return;
+                }
+                launchRunning_ = false;
+                installBusy_ = false;
+                launchStepName_.clear();
+                launchProgress_ = 0.0f;
+                launchCancel_.reset();
+                refreshAll();
             });
         });
-        return;
-    }
-
-    if (!isValidIPv4(config_.serverIp)) {
-        cu::error("Cannot launch", "The server address is invalid.\nOpen Backend or Settings.");
-        return;
-    }
-
-    addLog(LogSource::LAUNCHER, "Local account launch to " + config_.serverIp + ":" +
-                                     std::to_string(config_.backendPort));
-    InstallOutcome out = installAll(config_);
-    for (const auto& l : out.log) {
-        addLog(LogSource::PATCHES, l);
-    }
-    if (!out.ok) {
-        refreshAll();
-        cu::error("Cannot launch", joinLines(out.log));
-        return;
-    }
-    bumpActiveProfileLaunch();
-    launchFortniteNow();
+    }).detach();
 }
 
 void AlkuoneActivity::startEpicLogin() {
@@ -7976,14 +8416,19 @@ void AlkuoneActivity::loadProfilesAtStartup() {
         const std::string login = trim(config_.username).empty() ? std::string("Player") : trim(config_.username);
         p.name = login;
         p.username = config_.username.empty() ? login : config_.username;
-        p.password = config_.password;
+        if (!config_.password.empty() && config_.password != "Rebooted") {
+            setProfilePassword(p, config_.password);
+            profileSessionId_ = p.id;
+            profileSessionPassword_ = config_.password;
+        }
+        config_.password.clear();
         p.avatar = config_.avatar.empty() ? "og01.png" : config_.avatar;
         p.created = static_cast<long long>(std::time(nullptr));
         profiles_.profiles.push_back(p);
         profiles_.activeId = p.id;
         profilesLoaded_ = true;
         if (saveProfiles(profiles_)) {
-            addLog(LogSource::LAUNCHER, "Profiles: first profile created (" + p.name + ")");
+            addLog(LogSource::LAUNCHER, "Profiles: first profile created (" + p.name + "), password stored as a hash");
         } else {
             addLog(LogSource::LAUNCHER, "[E-CFG-02] Profiles: cannot write profiles.json");
         }
@@ -7992,18 +8437,29 @@ void AlkuoneActivity::loadProfilesAtStartup() {
     const PlayerProfile* match = findProfileByUsername(profiles_, config_.username);
     if (match != nullptr && match->id != profiles_.activeId) {
         profiles_.activeId = match->id;
-        saveProfiles(profiles_);
     }
     PlayerProfile* act = activeProfile(profiles_);
     if (act == nullptr) {
         profiles_.activeId = profiles_.profiles.front().id;
         act = &profiles_.profiles.front();
-        saveProfiles(profiles_);
     }
     profilesLoaded_ = true;
-    const bool changed = config_.username != act->username || config_.password != act->password ||
-                         config_.avatar != act->avatar;
+    // Migration: a plain password from a v1 profiles.json or config.ini is kept in RAM only.
+    std::string legacy;
+    if (takeLegacyProfilePassword(act->id, legacy)) {
+        profileSessionId_ = act->id;
+        profileSessionPassword_ = legacy;
+    } else if (!config_.password.empty() && config_.password != "Rebooted" && act->hasPassword()) {
+        profileSessionId_ = act->id;
+        profileSessionPassword_ = config_.password;
+    }
+    config_.password.clear();
+    const bool changed = config_.username != act->username || config_.avatar != act->avatar;
     applyProfileToConfig(*act);
+    // Rewrite profiles.json in the current format: no plain password stays on the SD card.
+    if (!saveProfiles(profiles_)) {
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] Profiles: cannot write profiles.json");
+    }
     if (changed && !config_.save()) {
         addLog(LogSource::LAUNCHER, "[E-CFG-02] Profiles: cannot save config.ini");
     }
@@ -8012,7 +8468,8 @@ void AlkuoneActivity::loadProfilesAtStartup() {
 
 void AlkuoneActivity::applyProfileToConfig(const PlayerProfile& profile) {
     config_.username = profile.username;
-    config_.password = profile.password;
+    config_.password = (profile.hasPassword() && profileSessionId_ == profile.id) ? profileSessionPassword_
+                                                                                 : std::string();
     if (!profile.avatar.empty()) {
         config_.avatar = profile.avatar;
     }
@@ -8031,7 +8488,6 @@ void AlkuoneActivity::syncActiveProfileFromConfig() {
     }
     const std::string login = trim(config_.username);
     act->username = config_.username;
-    act->password = config_.password;
     if (!config_.avatar.empty()) {
         act->avatar = config_.avatar;
     }
@@ -8141,7 +8597,6 @@ void AlkuoneActivity::createProfileFlow() {
         p.id = newProfileId(profiles_);
         p.name = value;
         p.username = value;
-        p.password = "";
         char av[16];
         std::snprintf(av, sizeof(av), "og%02d.png", static_cast<int>(profiles_.profiles.size() % 23) + 1);
         p.avatar = av;
@@ -8187,6 +8642,10 @@ void AlkuoneActivity::deleteProfileFlow(const std::string& id) {
                 list.erase(it);
                 break;
             }
+        }
+        if (profileSessionId_ == id) {
+            profileSessionId_.clear();
+            profileSessionPassword_.clear();
         }
         const bool wasActive = profiles_.activeId == id;
         if (wasActive && !list.empty()) {
@@ -8359,7 +8818,7 @@ void AlkuoneActivity::refreshProfilesPage() {
             nameRow->addView(new vk::StatusPill("Active", vk::kTeal));
         }
         col->addView(nameRow);
-        const std::string login = p.password.empty()
+        const std::string login = !p.hasPassword()
                                       ? (trim(p.username).empty() ? std::string("Player") : trim(p.username)) +
                                             "@projectreboot.dev"
                                       : trim(p.username);
@@ -8476,6 +8935,14 @@ a::Box* AlkuoneActivity::buildGameServerPage() {
         11.5f, vk::kInkMuted);
     info2->setLineHeight(1.3f);
     info->addView(info2);
+    gsAutoBtn_ = new vk::AuroraButton("Start with Play: Off", false, "bolt", 38.0f);
+    gsAutoBtn_->setWidth(260.0f);
+    gsAutoBtn_->setMarginTop(2.0f);
+    gsAutoBtn_->registerClickAction([this](a::View*) {
+        toggleAutoStartGameServer();
+        return true;
+    });
+    info->addView(gsAutoBtn_);
     auto* botsBtn = new vk::AuroraButton("Bot presets", false, "users", 38.0f);
     botsBtn->setWidth(190.0f);
     botsBtn->setMarginTop(2.0f);
@@ -8552,7 +9019,8 @@ void AlkuoneActivity::refreshGameServerPage() {
                             gameServerStatus_.message + "|" + std::to_string(gameServerStatus_.port) + "|" +
                             std::to_string(gameServerStatus_.players) + "|" +
                             std::to_string(gameServerStatus_.maxPlayers) + "|" + gameServerUpdatedText_ + "|" +
-                            std::to_string(config_.localServerPort) + "|" + (online ? "1" : "0");
+                            std::to_string(config_.localServerPort) + "|" + (online ? "1" : "0") + "|" +
+                            (config_.autoStartGameServer ? "1" : "0");
     if (sig == gameServerSig_) {
         return;
     }
@@ -8624,6 +9092,10 @@ void AlkuoneActivity::refreshGameServerPage() {
     }
     if (gsRestartBtn_ != nullptr) {
         gsRestartBtn_->setText(gameServerActionBusy_ && gameServerOp_ == "restart" ? "Restarting..." : "Restart");
+    }
+    if (gsAutoBtn_ != nullptr) {
+        gsAutoBtn_->setText(config_.autoStartGameServer ? "Start with Play: On" : "Start with Play: Off");
+        gsAutoBtn_->setPrimary(config_.autoStartGameServer);
     }
 }
 
@@ -9207,6 +9679,39 @@ void AlkuoneActivity::startBotsApply(const std::string& id) {
             a::Application::requestRedraw();
         });
     }).detach();
+}
+
+// ---------------------------------------------------------------------------
+// v1.0.0: settings toggles
+// ---------------------------------------------------------------------------
+
+void AlkuoneActivity::toggleSound() {
+    config_.soundEnabled = !config_.soundEnabled;
+    sound::setEnabled(config_.soundEnabled);
+    addLog(LogSource::LAUNCHER, std::string("Navigation sounds: ") + (config_.soundEnabled ? "on" : "off"));
+    if (!config_.save()) {
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] config.ini save error");
+        cu::error("Configuration", "Cannot save to sdmc:/switch/Alkuone/config.ini.");
+        return;
+    }
+    refreshAll();
+    cu::notify(config_.soundEnabled ? "Navigation sounds on" : "Navigation sounds off", cu::Toast::Done);
+}
+
+void AlkuoneActivity::toggleAutoStartGameServer() {
+    config_.autoStartGameServer = !config_.autoStartGameServer;
+    if (!config_.save()) {
+        addLog(LogSource::LAUNCHER, "[E-CFG-02] config.ini save error");
+        cu::error("Game server", "Cannot save config.ini on the SD card.");
+        return;
+    }
+    addLog(LogSource::BACKEND, std::string("Game server start with PLAY: ") +
+                                  (config_.autoStartGameServer ? "on" : "off"));
+    gameServerSig_.clear();
+    refreshAll();
+    cu::notify(config_.autoStartGameServer ? "The game server starts with PLAY"
+                                           : "The game server no longer starts with PLAY",
+               cu::Toast::Done);
 }
 
 } // namespace alkuone
