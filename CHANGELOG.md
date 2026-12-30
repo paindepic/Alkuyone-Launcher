@@ -2,6 +2,18 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 1.3.3
+
+- **Startup trace for the 1.3.x opening problem**: from the first line of
+  `main()` to the first frame, the launcher writes
+  `sdmc:/switch/Alkuone/startup_trace.txt`. Each line goes straight to the
+  file (`open`/`write`), with no memory allocation and no stdio, so the last
+  line shows the exact step reached when the launcher stops. Every
+  `alkuone.log` call is marked at each stage (`enter`, `ts`, `line`, `flock`,
+  `fpath`, `frotate`, `fopen`, `fwrite`, `fflush`, `fclose`, `file`, `lock`,
+  `push`, `done`) and the theme, sound and main-loop steps have their own
+  markers.
+
 ## 1.3.2
 
 - **Fix: the launcher not opening on 1.3.x**: the 1.3.1 startup log

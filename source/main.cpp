@@ -34,6 +34,7 @@ std::string resolveSelfPath(int argc, char** argv) {
 } // namespace
 
 int main(int argc, char** argv) {
+    alkuone::traceStartupBegin();
     alkuone::perf::start();
     alkuone::addLog(alkuone::LogSource::LAUNCHER,
                     std::string("===== Alkuone ") + alkuone::kAppVersion + " starting =====");
@@ -60,9 +61,12 @@ int main(int argc, char** argv) {
         std::string selfPath = resolveSelfPath(argc, argv);
         alkuone::addLog(alkuone::LogSource::LAUNCHER, "Self path: " + selfPath);
         alkuone::addLog(alkuone::LogSource::LAUNCHER, "Step: creating UI activity");
+        alkuone::traceStartup("main.beforeActivity");
         aurore::Application::pushActivity(new alkuone::AlkuoneActivity(selfPath));
+        alkuone::traceStartup("main.activityPushed");
         alkuone::addLog(alkuone::LogSource::LAUNCHER, "UI activity pushed");
         alkuone::addLog(alkuone::LogSource::LAUNCHER, "Step: entering main loop");
+        alkuone::traceStartup("main.beforeLoop");
 
         bool firstFrame = true;
         for (;;) {
@@ -83,10 +87,13 @@ int main(int argc, char** argv) {
             }
             if (firstFrame) {
                 firstFrame = false;
+                alkuone::traceStartup("main.firstFrame");
                 alkuone::addLog(alkuone::LogSource::LAUNCHER, "First frame done");
                 alkuone::perf::noteFirstFrame();
+                alkuone::traceStartupEnd();
             }
         }
+        alkuone::traceStartupEnd();
         alkuone::addLog(alkuone::LogSource::LAUNCHER, "Main loop ended, closing normally");
         alkuone::httpExit();
     } catch (const std::exception& e) {

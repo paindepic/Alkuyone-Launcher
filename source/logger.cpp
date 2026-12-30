@@ -6,8 +6,10 @@
 #include <chrono>
 #include <cstdio>
 #include <ctime>
+#include <fcntl.h>
 #include <mutex>
 #include <sys/stat.h>
+#include <unistd.h>
 
 namespace alkuone {
 namespace {
@@ -20,6 +22,41 @@ std::mutex gMutex;
 std::mutex gFileMutex;
 std::vector<LogEntry> gEntries;
 
+// Startup trace: one open file descriptor, one raw write per marker.
+// Constant-initialised, so a marker works before any static constructor.
+int gTraceFd = -1;
+
+// Write one marker line: "L<id>.<stage>" for a log call, ">stage" otherwise.
+void rawMark(int id, const char* stage) {
+    if (gTraceFd < 0) {
+        return;
+    }
+    char buf[64];
+    int n = 0;
+    if (id > 0) {
+        char digits[10];
+        int d = 0;
+        int v = id;
+        do {
+            digits[d++] = static_cast<char>('0' + (v % 10));
+            v /= 10;
+        } while (v > 0);
+        buf[n++] = 'L';
+        while (d > 0) {
+            buf[n++] = digits[--d];
+        }
+        buf[n++] = '.';
+    } else {
+        buf[n++] = '>';
+    }
+    for (const char* p = stage; *p != '\0' && n < 62; ++p) {
+        buf[n++] = *p;
+    }
+    buf[n++] = '\n';
+    const ssize_t written = ::write(gTraceFd, buf, static_cast<size_t>(n));
+    (void)written;
+}
+
 void rotateIfNeeded(const std::string& path) {
     struct stat st {};
     if (stat(path.c_str(), &st) != 0 || st.st_size < kMaxLogBytes) {
@@ -31,15 +68,19 @@ void rotateIfNeeded(const std::string& path) {
 }
 
 // Append one line to sdmc:/switch/Alkuone/alkuone.log so a crash at startup
-// still leaves the last step reached.
-void appendLogFile(const std::string& line) {
+// still leaves the last step reached. `id` is the addLog call number for the
+// startup trace, 0 for traceLog.
+void appendLogFile(const std::string& line, int id = 0) {
     static bool dirReady = false;
     std::lock_guard<std::mutex> lock(gFileMutex);
+    rawMark(id, "flock");
     if (!dirReady) {
         dirReady = ensureDir(kAppDir);
     }
     const std::string path = joinPath(kAppDir, "alkuone.log");
+    rawMark(id, "fpath");
     rotateIfNeeded(path);
+    rawMark(id, "frotate");
     FILE* f = std::fopen(path.c_str(), "ab");
     if (!f && !dirReady) {
         // The SD card may not have been ready on the first write: try the folder again.
@@ -47,12 +88,17 @@ void appendLogFile(const std::string& line) {
         f = std::fopen(path.c_str(), "ab");
     }
     if (!f) {
+        rawMark(id, "fopenfail");
         return;
     }
+    rawMark(id, "fopen");
     std::fwrite(line.data(), 1, line.size(), f);
     std::fputc('\n', f);
+    rawMark(id, "fwrite");
     std::fflush(f);
+    rawMark(id, "fflush");
     std::fclose(f);
+    rawMark(id, "fclose");
 }
 
 std::string nowTimestamp() {
@@ -89,10 +135,38 @@ void traceLog(const std::string& message) {
     appendLogFile(fileLine);
 }
 
+void traceStartupBegin() {
+    if (gTraceFd >= 0) {
+        ::close(gTraceFd);
+        gTraceFd = -1;
+    }
+    ensureDir(kAppDir);
+    const std::string path = joinPath(kAppDir, "startup_trace.txt");
+    ::remove(path.c_str());
+    gTraceFd = ::open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0666);
+    rawMark(0, "trace.begin");
+}
+
+void traceStartup(const char* tag) {
+    rawMark(0, tag);
+}
+
+void traceStartupEnd() {
+    rawMark(0, "trace.end");
+    if (gTraceFd >= 0) {
+        ::close(gTraceFd);
+        gTraceFd = -1;
+    }
+}
+
 void addLog(LogSource source, const std::string& message) {
+    static int callNo = 0;
+    const int id = ++callNo;
+    rawMark(id, "enter");
     LogEntry entry;
     entry.source = source;
     entry.timestamp = nowTimestamp();
+    rawMark(id, "ts");
     entry.message = message;
 
     std::string fileLine = "[" + entry.timestamp + "] [" + logSourceName(source) + "] " + message;
@@ -101,13 +175,18 @@ void addLog(LogSource source, const std::string& message) {
             ch = ' ';
         }
     }
-    appendLogFile(fileLine);
+    rawMark(id, "line");
+    appendLogFile(fileLine, id);
+    rawMark(id, "file");
 
     std::lock_guard<std::mutex> lock(gMutex);
+    rawMark(id, "lock");
     gEntries.push_back(entry);
+    rawMark(id, "push");
     if (gEntries.size() > kMaxEntries) {
         gEntries.erase(gEntries.begin(), gEntries.begin() + static_cast<ptrdiff_t>(gEntries.size() - kMaxEntries));
     }
+    rawMark(id, "done");
 }
 
 std::vector<LogEntry> getLogs(int sourceFilter, const std::string& textFilter) {

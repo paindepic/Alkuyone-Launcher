@@ -200,9 +200,13 @@ NavAudioPlayer g_player;
 } // namespace
 
 void init(bool enabled) {
+    traceStartup("sound.enter");
     g_player.setEnabled(enabled);
+    traceStartup("sound.enabled");
     a::Application::setAudioPlayer(&g_player);
+    traceStartup("sound.player");
     addLog(LogSource::LAUNCHER, std::string("Sound: output ") + (g_player.outputReady() ? "ready" : "off"));
+    traceStartup("sound.logged");
 }
 
 void setEnabled(bool enabled) {

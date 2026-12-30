@@ -491,8 +491,11 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     addLog(LogSource::LAUNCHER, "Startup: reduce motion");
     a::Application::setReduceMotion(config_.reduceMotion);
     addLog(LogSource::LAUNCHER, "Startup: sound");
+    traceStartup("ctor.beforeSound");
     sound::init(config_.soundEnabled);
+    traceStartup("ctor.afterSound");
     addLog(LogSource::LAUNCHER, "Startup: config summary");
+    traceStartup("ctor.afterSummary");
     addLog(LogSource::LAUNCHER, "Config: account_type=" + config_.playMode + " server_ip=" + config_.serverIp +
                                      " backend_port=" + std::to_string(config_.backendPort) +
                                      " ws_port=" + std::to_string(config_.wsPort) +
@@ -910,15 +913,15 @@ void AlkuoneActivity::finishWelcome() {
 
 void AlkuoneActivity::applyDisplayPrefs(bool trace) {
     const bool light = themeIsLight(config_);
-    if (trace) addLog(LogSource::LAUNCHER, "Display prefs: palette");
+    if (trace) { addLog(LogSource::LAUNCHER, "Display prefs: palette"); traceStartup("prefs.beforePalette"); }
     vk::setLightTheme(light);
-    if (trace) addLog(LogSource::LAUNCHER, "Display prefs: theme variant");
+    if (trace) { traceStartup("prefs.beforeVariant"); addLog(LogSource::LAUNCHER, "Display prefs: theme variant"); }
     if (a::Platform* platform = a::Application::getPlatform()) {
         platform->setThemeVariant(light ? a::ThemeVariant::LIGHT : a::ThemeVariant::DARK);
     }
-    if (trace) addLog(LogSource::LAUNCHER, "Display prefs: text scale");
+    if (trace) { traceStartup("prefs.beforeText"); addLog(LogSource::LAUNCHER, "Display prefs: text scale"); }
     a::Application::setTextScale(textScaleFor(config_.textSize));
-    if (trace) addLog(LogSource::LAUNCHER, "Display prefs: done");
+    if (trace) { traceStartup("prefs.beforeDone"); addLog(LogSource::LAUNCHER, "Display prefs: done"); traceStartup("prefs.done"); }
 }
 
 void AlkuoneActivity::cycleTheme() {
