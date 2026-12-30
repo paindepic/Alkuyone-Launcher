@@ -205,7 +205,7 @@ void init(bool enabled) {
     traceStartup("sound.enabled");
     a::Application::setAudioPlayer(&g_player);
     traceStartup("sound.player");
-    addLog(LogSource::LAUNCHER, std::string("Sound: output ") + (g_player.outputReady() ? "ready" : "off"));
+    addLog(LogSource::LAUNCHER, g_player.outputReady() ? "Sound: output ready" : "Sound: output off");
     traceStartup("sound.logged");
 }
 

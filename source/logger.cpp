@@ -190,6 +190,10 @@ void addLog(LogSource source, const std::string& message) {
     rawMark(id, "done");
 }
 
+void addLog(LogSource source, const char* message) {
+    addLog(source, std::string(message ? message : ""));
+}
+
 std::vector<LogEntry> getLogs(int sourceFilter, const std::string& textFilter) {
     std::string q = toLower(trim(textFilter));
     std::lock_guard<std::mutex> lock(gMutex);

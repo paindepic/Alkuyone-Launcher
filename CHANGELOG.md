@@ -2,6 +2,16 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 1.3.5
+
+- **Startup fix (sound)**: the 1.3.4 trace ended at `>sound.logged`, i.e. the
+  launcher stopped inside the `free()` of the hand-rolled buffer built for the
+  `"Sound: output ready/off"` log line (a sized delete on a buffer the
+  compiler had assembled by hand). That log line now uses a plain string
+  literal, and `addLog` gained a `const char*` overload so no temporary
+  `std::string` is created at the call site. The allocator's own
+  constructor/destructor pair now manages the buffer.
+
 ## 1.3.4
 
 - **Startup trace committed on every step**: the 1.3.3 trace showed

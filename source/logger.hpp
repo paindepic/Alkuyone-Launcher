@@ -18,7 +18,10 @@ struct LogEntry {
 };
 
 // Append a timestamped entry to the in-memory ring buffer (and sdmc log file).
+// The const char* overload avoids a temporary std::string at the call site,
+// so the allocator's own constructor/destructor pair manages the buffer.
 void addLog(LogSource source, const std::string& message);
+void addLog(LogSource source, const char* message);
 
 // Append a timestamped line to the sdmc log file only (not shown in the UI).
 // Used for fine-grained startup traces that would otherwise flood the log view.
