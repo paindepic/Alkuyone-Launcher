@@ -2,6 +2,28 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 0.7.0 (beta)
+
+- **Measured speed**: the Diagnostics page shows the startup time to the first
+  frame and to the usable UI, the open time of every page (last / max, with
+  `PERF page` and `PERF stage` lines in the log) and the memory at rest
+  (heap + key art textures).
+- **Full offline mode**: without Wi-Fi the launcher opens normally, shows the
+  downloaded key art, the last known shop and locker and the cached game
+  servers with their update date, and shows an **Offline, showing cached data**
+  banner on the Shop page. No empty page, no endless spinner; cached data is
+  refreshed in the background once the network is back.
+- **Network robustness**: every request has a maximum delay (connect and total
+  timeout, 300 s cap and 30 s stall abort for downloads), GET requests retry
+  once on a transient failure (curl error, HTTP 5xx) with a 250 ms pause, and
+  the main loop and worker threads catch errors so a network failure never
+  closes the launcher.
+- **Clean SD cache**: `sdmc:/switch/Alkuone/cache` (`shop.json`, `servers.json`)
+  stores the cache format version, the app version and the update date on every
+  file. Entries from another version, older than 7 days or above the 512 KB
+  total are purged automatically (oldest first). The total cache size is shown
+  on Diagnostics.
+
 ## 0.6.0 (beta)
 
 - **Backend slot health**: every saved slot is probed in the background at

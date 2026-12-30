@@ -9,6 +9,7 @@
 #include <ctime>
 #include <curl/curl.h>
 #include <mutex>
+#include <thread>
 
 namespace alkuone {
 namespace {
@@ -180,8 +181,23 @@ HttpResponse httpRequest(const std::string& method, const std::string& url,
         curl_easy_setopt(c, CURLOPT_POST, 1L);
     }
 
-    CURLcode rc = curl_easy_perform(c);
-    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &res.status);
+    // GET requests are retried once on a transient failure (curl error, timeout,
+    // HTTP 5xx). POST and other methods are never replayed automatically.
+    CURLcode rc = CURLE_OK;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        errBuf[0] = '\0';
+        res.status = 0;
+        res.body.clear();
+        res.error.clear();
+        rc = curl_easy_perform(c);
+        curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &res.status);
+        const bool transient = rc != CURLE_OK || (res.status >= 500 && res.status <= 599);
+        if (attempt == 0 && method == "GET" && transient) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            continue;
+        }
+        break;
+    }
     auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count();
     res.latencyMs = static_cast<int>(ms < 1 ? 1 : ms);
     if (rc == CURLE_OK) {
@@ -214,41 +230,46 @@ HttpResponse httpGet(const std::string& url, size_t maxBytes, long timeoutSecond
 DownloadResult httpDownload(const std::string& url, const std::string& destPath,
                             const std::function<void(double)>& progress) {
     DownloadResult res;
-    CURL* c = curl_easy_init();
-    if (!c) {
-        res.error = "Network unavailable";
-        return res;
-    }
-    FILE* f = std::fopen(destPath.c_str(), "wb");
-    if (!f) {
+    // One automatic retry on a transient failure (curl error, timeout, HTTP 5xx).
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        res = DownloadResult{};
+        CURL* c = curl_easy_init();
+        if (!c) {
+            res.error = "Network unavailable";
+            return res;
+        }
+        FILE* f = std::fopen(destPath.c_str(), "wb");
+        if (!f) {
+            curl_easy_cleanup(c);
+            res.error = "Cannot write on the SD card";
+            return res;
+        }
+        char errBuf[CURL_ERROR_SIZE] = {};
+        ProgressCtx pctx;
+        pctx.callback = &progress;
+
+        setCommon(c, url);
+        curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, writeFile);
+        curl_easy_setopt(c, CURLOPT_WRITEDATA, f);
+        curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errBuf);
+        curl_easy_setopt(c, CURLOPT_TIMEOUT, 300L);
+        curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1024L);
+        curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 30L);
+        if (progress) {
+            curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
+            curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, xferInfo);
+            curl_easy_setopt(c, CURLOPT_XFERINFODATA, &pctx);
+        }
+
+        CURLcode rc = curl_easy_perform(c);
+        curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &res.status);
+        const bool closeOk = std::fclose(f) == 0;
         curl_easy_cleanup(c);
-        res.error = "Cannot write on the SD card";
-        return res;
-    }
-    char errBuf[CURL_ERROR_SIZE] = {};
-    ProgressCtx pctx;
-    pctx.callback = &progress;
 
-    setCommon(c, url);
-    curl_easy_setopt(c, CURLOPT_WRITEFUNCTION, writeFile);
-    curl_easy_setopt(c, CURLOPT_WRITEDATA, f);
-    curl_easy_setopt(c, CURLOPT_ERRORBUFFER, errBuf);
-    curl_easy_setopt(c, CURLOPT_LOW_SPEED_LIMIT, 1024L);
-    curl_easy_setopt(c, CURLOPT_LOW_SPEED_TIME, 30L);
-    if (progress) {
-        curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
-        curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, xferInfo);
-        curl_easy_setopt(c, CURLOPT_XFERINFODATA, &pctx);
-    }
-
-    CURLcode rc = curl_easy_perform(c);
-    curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &res.status);
-    bool closeOk = std::fclose(f) == 0;
-    curl_easy_cleanup(c);
-
-    if (rc == CURLE_OK && closeOk && res.status >= 200 && res.status < 300) {
-        res.ok = true;
-    } else {
+        if (rc == CURLE_OK && closeOk && res.status >= 200 && res.status < 300) {
+            res.ok = true;
+            return res;
+        }
         if (rc != CURLE_OK) {
             res.error = shortNetError(errBuf[0] ? errBuf : curl_easy_strerror(rc), res.status);
         } else if (!closeOk) {
@@ -256,9 +277,16 @@ DownloadResult httpDownload(const std::string& url, const std::string& destPath,
         } else {
             res.error = shortNetError("", res.status);
         }
-        noteNetError(res.error);
         std::remove(destPath.c_str());
+        const bool transient = rc != CURLE_OK || (res.status >= 500 && res.status <= 599);
+        if (attempt == 0 && transient) {
+            res.error.clear();
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            continue;
+        }
+        break;
     }
+    noteNetError(res.error);
     return res;
 }
 

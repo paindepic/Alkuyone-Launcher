@@ -120,6 +120,9 @@ class AlkuoneActivity : public aurore::Activity {
     void refreshBackendSetupPage();
     void refreshDiagnosticsPage();
     void refreshKeyartPage();
+    void loadCaches();
+    void saveShopCache();
+    std::string pageTimesText() const;
     void exportDiagnostics();
     void clearKeyartCache();
     void toggleAutoSelectFastest();
@@ -208,6 +211,8 @@ class AlkuoneActivity : public aurore::Activity {
     std::vector<GameServerInfo> gameServers_;
     bool gameServersBusy_ = false;
     bool gameServersFetched_ = false;
+    bool gameServersFromCache_ = false;
+    std::string gameServersCacheText_;
     std::string gameServersError_;
     std::string gameServersSig_;
     std::vector<ShopItem> shopItems_;
@@ -216,6 +221,9 @@ class AlkuoneActivity : public aurore::Activity {
     bool shopPurchaseBusy_ = false;
     std::string shopError_;
     std::string shopNotice_;
+    bool shopFromCache_ = false; // data comes from the SD cache, not from a live refresh
+    bool shopOfflineCache_ = false;
+    std::string shopCacheText_;
     int shopBalance_ = -1;
     bool shopLockerKnown_ = false;
     std::vector<std::string> shopLocker_;
@@ -349,6 +357,8 @@ class AlkuoneActivity : public aurore::Activity {
     vk::AuroraButton* gameServersRefreshBtn_ = nullptr;
 
     // Shop page (local account only)
+    vk::Panel* shopBanner_ = nullptr;
+    aurore::Label* shopBannerLabel_ = nullptr;
     aurore::Label* shopBalanceLabel_ = nullptr;
     aurore::Label* shopStatusLabel_ = nullptr;
     aurore::Label* shopLockerLabel_ = nullptr;
@@ -450,6 +460,15 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Label* diagNetError_ = nullptr;
     aurore::Label* diagExportNote_ = nullptr;
     vk::AuroraButton* diagExportBtn_ = nullptr;
+    aurore::Label* diagStartup_ = nullptr;
+    aurore::Label* diagPages_ = nullptr;
+    aurore::Label* diagMemory_ = nullptr;
+    aurore::Label* diagCache_ = nullptr;
+
+    // Page open timings (last and max, ms) shown on Diagnostics.
+    double pageOpenMs_[kPageCount] = {};
+    double pageOpenMaxMs_[kPageCount] = {};
+    bool pageOpenSeen_[kPageCount] = {};
 
     // Version picker page
     aurore::Box* versionsList_ = nullptr;

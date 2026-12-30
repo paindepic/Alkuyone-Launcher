@@ -19,6 +19,8 @@ Clock::time_point gStart{};
 bool gStarted = false;
 bool gFirstFrameLogged = false;
 bool gInteractiveLogged = false;
+double gFirstFrameMs = 0.0;
+double gInteractiveMs = 0.0;
 Clock::time_point gLastTick{};
 std::vector<float> gDeltas;
 constexpr size_t kWindow = 300;
@@ -50,6 +52,7 @@ void noteFirstFrame() {
         return;
     }
     gFirstFrameLogged = true;
+    gFirstFrameMs = static_cast<double>(msSinceStart());
     char buf[96];
     std::snprintf(buf, sizeof(buf), "PERF startup first_frame_ms=%lld", msSinceStart());
     traceLog(buf);
@@ -60,6 +63,7 @@ void noteInteractive() {
         return;
     }
     gInteractiveLogged = true;
+    gInteractiveMs = static_cast<double>(msSinceStart());
     char buf[96];
     std::snprintf(buf, sizeof(buf), "PERF startup ui_interactive_ms=%lld", msSinceStart());
     traceLog(buf);
@@ -101,23 +105,43 @@ void onFrame() {
     gLastTick = now;
 }
 
-void logMemory(const char* tag) {
+MemoryInfo memoryInfo() {
+    MemoryInfo info;
     struct mallinfo mi = mallinfo();
-    const long long heapUsed = static_cast<long long>(mi.uordblks);
-    const long long heapArena = static_cast<long long>(mi.arena);
+    info.heapUsed = static_cast<long long>(mi.uordblks);
+    info.heapArena = static_cast<long long>(mi.arena);
     int smallCount = 0;
-    long long smallBytes = 0;
-    long long largeBytes = 0;
-    vk::keyartCacheStats(smallCount, smallBytes, largeBytes);
+    vk::keyartCacheStats(smallCount, info.keyartSmall, info.keyartLarge);
+    return info;
+}
+
+void logMemory(const char* tag) {
+    const MemoryInfo info = memoryInfo();
+    int smallCount = static_cast<int>(info.keyartSmall / (320 * 180 * 4));
     char buf[256];
     std::snprintf(buf, sizeof(buf),
                   "PERF memory %s heap_used=%lld heap_arena=%lld keyart_small=%d small_bytes=%lld large_bytes=%lld total_used=%lld",
-                  tag, heapUsed, heapArena, smallCount, smallBytes, largeBytes, heapUsed + smallBytes + largeBytes);
+                  tag, info.heapUsed, info.heapArena, smallCount, info.keyartSmall, info.keyartLarge,
+                  info.heapUsed + info.keyartSmall + info.keyartLarge);
     traceLog(buf);
 }
 
 double avgFrameMs() {
     return gAvgMs;
+}
+
+double startupFirstFrameMs() {
+    return gFirstFrameMs;
+}
+
+double startupInteractiveMs() {
+    return gInteractiveMs;
+}
+
+void noteStage(const char* name, long long ms) {
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "PERF stage %s ms=%lld", name, ms);
+    traceLog(buf);
 }
 
 } // namespace alkuone::perf

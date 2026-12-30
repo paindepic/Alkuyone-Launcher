@@ -244,9 +244,19 @@ LanHttpResult lanHttpGet(const std::string& url, bool allowSelfSigned, long time
         curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 0L);
         curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 0L);
     }
-    if (curl_easy_perform(c) == CURLE_OK) {
-        res.ok = true;
-        curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &res.status);
+    // One automatic retry when the first attempt fails at transport level.
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        res.body.clear();
+        res.headers.clear();
+        res.status = 0;
+        res.ok = curl_easy_perform(c) == CURLE_OK;
+        if (res.ok) {
+            curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &res.status);
+            break;
+        }
+        if (attempt == 0) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(150));
+        }
     }
     curl_easy_cleanup(c);
     return res;

@@ -4,10 +4,10 @@ namespace alkuone::whatsnew {
 
 const std::vector<std::string>& currentNotes() {
     static const std::vector<std::string> notes = {
-        "Backend slot health in the background: latency next to each slot, and the fastest online slot is picked at startup when Fastest backend is on.",
-        "New Key art manager: background download of missing key art with visible progress, resume after a Wi-Fi drop, no duplicates, cache size in MB and Clear cache.",
-        "New Diagnostics page: launcher and firmware version, SD card space, IP address and signal, average frame time, last network error and one-button log export.",
-        "Settings adds the Fastest backend switch; Profile links to the Key art manager and Info links to Diagnostics.",
+        "Measured speed: startup to the usable screen, open time of every page and memory at rest are shown on Diagnostics.",
+        "Full offline mode: cached key art, last known shop and locker, cached game servers, with the update date and an Offline, showing cached data banner. No empty pages, no endless spinner.",
+        "Network robustness: every request has a maximum delay, GET requests retry once on a transient failure, and a network error never closes the launcher.",
+        "Clean SD cache: version and date on every cache file, automatic purge when a file is too old or the cache is too big, total cache size on Diagnostics.",
     };
     return notes;
 }

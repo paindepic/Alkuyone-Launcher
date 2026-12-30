@@ -65,7 +65,22 @@ int main(int argc, char** argv) {
         alkuone::addLog(alkuone::LogSource::LAUNCHER, "Step: entering main loop");
 
         bool firstFrame = true;
-        while (aurore::Application::mainLoop()) {
+        for (;;) {
+            // A failure inside one frame must never close the launcher on its
+            // own: log it and keep the main loop running.
+            bool running = false;
+            try {
+                running = aurore::Application::mainLoop();
+            } catch (const std::exception& e) {
+                alkuone::addLog(alkuone::LogSource::LAUNCHER, std::string("Main loop error (ignored): ") + e.what());
+                continue;
+            } catch (...) {
+                alkuone::addLog(alkuone::LogSource::LAUNCHER, "Main loop error (ignored)");
+                continue;
+            }
+            if (!running) {
+                break;
+            }
             if (firstFrame) {
                 firstFrame = false;
                 alkuone::addLog(alkuone::LogSource::LAUNCHER, "First frame done");

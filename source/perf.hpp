@@ -25,4 +25,19 @@ void logMemory(const char* tag);
 // Mean interval of the last rendered frames in milliseconds (0 until measured).
 double avgFrameMs();
 
+// Startup timings already logged by noteFirstFrame / noteInteractive (ms).
+double startupFirstFrameMs();
+double startupInteractiveMs();
+
+struct MemoryInfo {
+    long long heapUsed = 0;
+    long long heapArena = 0;
+    long long keyartSmall = 0;
+    long long keyartLarge = 0;
+};
+// Memory snapshot without writing a log line (Diagnostics page).
+MemoryInfo memoryInfo();
+// Logs `PERF stage <name> ms=<ms>` for a startup step.
+void noteStage(const char* name, long long ms);
+
 } // namespace alkuone::perf

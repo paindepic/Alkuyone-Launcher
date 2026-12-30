@@ -13,10 +13,14 @@ release (release notes, size and SHA-256 check, atomic NRO swap, restart
 offer), a 3-step Backend setup page (exact Switch address, live test, one-press
 slot fill), a What's new page, a Key art manager (background download with
 progress, resume after a Wi-Fi drop, cache size in MB, clear) and a Diagnostics
-page (versions, firmware, SD space, IP and signal, average frame time, last
-network error, log export). Backend slots are checked in the background at
-startup and the fastest online slot is selected when Fastest backend is on. The
-interface is English-only.
+page (versions, firmware, SD space, IP and signal, SD cache size, startup and
+page open times, memory at rest, average frame time, last network error, log
+export). Fully usable offline: the SD cache (`sdmc:/switch/Alkuone/cache`, with
+version and date, auto-purged when old or oversized) keeps the last known shop,
+locker and game servers, shown with an Offline, showing cached data banner and
+their update date. Every request has a maximum delay and GET requests retry once.
+Backend slots are checked in the background at startup and the fastest online
+slot is selected when Fastest backend is on. The interface is English-only.
 
 **For whom.** Players with a Switch running Atmosphère (offline emuMMC
 preferred) and a PC that hosts the Reboot server. The console is plugged into

@@ -15,7 +15,10 @@ approximate build size in the version list. Version 0.6.0 (v0.6.0 beta) adds
 background slot health with latency and fastest-slot selection at startup, the
 Key art manager page (progress, resume, cache size, clear), the Diagnostics
 page (system, frame time, last network error, log export) and the Fastest
-backend switch in Settings.
+backend switch in Settings. Version 0.7.0 (v0.7.0 beta) adds measured speed on
+Diagnostics (startup, page open time, memory at rest, SD cache size) and the
+full offline mode with the amber **Offline, showing cached data** banner and
+its update date on the Shop page.
 A solid, console-grade dark UI with the Fortnite identity (Burbank display face,
 gold PLAY button, emblem).
 

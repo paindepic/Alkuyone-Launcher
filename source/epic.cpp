@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include <sstream>
+#include <thread>
 #include <vector>
 
 namespace alkuone {
@@ -71,12 +72,23 @@ EpicHttp epicRequest(const std::string& url, bool post, const std::string& postB
         curl_easy_setopt(c, CURLOPT_POSTFIELDS, postBody.c_str());
         curl_easy_setopt(c, CURLOPT_POSTFIELDSIZE, static_cast<long>(postBody.size()));
     }
-    CURLcode rc = curl_easy_perform(c);
-    if (rc == CURLE_OK) {
-        res.transportOk = true;
-        curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &res.status);
-    } else {
-        res.err = errBuf[0] ? errBuf : curl_easy_strerror(rc);
+    // GET requests are retried once on a transient failure (curl error, HTTP 5xx).
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        res = EpicHttp{};
+        errBuf[0] = '\0';
+        CURLcode rc = curl_easy_perform(c);
+        if (rc == CURLE_OK) {
+            res.transportOk = true;
+            curl_easy_getinfo(c, CURLINFO_RESPONSE_CODE, &res.status);
+        } else {
+            res.err = errBuf[0] ? errBuf : curl_easy_strerror(rc);
+        }
+        const bool transient = rc != CURLE_OK || (res.status >= 500 && res.status <= 599);
+        if (attempt == 0 && !post && transient) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            continue;
+        }
+        break;
     }
     if (headerList != nullptr) {
         curl_slist_free_all(headerList);

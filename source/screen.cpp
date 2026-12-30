@@ -1,5 +1,6 @@
 #include "screen.hpp"
 
+#include "cache.hpp"
 #include "fsutil.hpp"
 #include "http.hpp"
 #include "launch.hpp"
@@ -17,6 +18,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <memory>
 #include <thread>
 #include <vector>
@@ -140,6 +142,10 @@ struct DiagnosticsSnapshot {
     std::string firmware;
     std::string storage;
     std::string network;
+    std::string cache;
+    std::string startup;
+    std::string pages;
+    std::string memory;
     std::string frame;
     std::string lastError;
 };
@@ -195,6 +201,23 @@ DiagnosticsSnapshot collectDiagnostics() {
     } else {
         d.network = ip + " · no Internet";
     }
+
+    d.cache = formatBytes(cache::totalBytes()) + " app cache / " + formatBytes(cache::kMaxBytes) + " max · " +
+              formatBytes(artworkStats().bytes) + " key art";
+
+    const double usableMs = perf::startupInteractiveMs();
+    const double firstFrameMs = perf::startupFirstFrameMs();
+    if (firstFrameMs <= 0.0 && usableMs <= 0.0) {
+        d.startup = "Measuring...";
+    } else {
+        char b[96];
+        std::snprintf(b, sizeof(b), "%.0f ms first frame · %.0f ms usable UI", firstFrameMs, usableMs);
+        d.startup = b;
+    }
+
+    const perf::MemoryInfo mem = perf::memoryInfo();
+    d.memory = formatBytes(mem.heapUsed) + " heap · " + formatBytes(mem.keyartSmall + mem.keyartLarge) + " key art · " +
+               formatBytes(mem.heapUsed + mem.keyartSmall + mem.keyartLarge) + " total";
 
     const double frameMs = perf::avgFrameMs();
     if (frameMs > 0.0) {
@@ -316,6 +339,7 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     addLog(LogSource::LAUNCHER, std::string("Epic account: ") + (epicAuth_.valid() ? "signed in" : "not signed in"));
     addLog(LogSource::LAUNCHER, std::string("Alkuone ") + kAppVersion + " initialized");
     addLog(LogSource::BACKEND, "Backend configured: " + config_.serverIp + ":" + std::to_string(config_.backendPort));
+    perf::noteStage("activity_init", perf::msSinceStart());
 
     pageTitles_[PAGE_PLAY]         = "PLAY";
     pageTitles_[PAGE_SERVERS]      = "SERVERS";
@@ -460,6 +484,10 @@ void AlkuoneActivity::willAppear(bool resetState) {
     }
     bootChecked_ = true;
     addLog(LogSource::LAUNCHER, "Showing home screen");
+    const long long tFirstScreen = perf::msSinceStart();
+    // Cached shop and game servers are loaded first: offline the pages show the
+    // last known data with its date instead of an empty state.
+    loadCaches();
     // Start the background slot batch before the first refresh so the single
     // slot fallback check does not probe a slot a second time.
     if (!isEpicMode(config_) && !config_.backendSlots.empty()) {
@@ -467,6 +495,7 @@ void AlkuoneActivity::willAppear(bool resetState) {
     }
     refreshAll();
     addLog(LogSource::LAUNCHER, "Data refreshed");
+    perf::noteStage("first_refresh", perf::msSinceStart() - tFirstScreen);
     perf::logMemory("startup");
     startArtworkDownload();
     if (config_.autoUpdateCheck && !trim(config_.otaRepo).empty() && isValidOtaRepo(config_.otaRepo)) {
@@ -1438,6 +1467,18 @@ a::Box* AlkuoneActivity::buildShopPage() {
     top->addView(shopRefreshBtn_);
     page->addView(top);
 
+    shopBanner_ = new vk::Panel(8.0f, false, a::Axis::ROW);
+    shopBanner_->setAlignItems(a::AlignItems::CENTER);
+    shopBanner_->setPadding(8.0f, 12.0f, 8.0f, 14.0f);
+    shopBanner_->setGap(10.0f);
+    shopBanner_->setAccentStrip(vk::kAmber, true);
+    shopBanner_->addView(vk::makeIconTile("alert", vk::kAmber, 28.0f));
+    shopBannerLabel_ = vk::makeLabel("Offline, showing cached data", 13.0f, vk::kInk);
+    shopBannerLabel_->setGrow(1.0f);
+    shopBanner_->addView(shopBannerLabel_);
+    shopBanner_->setVisibility(a::Visibility::GONE);
+    page->addView(shopBanner_);
+
     shopLockerLabel_ = vk::makeLabel("Locker: not loaded", 12.0f, vk::kInkMuted, true);
     shopLockerLabel_->setMarginLeft(4.0f);
     page->addView(shopLockerLabel_);
@@ -2012,7 +2053,26 @@ a::Box* AlkuoneActivity::buildDiagnosticsPage() {
     diagFirmware_ = addInfo(system, "chip", vk::kAccent, "FIRMWARE");
     diagStorage_ = addInfo(system, "folder", vk::kAmber, "SD CARD");
     diagNetwork_ = addInfo(system, "globe", vk::kTeal, "NETWORK · IP ADDRESS AND SIGNAL");
+    diagCache_ = addInfo(system, "shelf", vk::kAmber, "CACHE ON SD CARD");
     body->addView(system);
+
+    auto* speedCard = makeCard("SPEED AND MEMORY", vk::kTeal);
+    diagStartup_ = addInfo(speedCard, "timer", vk::kTeal, "STARTUP · FIRST FRAME / USABLE UI");
+    auto* pagesRow = new a::Box(a::Axis::ROW);
+    pagesRow->setAlignItems(a::AlignItems::CENTER);
+    pagesRow->setGap(12.0f);
+    pagesRow->addView(vk::makeIconTile("activity", vk::kTeal, 32.0f));
+    auto* pagesCol = new a::Box(a::Axis::COLUMN);
+    pagesCol->setGrow(1.0f);
+    pagesCol->setGap(1.0f);
+    pagesCol->addView(vk::makeLabel("PAGE OPEN TIME · LAST / MAX (MS)", 11.5f, vk::kInkMuted, true));
+    diagPages_ = vk::makeLabel("...", 13.0f, vk::kInkSoft);
+    diagPages_->setLineHeight(1.35f);
+    pagesCol->addView(diagPages_);
+    pagesRow->addView(pagesCol);
+    speedCard->addView(pagesRow);
+    diagMemory_ = addInfo(speedCard, "chip", vk::kTeal, "MEMORY AT REST · HEAP + KEY ART");
+    body->addView(speedCard);
 
     auto* perfCard = makeCard("PERFORMANCE AND ERRORS", vk::kGold);
     diagFrame_ = addInfo(perfCard, "timer", vk::kGold, "AVERAGE FRAME TIME (LAST 120 RENDERED FRAMES)");
@@ -2831,8 +2891,22 @@ void AlkuoneActivity::showPage(int page) {
         titleAccent_->setBackgroundColor(sectionAccent(page));
     }
     updateHints();
-    // Only refresh the page being shown: navigation stays instant.
+    // Only refresh the page being shown: navigation stays instant. The time
+    // spent here is the page open time shown on Diagnostics.
+    const auto tOpen = std::chrono::steady_clock::now();
     refreshActivePage();
+    const double openMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tOpen).count();
+    const bool newMax = !pageOpenSeen_[page] || openMs > pageOpenMaxMs_[page];
+    if (newMax) {
+        pageOpenMaxMs_[page] = openMs;
+    }
+    pageOpenMs_[page] = openMs;
+    pageOpenSeen_[page] = true;
+    if (newMax) {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "PERF page name=%s ms=%.1f", pageTitles_[page].c_str(), openMs);
+        traceLog(buf);
+    }
     updateKeyartScene();
     a::Application::requestRedraw();
 }
@@ -2846,8 +2920,12 @@ void AlkuoneActivity::refreshActivePage() {
             break;
         case PAGE_SERVERS:
             refreshServersPage();
-            if (!isEpicMode(config_) && !gameServersFetched_ && !gameServersBusy_) {
-                startGameServersFetch(false);
+            if (!isEpicMode(config_) && !gameServersBusy_) {
+                if (!gameServersFetched_) {
+                    startGameServersFetch(false);
+                } else if (gameServersFromCache_ && netConnected()) {
+                    startGameServersFetch(false);
+                }
             }
             break;
         case PAGE_BACKEND:
@@ -2859,8 +2937,12 @@ void AlkuoneActivity::refreshActivePage() {
             break;
         case PAGE_SHOP:
             refreshShopPage();
-            if (!isEpicMode(config_) && !shopLoaded_ && !shopBusy_) {
-                startShopRefresh(false);
+            if (!isEpicMode(config_) && !shopBusy_) {
+                if (!shopLoaded_) {
+                    startShopRefresh(false);
+                } else if (shopFromCache_ && netConnected()) {
+                    startShopRefresh(false); // refresh the cached data in the background
+                }
             }
             break;
         case PAGE_LOGS:
@@ -3152,7 +3234,8 @@ void AlkuoneActivity::startArtworkDownload(bool userRequested) {
     std::thread([this, alive, userRequested]() {
         auto lastPct = std::make_shared<int>(-1);
         ArtworkRunResult run;
-        artworkDownloadMissing([&alive]() { return alive.expired(); },
+        try {
+            artworkDownloadMissing([&alive]() { return alive.expired(); },
                                [this, alive, lastPct](int done, int total) {
                                    const int pct = total > 0 ? done * 100 / total : 0;
                                    if (pct == *lastPct) {
@@ -3171,6 +3254,9 @@ void AlkuoneActivity::startArtworkDownload(bool userRequested) {
                                    });
                                },
                                run);
+        } catch (...) {
+            run.interrupted = true;
+        }
         a::sync([this, alive, run, userRequested]() {
             if (alive.expired()) {
                 return;
@@ -3603,7 +3689,70 @@ void AlkuoneActivity::refreshSlotsList() {
     }
 }
 
+void AlkuoneActivity::loadCaches() {
+    cache::purge();
+    if (!isEpicMode(config_)) {
+        const cache::ShopSnapshot shop = cache::loadShop();
+        if (shop.valid) {
+            shopItems_ = shop.items;
+            shopBalance_ = shop.balance;
+            shopLockerKnown_ = shop.lockerKnown;
+            shopLocker_ = shop.locker;
+            for (const auto& id : shopLocker_) {
+                for (auto& item : shopItems_) {
+                    if (item.id == id) {
+                        item.owned = true;
+                    }
+                }
+            }
+            shopLoaded_ = true;
+            shopFromCache_ = true;
+            shopCacheText_ = shop.updatedText;
+            addLog(LogSource::LAUNCHER, "Cache: shop loaded (" + std::to_string(shopItems_.size()) + " item(s), updated " +
+                                             shop.updatedText + ")");
+        }
+        const cache::ServersSnapshot servers = cache::loadServers();
+        if (servers.valid) {
+            gameServers_ = servers.servers;
+            gameServersFromCache_ = true;
+            gameServersCacheText_ = servers.updatedText;
+            gameServersFetched_ = true;
+            addLog(LogSource::LAUNCHER, "Cache: game servers loaded (" + std::to_string(gameServers_.size()) +
+                                             ", updated " + servers.updatedText + ")");
+        }
+    }
+    addLog(LogSource::LAUNCHER, "Cache: " + std::to_string(cache::totalBytes() / 1024) + " KB in sdcard cache");
+}
+
+void AlkuoneActivity::saveShopCache() {
+    cache::ShopSnapshot snap;
+    snap.updated = static_cast<long long>(std::time(nullptr));
+    snap.items = shopItems_;
+    snap.balance = shopBalance_;
+    snap.lockerKnown = shopLockerKnown_;
+    snap.locker = shopLocker_;
+    if (cache::saveShop(snap)) {
+        const cache::ShopSnapshot saved = cache::loadShop();
+        if (saved.valid) {
+            shopCacheText_ = saved.updatedText;
+        }
+        addLog(LogSource::LAUNCHER, "Cache: shop saved (" + std::to_string(shopItems_.size()) + " item(s))");
+    } else {
+        addLog(LogSource::LAUNCHER, "Cache: shop write error");
+    }
+}
+
 void AlkuoneActivity::refreshShopPage() {
+    const bool haveItems = shopLoaded_ && !shopItems_.empty();
+    const bool offlineCache = haveItems && (!netConnected() || shopOfflineCache_);
+    shopOfflineCache_ = offlineCache;
+    if (shopBanner_ != nullptr && shopBannerLabel_ != nullptr) {
+        shopBanner_->setVisibility(offlineCache ? a::Visibility::VISIBLE : a::Visibility::GONE);
+        if (offlineCache) {
+            shopBannerLabel_->setText("Offline, showing cached data" +
+                                      (shopCacheText_.empty() ? std::string() : " · Updated " + shopCacheText_));
+        }
+    }
     if (shopBalanceLabel_ != nullptr) {
         shopBalanceLabel_->setText(shopBalance_ >= 0 ? ("V-Bucks: " + std::to_string(shopBalance_)) : "V-Bucks: -");
     }
@@ -3613,11 +3762,20 @@ void AlkuoneActivity::refreshShopPage() {
     if (shopStatusLabel_ != nullptr) {
         std::string text;
         NVGcolor color = vk::kInkSoft;
-        if (shopBusy_) {
+        if (shopBusy_ && shopItems_.empty()) {
             text = "Loading catalog, balance and locker...";
             color = vk::kIce;
-        } else if (!shopError_.empty()) {
+        } else if (offlineCache) {
+            text = "Offline · cached shop" + (shopCacheText_.empty() ? std::string() : " · Updated " + shopCacheText_);
+            color = vk::kAmber;
+        } else if (shopBusy_) {
+            text = "Refreshing catalog, balance and locker...";
+            color = vk::kIce;
+        } else if (!shopError_.empty() && !haveItems) {
             text = shopError_;
+            color = vk::kCoral;
+        } else if (!shopError_.empty()) {
+            text = shopError_ + " · showing the last loaded data";
             color = vk::kCoral;
         } else if (!shopNotice_.empty()) {
             text = shopNotice_;
@@ -3639,6 +3797,7 @@ void AlkuoneActivity::refreshShopPage() {
     }
 
     std::string sig = std::string(shopBusy_ ? "b" : "-") + (shopLoaded_ ? "l" : "-") + "|" + shopError_ + "|" +
+                      (offlineCache ? "c" + shopCacheText_ : "-") + "|" +
                       std::to_string(shopItems_.size()) + "|" + std::to_string(shopBalance_) + "|" +
                       (shopLockerKnown_ ? "k" : "-") + std::to_string(shopLocker_.size());
     for (const auto& it : shopItems_) {
@@ -3668,22 +3827,26 @@ void AlkuoneActivity::refreshShopPage() {
         shopItemsBox_->addView(empty);
     };
 
-    if (shopBusy_ && !shopLoaded_) {
+    if (shopBusy_ && shopItems_.empty()) {
         addEmpty("LOADING SHOP", "Reading the catalog from the local backend.", "");
         return;
     }
-    if (!shopError_.empty() || (shopLoaded_ && shopItems_.empty())) {
-        const bool unsupported = shopError_.find("not available") != std::string::npos ||
-                                 shopError_.find("not provided") != std::string::npos ||
-                                 shopError_.find("404") != std::string::npos;
-        addEmpty(unsupported ? "SHOP CATALOG NOT PROVIDED" : "SHOP UNAVAILABLE",
-                 unsupported ? "This backend does not expose the shop catalog yet."
-                             : (shopError_.empty() ? "The shop catalog is empty." : shopError_),
-                 "Expected API on the local backend: GET /api/shop/catalog, GET /api/shop/balance, "
-                 "POST /api/shop/purchase, GET /api/locker, GET /api/game-servers (X-API-Key header).");
-        return;
-    }
-    if (!shopLoaded_) {
+    if (shopItems_.empty()) {
+        if (!netConnected() && shopError_ == "Offline — connect the Switch to Wi-Fi") {
+            addEmpty("OFFLINE", "No cached shop data yet. Connect the Switch to Wi-Fi and press Refresh to save it.", "");
+            return;
+        }
+        if (!shopError_.empty() || shopLoaded_) {
+            const bool unsupported = shopError_.find("not available") != std::string::npos ||
+                                     shopError_.find("not provided") != std::string::npos ||
+                                     shopError_.find("404") != std::string::npos;
+            addEmpty(unsupported ? "SHOP CATALOG NOT PROVIDED" : "SHOP UNAVAILABLE",
+                     unsupported ? "This backend does not expose the shop catalog yet."
+                                 : (shopError_.empty() ? "The shop catalog is empty." : shopError_),
+                     "Expected API on the local backend: GET /api/shop/catalog, GET /api/shop/balance, "
+                     "POST /api/shop/purchase, GET /api/locker, GET /api/game-servers (X-API-Key header).");
+            return;
+        }
         addEmpty("SHOP NOT LOADED", "Press Refresh to load the catalog from the local backend.", "");
         return;
     }
@@ -3770,10 +3933,12 @@ void AlkuoneActivity::refreshServersPage() {
     if (gameServersMeta_ != nullptr) {
         if (gameServersBusy_) {
             gameServersMeta_->setText("Fetching game servers...");
+        } else if (!netConnected() && gameServersFromCache_ && !gameServers_.empty()) {
+            gameServersMeta_->setText("Offline, showing cached data · Updated " + gameServersCacheText_);
         } else if (!gameServersError_.empty()) {
             gameServersMeta_->setText("API: " + gameServersError_);
         } else if (gameServersFetched_) {
-            gameServersMeta_->setText("API checked");
+            gameServersMeta_->setText(gameServersFromCache_ ? ("Cached · Updated " + gameServersCacheText_) : "API checked");
         } else {
             gameServersMeta_->setText("Not checked");
         }
@@ -4535,7 +4700,8 @@ void AlkuoneActivity::refreshDiagnosticsPage() {
     if (page_ != PAGE_DIAGNOSTICS) {
         return;
     }
-    const DiagnosticsSnapshot d = collectDiagnostics();
+    DiagnosticsSnapshot d = collectDiagnostics();
+    d.pages = pageTimesText();
     if (diagVersion_ != nullptr) {
         diagVersion_->setText(d.launcher);
     }
@@ -4555,16 +4721,57 @@ void AlkuoneActivity::refreshDiagnosticsPage() {
         diagNetError_->setText(d.lastError);
         diagNetError_->setTextColor(d.lastError == "None" ? vk::kInkMuted : vk::kInkSoft);
     }
+    if (diagStartup_ != nullptr) {
+        diagStartup_->setText(d.startup);
+    }
+    if (diagPages_ != nullptr) {
+        diagPages_->setText(d.pages);
+    }
+    if (diagMemory_ != nullptr) {
+        diagMemory_->setText(d.memory);
+    }
+    if (diagCache_ != nullptr) {
+        diagCache_->setText(d.cache);
+    }
+}
+
+std::string AlkuoneActivity::pageTimesText() const {
+    std::string out;
+    int col = 0;
+    for (int p = 0; p < kPageCount; ++p) {
+        if (!pageOpenSeen_[p]) {
+            continue;
+        }
+        char buf[96];
+        std::snprintf(buf, sizeof(buf), "%s %.0f/%.0f ms", pageTitles_[p].c_str(), pageOpenMs_[p], pageOpenMaxMs_[p]);
+        if (col > 0) {
+            out += " · ";
+        }
+        out += buf;
+        if (++col == 3) {
+            out += '\n';
+            col = 0;
+        }
+    }
+    while (!out.empty() && out.back() == '\n') {
+        out.pop_back();
+    }
+    return out.empty() ? "Open a few pages to measure them." : out;
 }
 
 void AlkuoneActivity::exportDiagnostics() {
-    const DiagnosticsSnapshot d = collectDiagnostics();
+    DiagnosticsSnapshot d = collectDiagnostics();
+    d.pages = pageTimesText();
     std::string header;
     header += "Alkuone diagnostic report\n";
     header += "Launcher version: " + d.launcher + "\n";
     header += "Firmware: " + d.firmware + "\n";
     header += "SD card: " + d.storage + "\n";
     header += "Network: " + d.network + "\n";
+    header += "Cache: " + d.cache + "\n";
+    header += "Startup: " + d.startup + "\n";
+    header += "Page open (last/max ms):\n" + d.pages + "\n";
+    header += "Memory at rest: " + d.memory + "\n";
     header += "Average frame time: " + d.frame + "\n";
     header += "Last network error: " + d.lastError + "\n";
     const std::string path = joinPath(kAppDir, "alkuone-export.txt");
@@ -5460,12 +5667,23 @@ void AlkuoneActivity::startSlotBatchCheck(bool pickFastest) {
     std::thread([this, alive, slots, pickFastest]() {
         std::vector<SlotHealth> results(slots.size());
         std::vector<std::thread> workers;
-        workers.reserve(slots.size());
-        for (size_t i = 0; i < slots.size(); ++i) {
-            workers.emplace_back([&results, &slots, i]() { results[i] = mcpProbe(slotEndpoint(slots[i]), 3); });
+        try {
+            workers.reserve(slots.size());
+            for (size_t i = 0; i < slots.size(); ++i) {
+                workers.emplace_back([&results, &slots, i]() {
+                    try {
+                        results[i] = mcpProbe(slotEndpoint(slots[i]), 3);
+                    } catch (...) {
+                        results[i] = SlotHealth{};
+                    }
+                });
+            }
+        } catch (...) {
         }
         for (auto& t : workers) {
-            t.join();
+            if (t.joinable()) {
+                t.join();
+            }
         }
         a::sync([this, alive, results, slots, pickFastest]() {
             if (alive.expired()) {
@@ -5605,7 +5823,11 @@ void AlkuoneActivity::startGameServersFetch(bool announce) {
         gameServersError_ = "Offline — connect the Switch to Wi-Fi";
         refreshServersPage();
         if (announce) {
-            cu::error("No connection", "Connect the Switch to Wi-Fi, then fetch the game servers again.");
+            if (gameServersFromCache_ && !gameServers_.empty()) {
+                cu::notify("Offline, showing cached data", cu::Toast::Info);
+            } else {
+                cu::error("No connection", "Connect the Switch to Wi-Fi, then fetch the game servers again.");
+            }
         }
         return;
     }
@@ -5626,7 +5848,14 @@ void AlkuoneActivity::startGameServersFetch(bool announce) {
             if (ok) {
                 gameServers_ = found;
                 gameServersError_.clear();
+                gameServersFromCache_ = false;
                 addLog(LogSource::BACKEND, "Game servers API: " + std::to_string(found.size()) + " server(s)");
+                cache::ServersSnapshot snap;
+                snap.updated = static_cast<long long>(std::time(nullptr));
+                snap.servers = found;
+                if (cache::saveServers(snap)) {
+                    addLog(LogSource::LAUNCHER, "Cache: game servers saved");
+                }
             } else {
                 gameServersError_ = err;
                 addLog(LogSource::BACKEND, "Game servers API unavailable: " + err);
@@ -5648,12 +5877,23 @@ void AlkuoneActivity::startShopRefresh(bool announce) {
         return;
     }
     if (!netConnected()) {
-        shopLoaded_ = true;
-        shopError_ = "Offline — connect the Switch to Wi-Fi";
         shopNotice_.clear();
+        if (shopLoaded_ && !shopItems_.empty()) {
+            // Keep the last known shop and locker on screen.
+            shopFromCache_ = true;
+            shopOfflineCache_ = true;
+            shopError_.clear();
+        } else {
+            shopLoaded_ = true;
+            shopError_ = "Offline — connect the Switch to Wi-Fi";
+        }
         refreshShopPage();
         if (announce) {
-            cu::error("No connection", "Connect the Switch to Wi-Fi, then press Refresh.");
+            if (shopOfflineCache_) {
+                cu::notify("Offline, showing cached data", cu::Toast::Info);
+            } else {
+                cu::error("No connection", "Connect the Switch to Wi-Fi, then press Refresh.");
+            }
         }
         return;
     }
@@ -5673,13 +5913,20 @@ void AlkuoneActivity::startShopRefresh(bool announce) {
             }
             shopBusy_ = false;
             shopLoaded_ = true;
-            shopItems_ = catalog.items;
-            shopError_ = catalog.ok ? std::string() : catalog.error;
+            if (catalog.ok) {
+                shopItems_ = catalog.items;
+                shopError_.clear();
+                shopFromCache_ = false;
+                shopOfflineCache_ = false;
+            } else {
+                // Keep the last known items visible when a refresh fails.
+                shopError_ = catalog.error;
+            }
             if (balance.ok) {
                 shopBalance_ = balance.vbucks;
             }
-            shopLockerKnown_ = locker.ok;
             if (locker.ok) {
+                shopLockerKnown_ = true;
                 shopLocker_ = locker.items;
             }
             for (const auto& id : shopLocker_) {
@@ -5688,6 +5935,9 @@ void AlkuoneActivity::startShopRefresh(bool announce) {
                         item.owned = true;
                     }
                 }
+            }
+            if (catalog.ok) {
+                saveShopCache();
             }
             addLog(LogSource::BACKEND, catalog.ok ? ("Shop catalog: " + std::to_string(catalog.items.size()) + " item(s)" +
                                                        (balance.ok ? ", balance " + std::to_string(balance.vbucks) + " V-Bucks" : ""))
@@ -5765,6 +6015,7 @@ void AlkuoneActivity::startShopPurchase(const ShopItem& item) {
                             }
                         }
                         shopNotice_ = "Purchased: " + item.name;
+                        saveShopCache();
                         addLog(LogSource::BACKEND, "Shop purchase: " + item.name + " (" + item.id + ")");
                         refreshShopPage();
                         cu::notice("check", cu::Check::Ok, "Purchase complete", item.name + " added to your locker.");
@@ -5779,6 +6030,7 @@ void AlkuoneActivity::startShopPurchase(const ShopItem& item) {
                             }
                         }
                         shopNotice_ = "Already owned: " + item.name;
+                        saveShopCache();
                         addLog(LogSource::BACKEND, "Shop purchase: already owned " + item.id);
                         refreshShopPage();
                         cu::notice("tag", cu::Check::Info, "Already owned", item.name + " is already in your locker.");
