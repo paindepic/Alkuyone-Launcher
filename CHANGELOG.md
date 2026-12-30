@@ -2,6 +2,18 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 1.3.1
+
+- **Startup diagnosis**: the launcher logs each startup step (`Startup: display
+  prefs`, `Display prefs: palette`, `theme variant`, `text scale`, `done`,
+  `Startup: reduce motion`, `Startup: sound`, `Startup: config summary`) so a
+  launcher that stops before the first frame can be located from `alkuone.log`.
+- **Theme changes reuse the static command memory**: a Switch theme change
+  (`setThemeVariant`) recorded the static deko3d command list again at the end
+  of its fixed 4 KB chunk; the list (and the two framebuffer bind lists kept in
+  the same chunk) is now recorded again from the start of the chunk, so the
+  command memory is reused instead of running out.
+
 ## 1.3.0
 
 - **Fortnite build detection**: a network scan now reads the Fortnite version

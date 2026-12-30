@@ -484,9 +484,15 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     }
     // Theme and text size are applied before the first view exists: the first
     // frame already uses the saved choice (no flash of another theme).
-    applyDisplayPrefs();
+    // Each startup step is logged so a launcher that stops here can be
+    // located from alkuone.log alone.
+    addLog(LogSource::LAUNCHER, "Startup: display prefs");
+    applyDisplayPrefs(true);
+    addLog(LogSource::LAUNCHER, "Startup: reduce motion");
     a::Application::setReduceMotion(config_.reduceMotion);
+    addLog(LogSource::LAUNCHER, "Startup: sound");
     sound::init(config_.soundEnabled);
+    addLog(LogSource::LAUNCHER, "Startup: config summary");
     addLog(LogSource::LAUNCHER, "Config: account_type=" + config_.playMode + " server_ip=" + config_.serverIp +
                                      " backend_port=" + std::to_string(config_.backendPort) +
                                      " ws_port=" + std::to_string(config_.wsPort) +
@@ -902,13 +908,17 @@ void AlkuoneActivity::finishWelcome() {
     a::Application::requestRedraw();
 }
 
-void AlkuoneActivity::applyDisplayPrefs() {
+void AlkuoneActivity::applyDisplayPrefs(bool trace) {
     const bool light = themeIsLight(config_);
+    if (trace) addLog(LogSource::LAUNCHER, "Display prefs: palette");
     vk::setLightTheme(light);
+    if (trace) addLog(LogSource::LAUNCHER, "Display prefs: theme variant");
     if (a::Platform* platform = a::Application::getPlatform()) {
         platform->setThemeVariant(light ? a::ThemeVariant::LIGHT : a::ThemeVariant::DARK);
     }
+    if (trace) addLog(LogSource::LAUNCHER, "Display prefs: text scale");
     a::Application::setTextScale(textScaleFor(config_.textSize));
+    if (trace) addLog(LogSource::LAUNCHER, "Display prefs: done");
 }
 
 void AlkuoneActivity::cycleTheme() {

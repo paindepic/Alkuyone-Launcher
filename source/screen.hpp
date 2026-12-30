@@ -112,7 +112,7 @@ class AlkuoneActivity : public aurore::Activity {
     void registerRootActions();
     void rebuildUi();
     void finishWelcome();
-    void applyDisplayPrefs();
+    void applyDisplayPrefs(bool trace = false);
     void cycleTheme();
     void cycleTextSize();
 

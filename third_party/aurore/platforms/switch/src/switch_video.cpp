@@ -123,6 +123,18 @@ void SwitchVideoContext::recordStaticCommands()
     // This method should always be called AFTER initializing the theme variant
     // since the static clear command uses the theme background color
 
+    // This method is called again on every theme change (setThemeVariant).
+    // Record everything from the start of the chunk added by addMemory:
+    // appending would run the fixed chunk out of command memory after a few
+    // theme changes. The framebuffer bind lists live in the same chunk.
+    this->cmdbuf.clear();
+    for (unsigned i = 0; i < FRAMEBUFFERS_COUNT; i++)
+    {
+        dk::ImageView colorTarget { this->framebuffers[i] }, depthTarget { depthBuffer };
+        this->cmdbuf.bindRenderTargets(&colorTarget, &depthTarget);
+        this->framebuffersCmdLists[i] = this->cmdbuf.finishList();
+    }
+
     // Initialize state structs with deko3d defaults
     dk::RasterizerState rasterizerState;
     dk::ColorState colorState;
