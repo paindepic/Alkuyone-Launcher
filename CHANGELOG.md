@@ -2,6 +2,17 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 1.3.2
+
+- **Fix: the launcher not opening on 1.3.x**: the 1.3.1 startup log
+  (`Startup: sound` was the last line) placed the crash in `sound::init`. The
+  navigation sounds no longer use a worker thread: each tone is rendered into
+  the next free buffer of a 4-buffer ring and appended to the Switch audio
+  output (`audout`) from the calling thread, which plays them in order in the
+  background. When the ring is busy the tone is dropped, so the interface
+  never waits on sound. `Sound: output ready` or `Sound: output off` is logged
+  at startup.
+
 ## 1.3.1
 
 - **Startup diagnosis**: the launcher logs each startup step (`Startup: display

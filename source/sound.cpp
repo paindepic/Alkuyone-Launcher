@@ -8,12 +8,9 @@
 #include <switch/audio/audio.h>
 
 #include <atomic>
-#include <chrono>
 #include <cmath>
-#include <condition_variable>
 #include <cstdint>
-#include <mutex>
-#include <thread>
+#include <string>
 
 namespace alkuone::sound {
 namespace {
@@ -22,8 +19,9 @@ namespace a = aurore;
 
 constexpr int kSampleRate = 48000;
 constexpr int kChannels = 2;
-constexpr int kMaxFrames = 3840; // 80 ms max per tone
-constexpr size_t kBufferBytes = 0x4000; // 16 KB, aligned to 0x1000
+constexpr int kMaxFrames = 3840;        // 80 ms max per tone
+constexpr size_t kBufferBytes = 0x4000; // 16 KB per buffer, aligned to 0x1000
+constexpr int kBufferCount = 4;         // ring of buffers handed to audout
 
 struct Tone {
     float freqStart;
@@ -56,64 +54,58 @@ Tone toneFor(a::Sound sound) {
     }
 }
 
+// Navigation sounds are generated tones (no audio files) handed to the Switch
+// audio output on the calling thread: no worker thread, no mutex, no waiting.
+// Each tone is rendered into the next free buffer of a small ring and
+// appended to audout, which plays the queued tones in order in the
+// background. When the ring is busy the tone is dropped, so the interface
+// never slows down or fails because of sound.
 class NavAudioPlayer : public aurore::AudioPlayer {
   public:
     bool load(a::Sound) override { return true; }
 
     bool play(a::Sound sound, float pitch) override {
-        if (!enabled_.load(std::memory_order_relaxed)) {
+        if (!enabled_.load(std::memory_order_relaxed) || !outputReady_) {
             return false;
         }
         const Tone tone = toneFor(sound);
         if (tone.ms <= 0) {
             return false;
         }
-        {
-            std::lock_guard<std::mutex> lock(mutex_);
-            // Keep at most two tones waiting: navigation stays discreet.
-            if (queued_ >= 2) {
-                return false;
-            }
-            ++queued_;
-            pending_.freqStart = tone.freqStart * (pitch > 0.1f ? pitch : 1.0f);
-            pending_.freqEnd = tone.freqEnd * (pitch > 0.1f ? pitch : 1.0f);
-            pending_.ms = tone.ms;
-            pending_.volume = tone.volume;
+        const int slot = nextSlot_;
+        AudioOutBuffer& buffer = buffers_[slot];
+        bool busy = false;
+        if (R_FAILED(audoutContainsAudioOutBuffer(&buffer, &busy)) || busy) {
+            return false;
         }
-        workerCv_.notify_one();
+        render(samples_[slot], tone, pitch);
+        buffer.next = nullptr;
+        buffer.buffer = samples_[slot];
+        buffer.buffer_size = kBufferBytes;
+        // audout wants the sample count aligned to 16 bytes: pad with silence.
+        const u64 rawBytes = static_cast<u64>(frames_) * kChannels * sizeof(s16);
+        buffer.data_size = (rawBytes + 15ULL) & ~15ULL;
+        buffer.data_offset = 0;
+        if (R_FAILED(audoutAppendAudioOutBuffer(&buffer))) {
+            return false;
+        }
+        nextSlot_ = (slot + 1) % kBufferCount;
         return true;
     }
 
-    void setEnabled(bool on) { enabled_.store(on, std::memory_order_relaxed); }
+    void setEnabled(bool on) {
+        enabled_.store(on, std::memory_order_relaxed);
+        if (on && !outputReady_) {
+            openOutput();
+        }
+    }
     bool enabled() const { return enabled_.load(std::memory_order_relaxed); }
-
-    void startOnce() {
-        bool expected = false;
-        if (!started_.compare_exchange_strong(expected, true)) {
-            return;
-        }
-        std::thread([this]() { run(); }).detach();
-    }
-
-  private:
-    void run() {
-        while (true) {
-            Tone tone;
-            {
-                std::unique_lock<std::mutex> lock(mutex_);
-                workerCv_.wait(lock, [this]() { return queued_ > 0; });
-                tone = pending_;
-                queued_ = 0;
-            }
-            if (!outputReady_ && !openOutput()) {
-                continue;
-            }
-            render(tone);
-            playBuffer(tone.ms);
-        }
-    }
+    bool outputReady() const { return static_cast<bool>(outputReady_); }
 
     bool openOutput() {
+        if (outputReady_) {
+            return true;
+        }
         Result rc = audoutInitialize();
         if (R_FAILED(rc)) {
             if (!reportedFailure_) {
@@ -158,7 +150,8 @@ class NavAudioPlayer : public aurore::AudioPlayer {
         return true;
     }
 
-    void render(const Tone& tone) {
+  private:
+    void render(s16* out, const Tone& tone, float pitch) {
         const int rate = sampleRate_ > 0 ? sampleRate_ : kSampleRate;
         frames_ = (rate * tone.ms) / 1000;
         if (frames_ > kMaxFrames) {
@@ -169,10 +162,11 @@ class NavAudioPlayer : public aurore::AudioPlayer {
             frames_ = fade * 2 + 2;
         }
         const float pi2 = 6.28318530718f;
+        const float p = pitch > 0.1f ? pitch : 1.0f;
         double phase = 0.0;
         for (int i = 0; i < frames_; ++i) {
             const float t = static_cast<float>(i) / static_cast<float>(frames_ - 1);
-            const float freq = tone.freqStart + (tone.freqEnd - tone.freqStart) * t;
+            const float freq = (tone.freqStart + (tone.freqEnd - tone.freqStart) * t) * p;
             phase += pi2 * freq / static_cast<float>(rate);
             float env = 1.0f;
             if (i < fade) {
@@ -182,45 +176,23 @@ class NavAudioPlayer : public aurore::AudioPlayer {
             }
             const float sample = std::sin(static_cast<float>(phase)) * env * tone.volume;
             const s16 pcm = static_cast<s16>(sample * 32767.0f);
-            samples_[i * 2] = pcm;
-            samples_[i * 2 + 1] = pcm;
+            out[i * 2] = pcm;
+            out[i * 2 + 1] = pcm;
         }
         // Zero the tail so the next, shorter tone never reuses old samples.
         for (int i = frames_ * kChannels; i < (frames_ + 8) * kChannels && i < kMaxFrames * kChannels; ++i) {
-            samples_[i] = 0;
+            out[i] = 0;
         }
-    }
-
-    void playBuffer(int ms) {
-        buffer_.next = nullptr;
-        buffer_.buffer = samples_;
-        buffer_.buffer_size = kBufferBytes;
-        // audout wants the sample count aligned to 16 bytes: pad with silence.
-        const u64 rawBytes = static_cast<u64>(frames_) * kChannels * sizeof(s16);
-        buffer_.data_size = (rawBytes + 15ULL) & ~15ULL;
-        buffer_.data_offset = 0;
-        const Result rc = audoutAppendAudioOutBuffer(&buffer_);
-        if (R_FAILED(rc)) {
-            return;
-        }
-        AudioOutBuffer* released = nullptr;
-        u32 count = 0;
-        const u64 timeout = static_cast<u64>(ms + 120) * 1000000ULL;
-        audoutWaitPlayFinish(&released, &count, timeout);
     }
 
     std::atomic<bool> enabled_{ true };
-    std::atomic<bool> started_{ false };
-    std::atomic<bool> reportedFailure_{ false };
+    bool reportedFailure_ = false;
     bool outputReady_ = false;
     int sampleRate_ = kSampleRate;
     int frames_ = 0;
-    std::mutex mutex_;
-    std::condition_variable workerCv_;
-    int queued_ = 0;
-    Tone pending_{ 0.0f, 0.0f, 0, 0.0f };
-    alignas(0x1000) s16 samples_[kMaxFrames * kChannels] = {};
-    alignas(0x1000) AudioOutBuffer buffer_ = {};
+    int nextSlot_ = 0;
+    alignas(0x1000) s16 samples_[kBufferCount][kBufferBytes / sizeof(s16)] = {};
+    AudioOutBuffer buffers_[kBufferCount] = {};
 };
 
 NavAudioPlayer g_player;
@@ -229,8 +201,8 @@ NavAudioPlayer g_player;
 
 void init(bool enabled) {
     g_player.setEnabled(enabled);
-    g_player.startOnce();
     a::Application::setAudioPlayer(&g_player);
+    addLog(LogSource::LAUNCHER, std::string("Sound: output ") + (g_player.outputReady() ? "ready" : "off"));
 }
 
 void setEnabled(bool enabled) {
