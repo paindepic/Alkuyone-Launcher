@@ -7,12 +7,17 @@
 
 namespace alkuone {
 
+// Latest published GitHub release of the OTA repository (drafts skipped, the
+// highest version wins, prereleases included).
 struct OtaCheck {
     bool configured = false; // otaRepo is set
-    bool reachable = false;  // version file downloaded and parsed
+    bool reachable = false;  // GitHub release list read and parsed
     bool newer = false;      // remote version > current version
     std::string remoteVersion;
-    std::string sha256;      // optional SHA-256 of the NRO release asset
+    std::string notes;          // release body (markdown text, shown as-is)
+    std::string downloadUrl;    // browser_download_url of the Alkuone.nro asset
+    std::string sha256;         // asset digest "sha256:<64 hex>" without prefix
+    long long size = 0;         // asset size in bytes
     std::string error;
 };
 
@@ -22,14 +27,14 @@ int compareVersions(const std::string& a, const std::string& b);
 // Current app version (compiled in).
 const std::string& currentVersion();
 
-// Fetch <otaRepo>/main/version:
-//   line 1: version (e.g. 0.1.0)
-//   line 2: SHA-256 of the Alkuone.nro release asset (optional)
+// Read the GitHub releases of <otaRepo> and pick the highest version.
 OtaCheck otaCheck(const Config& cfg);
 
-// Download the latest release asset Alkuone.nro, verify it, and replace the running NRO.
-// selfPath is the NRO currently running (sdmc:/.../Alkuone.nro).
-bool otaInstall(const Config& cfg, const std::string& expectedSha, const std::string& selfPath,
-                std::string& error, const std::function<void(double)>& progress = nullptr);
+// Download the release asset to <selfPath>.part, check its size, NRO header and
+// SHA-256, then replace selfPath atomically (old file kept as .bak). On any
+// failure the running NRO is left untouched and error says why.
+bool otaInstall(const std::string& downloadUrl, const std::string& expectedSha, long long expectedSize,
+                const std::string& selfPath, std::string& error,
+                const std::function<void(double)>& progress = nullptr);
 
 } // namespace alkuone

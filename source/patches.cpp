@@ -1,6 +1,7 @@
 #include "patches.hpp"
 
 #include "fsutil.hpp"
+#include "ota.hpp"
 #include "paths.hpp"
 
 #include <cstdio>
@@ -306,10 +307,86 @@ const std::vector<PatchVersion>& availablePatchVersions() {
     return versions;
 }
 
+std::string latestPatchVersion() {
+    const auto& versions = availablePatchVersions();
+    std::string latest;
+    for (const auto& v : versions) {
+        if (latest.empty() || compareVersions(v.version, latest) > 0) {
+            latest = v.version;
+        }
+    }
+    return latest;
+}
+
+std::string installedPatchVersion() {
+    const auto dirFiles = listDir(kFortnitePatchDir);
+    if (dirFiles.empty()) {
+        return "";
+    }
+    const auto romfsFiles = listDir(kRomfsFortniteDir);
+    if (dirFiles.size() == romfsFiles.size()) {
+        bool all = true;
+        for (const auto& f : romfsFiles) {
+            if (!fileExists(joinPath(kFortnitePatchDir, f))) {
+                all = false;
+                break;
+            }
+        }
+        if (all) {
+            return "all";
+        }
+    }
+    for (const auto& v : availablePatchVersions()) {
+        if (v.files.size() != dirFiles.size()) {
+            continue;
+        }
+        bool match = true;
+        for (const auto& f : v.files) {
+            if (!fileExists(joinPath(kFortnitePatchDir, f))) {
+                match = false;
+                break;
+            }
+        }
+        if (match) {
+            return v.version;
+        }
+    }
+    return "";
+}
+
+long long patchVersionSizeBytes(const std::string& version) {
+    const std::string v = trim(version);
+    if (!v.empty() && toLower(v) != "all") {
+        for (const auto& pv : availablePatchVersions()) {
+            if (pv.version == v) {
+                long long total = 0;
+                for (const auto& f : pv.files) {
+                    const long long sz = fileSize(joinPath(kRomfsFortniteDir, f));
+                    if (sz > 0) {
+                        total += sz;
+                    }
+                }
+                return total;
+            }
+        }
+        return 0;
+    }
+    long long total = 0;
+    for (const auto& name : listDir(kRomfsFortniteDir)) {
+        if (endsWith(toLower(name), ".ips")) {
+            const long long sz = fileSize(joinPath(kRomfsFortniteDir, name));
+            if (sz > 0) {
+                total += sz;
+            }
+        }
+    }
+    return total;
+}
+
 std::string selectedPatchLabel(const Config& cfg) {
     std::string v = trim(cfg.patchVersion);
     if (v.empty() || toLower(v) == "all") {
-        return "Toutes versions";
+        return "All versions";
     }
     return v;
 }

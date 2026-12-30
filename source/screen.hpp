@@ -38,7 +38,7 @@ class AlkuoneActivity : public aurore::Activity {
 
   private:
     static constexpr int kNavCount  = 7;
-    static constexpr int kPageCount = 14;
+    static constexpr int kPageCount = 16;
     enum Page {
         PAGE_PLAY = 0,
         PAGE_SERVERS,
@@ -54,6 +54,8 @@ class AlkuoneActivity : public aurore::Activity {
         PAGE_EPIC,
         PAGE_VERSIONS,
         PAGE_SEARCH,
+        PAGE_BACKEND_SETUP,
+        PAGE_WHATS_NEW,
     };
 
     aurore::Box* buildMainLayout();
@@ -76,6 +78,8 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Box* buildVersionsPage();
     void populateVersionsPage();
     aurore::Box* buildSearchPage();
+    aurore::Box* buildBackendSetupPage();
+    aurore::Box* buildWhatsNewPage();
 
     aurore::Box* makeServerCard(const BackendInfo& info, bool forBackendPage);
     aurore::Box* makeSlotCard(int index);
@@ -109,6 +113,11 @@ class AlkuoneActivity : public aurore::Activity {
     void refreshEpicPage();
     void refreshVersionsPage();
     void refreshSearchPage();
+    void refreshBackendSetupPage();
+    void startBackendSetupTest();
+    void useDetectedBackend();
+    bool setupTarget(std::string& host, int& port) const;
+    void openWhatsNew();
 
     // Quick search, quick menu (+) & controller navigation.
     void search();
@@ -129,7 +138,6 @@ class AlkuoneActivity : public aurore::Activity {
     void editCustomArgs();
     void editOtaRepo();
     void editLogFilter();
-    void toggleAutoUpdate();
     void syncInstalled();
     void saveConfig();
     void setPlayMode(const std::string& mode);
@@ -219,7 +227,6 @@ class AlkuoneActivity : public aurore::Activity {
     bool otaInstalling_ = false;
     int otaPercent_ = 0;
     bool otaInstalled_ = false;
-    bool otaAuto_ = false; // automatic startup update in progress
     std::string otaInstalledVersion_;
     bool installBusy_ = false;
     bool bootChecked_ = false;
@@ -391,6 +398,24 @@ class AlkuoneActivity : public aurore::Activity {
     vk::AuroraButton* epicLoginBtn_ = nullptr;
     vk::AuroraButton* epicLogoutBtn_ = nullptr;
 
+    // Backend setup page (3 steps, address, live test, one-press slot fill)
+    vk::StatusPill* setupStatusPill_ = nullptr;
+    aurore::Label* setupStatusLabel_ = nullptr;
+    aurore::Label* setupAddressLabel_ = nullptr;
+    aurore::Label* setupSwitchIpLabel_ = nullptr;
+    vk::AuroraButton* setupTestBtn_ = nullptr;
+    vk::AuroraButton* setupUseBtn_ = nullptr;
+    bool setupTestBusy_ = false;
+    bool setupOk_ = false;
+    bool setupAutoScanStarted_ = false;
+    int setupLatencyMs_ = 0;
+    std::string setupName_;
+    std::string setupStatusText_;
+    std::string setupTestedFor_;
+
+    // What's new page (notes of the installed version)
+    int whatsNewReturnPage_ = PAGE_INFO;
+
     // Version picker page
     aurore::Box* versionsList_ = nullptr;
     bool versionsBuilt_ = false;
@@ -402,6 +427,9 @@ class AlkuoneActivity : public aurore::Activity {
     vk::StatusPill* otaStatusPill_ = nullptr;
     aurore::Label* otaLatest_ = nullptr;
     aurore::Label* otaRepoLine_ = nullptr;
+    aurore::Box* otaNotesCard_ = nullptr;
+    aurore::Label* otaNotesTitle_ = nullptr;
+    aurore::Label* otaNotesLabel_ = nullptr;
     aurore::Box* otaProgressCard_ = nullptr;
     cadran::kit::Bar* otaBar_ = nullptr;
     aurore::Label* otaProgressLabel_ = nullptr;

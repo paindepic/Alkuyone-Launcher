@@ -1,6 +1,6 @@
 # Alkuone — plan (Nintendo Switch version of Reboot Launcher)
 
-Status: **v0.5.0 beta** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
+Status: **v0.5.1 beta** = Switch NRO (libnx + curl, Aurore / Cadran UI in the
 Graphite style: solid panels, shadows, Burbank titles, per-section colour
 accents, official Fortnite season key art per build cached on the SD card
 (`data/images`, none in the binary; small 320×180 images for lists, crisp
@@ -21,7 +21,16 @@ discovery, timeouts and API key auth for every backend request), local Shop
 (catalog, V-Bucks balance, purchase, locker refresh, clean empty state when the
 backend has no catalog), patch installation (Fortnite NSO, SSL CA bypass, NIFM,
 Atmosphère hosts, UECommandLine.txt), LAN detection of every backend and game
-server (any common port, e.g. 3551, 5595, 8080, 3000, 7777...), OTA.
+server (any common port, e.g. 3551, 5595, 8080, 3000, 7777...)), release-driven
+self-update (startup background check of the latest GitHub release, Update
+available dialog with release notes in clear text, download to `Alkuone.nro.part`,
+exact size + `NRO0` magic + SHA-256 check, atomic swap with `.bak` backup,
+success message and restart offer; a mismatch replaces nothing and says so),
+Backend setup page (3 steps, exact `PC-IP:port` address to use on the Switch plus
+the Switch local IP, live connection test, **Use this backend** fills the slot),
+What's new page (short notes of the installed version, from the + quick menu and
+Info), and the version list marking the installed version and the latest
+official build with the approximate build size of each patch set.
 The backend and the game server still run on the PC for now (relay
 `pc/reboot-lan-proxy.py` for port 443 -> backend port, e.g. `--backend-port 5595`).
 

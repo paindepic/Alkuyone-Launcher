@@ -38,6 +38,18 @@ bool isEpicMode(const Config& cfg);
 // FortPatcher-NX versions bundled in romfs (from romfs:/patches_versions.txt).
 const std::vector<PatchVersion>& availablePatchVersions();
 
+// Latest Fortnite version in the bundled version list (e.g. "40.40").
+std::string latestPatchVersion();
+
+// FortPatcher-NX patch version currently installed on the SD card: "all" when
+// every bundled IPS file is installed, a version string (e.g. "10.40"), or
+// empty when no patch set is installed.
+std::string installedPatchVersion();
+
+// Approximate size in bytes of the IPS files installed for a version ("all" or
+// empty = every bundled IPS file). Used for the size shown on the version list.
+long long patchVersionSizeBytes(const std::string& version);
+
 // "Toutes versions" when patchVersion is "all"/empty, else the version string.
 std::string selectedPatchLabel(const Config& cfg);
 

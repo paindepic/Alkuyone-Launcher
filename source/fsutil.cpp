@@ -59,6 +59,14 @@ bool dirExists(const std::string& path) {
     return stat(path.c_str(), &st) == 0 && S_ISDIR(st.st_mode);
 }
 
+long long fileSize(const std::string& path) {
+    struct stat st;
+    if (stat(path.c_str(), &st) != 0 || !S_ISREG(st.st_mode)) {
+        return -1;
+    }
+    return static_cast<long long>(st.st_size);
+}
+
 bool readFile(const std::string& path, std::string& out) {
     std::vector<unsigned char> bytes;
     if (!readFileBytes(path, bytes)) {

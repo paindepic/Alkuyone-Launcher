@@ -9,6 +9,9 @@ discovery on the Backend page, local game servers with Play target selection on 
 Servers page, and the unified MCP/API layer. Version 0.4.1 (v0.5.0 beta) dresses
 every build with official Fortnite season key art (SD-card cache, no image in the
 binary) and adds a shared-clock motion system with a Reduced motion setting.
+Version 0.5.1 (v0.5.1 beta) adds the Backend setup page, the What's new page,
+release notes in the update flow and installed / latest markers with the
+approximate build size in the version list.
 A solid, console-grade dark UI with the Fortnite identity (Burbank display face,
 gold PLAY button, emblem).
 
@@ -163,10 +166,19 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
    players, online pill, "Use for Play" target button and Fetch button.
 3. **Backend** (local account only) — scrolling column: active backend panel with
    HTTP / TLS 443 / MCP / XMPP pills, MCP status line (online, latency, version,
-   tool count and names), Test MCP button, Scan network + Install patches & proxy,
+   tool count and names), Test MCP button, Setup guide + Scan network + Install patches & proxy,
    progress panel, **Backend slots** header with Add slot and slot cards (name,
    Default/Active/API key/notes pills, health pill, version, latency, Use / Set
    default / Test / Remove), then detected backends.
+3c. **Backend setup** (local account only, not in the rail; B returns to Backend)
+   — three numbered step cards: 1 start the backend on the PC, 2 same Wi-Fi with
+   the exact address to use on the Switch (`PC-IP:port` in gold, plus this
+   Switch's local IP), 3 live connection test (status pill Online / Not reachable
+   / Testing..., latency, short reason) with **Test connection** and **Use this
+   backend** (fills and selects the backend slot in one press). Scans the network
+   by itself when no address is known; the test runs again each time the page
+   opens and whenever the address changes. Reachable from Backend > Setup guide,
+   the + quick menu, search and X on the page (Test connection).
 3b. **Shop** (local account only) — V-Bucks balance card with Refresh button and
    status line, locker count, scrolling item list: rarity tile, name, rarity kicker
    (OWNED marker), description, price, Owned/BUY button with confirmation dialog.
@@ -174,14 +186,19 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
 4. **Logs** — All / Launcher / Backend / Patches tabs, filter field, console
    panel.
 5. **Info** — emblem, wordmark, by static270, version, GPLv3 pill, short about
-   panel (plain text, no marketing copy).
+   panel (plain text, no marketing copy), bottom row with What's new and Back to
+   Play.
 6. **Settings** — 10 rows fitted for 720 px: Account type, Epic Games account,
    Fortnite version, Internal files, Install folder (opens Patches & proxy),
    Server address, Local profile, Password, Reduced motion (On/Off), OTA update.
 7. **Game options** — Fortnite version / patches, custom launch arguments, reset
    patches, back.
 8. **Patches & proxy** — five status rows with pills, install button, note.
-9. **OTA update** — version card, repository row, progress, update/restart.
+9. **OTA update** — version card, repository row, release notes panel (plain text
+   of the latest GitHub release), progress, Update / Restart / Check buttons. At
+   startup a background check proposes **Update available** with the notes;
+   Update verifies size, `NRO0` magic and SHA-256 before the atomic swap, then
+   offers a restart.
 10. **Profile** — avatar header, 23-avatar grid, lobby background thumbnail
     picker (selecting a lobby also changes the blurred backdrop).
 11. **Epic Games account** — status, account, hint, sign-in well with link, code
@@ -189,17 +206,27 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
     in/out, how-it-works panel.
 12. **Fortnite version** — scrolling season cards: "All versions (auto)" plus
     one card per season (31 cards, kicker + season title + version count over
-    the season key art), with the 123 version buttons grouped in rows of 7
-    (40 px) inside their season card. Selected version in gold; focus or hover
-    lifts the card and crossfades the page key art to that season.
+    the season key art), with the 123 version buttons grouped in rows of 6
+    (40 px, 136 px wide) inside their season card. Under each button a centred
+    12 px detail line shows the approximate build size (`~1.2 MB`) and the
+    `Installed` (teal) / `Latest` (gold) markers. The header line shows the
+    selected, installed and latest versions. Selected version in gold; focus or
+    hover lifts the card and crossfades the page key art to that season.
 13. **Search** (Y) — search field + filterable list of every page and key
     action (Switch account type, Scan the network, Test backend, Check for
-    updates); A opens the page or runs the action, X edits the search, B returns
-    to the previous page. Local-only entries are hidden in Epic mode.
+    updates). A opens the page or runs the action, X edits the search, B returns
+    to the previous page. Local-only entries (including Backend setup) are
+    hidden in Epic mode.
+14. **What's new** (not in the rail; B and Back return to the previous page) —
+    version header (icon tile, Alkuone version, "What changed in the installed
+    version", Installed pill) and one short row per note with a teal check tile.
+    Opened from the + quick menu, Info and search; notes live in
+    `source/whatsnew.cpp`.
 
 ## Controller shortcuts
 
-- A: select. B: back (Search returns to the page it was opened from).
+- A: select. B: back (Search and What's new return to the page they were
+  opened from; Backend setup returns to Backend).
 - L / R: previous / next sidebar section; hidden sections are skipped in Epic
   mode; focus lands on the page's main control (PLAY on Play, Scan, tab,
   Install, Check update...).
@@ -207,9 +234,10 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
   version, install, check update, name, Epic sign-in, edit search, refresh shop).
 - Y: quick search (Aurore keyboard, then results list).
 - + (START): quick menu sheet on every screen (`cu::pick_actions`): switch
-  account type, scan the network (local mode), check for updates, Settings,
-  Reduced motion (switch), Restart Alkuone, Quit Alkuone. B closes it. Aurore's
-  global quit action is disabled so + never quits by itself.
+  account type, scan the network and Backend setup (local mode), check for
+  updates, What's new, Settings, Reduced motion (switch), Restart Alkuone, Quit
+  Alkuone. B closes it. Aurore's global quit action is disabled so + never
+  quits by itself.
 - B always goes back (dialogs, quick menu and sheet close with B; Info has a
   focusable Back to Play button, and pages without an explicit landing target
   focus their first focusable row).
@@ -241,8 +269,11 @@ grey, uncommon teal, rare blue, epic violet, legendary amber, mythic gold.
 - `assets/keyart/*.jpg`, `assets/keyart/bg/*.jpg`, `assets/keyart/sources.json`:
   official key art masters and their Fandom sources, served to the console over
   GitHub raw but never packed into the NRO.
-- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its 14 pages,
+- `source/screen.hpp` / `screen.cpp`: `AlkuoneActivity` and its 16 pages,
   quick menu, busy watchdog and network guards.
+- `source/ota.hpp` / `ota.cpp`: GitHub release check and verified atomic NRO
+  install. `source/whatsnew.hpp` / `whatsnew.cpp`: notes of the installed
+  version shown on the What's new page.
 - `source/perf.hpp` / `perf.cpp`: `PERF` telemetry lines (startup, frames,
   memory) written to `alkuone.log`.
 - `resources/img/backdrops/*.jpg`: blurred lobby key art (7 selectable lobbies).

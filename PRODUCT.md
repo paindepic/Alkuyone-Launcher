@@ -8,8 +8,10 @@ account on a private Reboot server (FortPatcher-NX NSO patches switchable per
 version, SSL CA bypass, NIFM patch, Atmosphère hosts redirection, UE command
 line; backend slots with health, local game servers with Play target, unified
 MCP/API layer, local Shop with V-Bucks balance, purchase and locker). Everything
-works locally without any external service. OTA updates through GitHub. The
-interface is English-only.
+works locally without any external service. Self-update from the latest GitHub
+release (release notes, size and SHA-256 check, atomic NRO swap, restart
+offer), a 3-step Backend setup page (exact Switch address, live test, one-press
+slot fill) and a What's new page. The interface is English-only.
 
 **For whom.** Players with a Switch running Atmosphère (offline emuMMC
 preferred) and a PC that hosts the Reboot server. The console is plugged into
@@ -17,7 +19,7 @@ the TV or held in the hands; the controller is the only input, and the console
 is often used in the dark.
 
 **Surface.** "Operate" application in the Graphite style (pro Epic Games
-Launcher inspiration): rail with emblem + wordmark, profile, search and six
+Launcher inspiration): rail with emblem + wordmark, profile, search and seven
 sections on the left; opaque panels with drop shadows; Fortnite (Burbank) page
 titles, a section colour accent bar and a gold PLAY button. Each build carries
 its official Fortnite season key art (blurred, darkened, faded to black, season
@@ -26,16 +28,19 @@ part of the NRO — with a clean gradient fallback offline. Pages: Play (hero on
 the active season key art, account type switch, backend / Epic account,
 colour-coded status strip, recent activity), Servers and Backend (local account
 only; game servers and backend slots/MCP tools), Shop (local account only;
-catalog, V-Bucks, purchases, locker), Logs, Info, Settings (with Reduced
-motion), Game options, Patches & proxy, OTA update, Profile, Epic Games account
-(sign-in link, code and QR code), Fortnite version (season cards with key art
-and version chips), plus a quick-search page (Y) listing every page and key
-action, filtered in Epic mode. Motion stays light and optional: short page
+catalog, V-Bucks, purchases, locker), Backend setup (local account only; 3
+steps, exact Switch address, live test, Use this backend), Logs, Info, Settings
+(with Reduced motion), Game options, Patches & proxy, OTA update (release notes,
+Update available dialog, Restart), Profile, Epic Games account (sign-in link,
+code and QR code), Fortnite version (season cards with key art and version
+chips marked Installed / Latest with their approximate size), plus a
+quick-search page (Y) listing every page and key action, filtered in Epic mode,
+and a What's new page with the short notes of the installed version. Motion stays light and optional: short page
 slide/fade, card lift, busy pulse and spinner, reduced motion cuts all of it.
 X runs the page's context action, L/R move between sections (skipping hidden
 ones) and focus lands on the main control; B goes back; + opens a quick menu
-(account switch, network scan, updates, Settings, Reduced motion, restart,
-quit). Network failures show one short English sentence with a next step and
+(account switch, network scan, Backend setup, check for updates, What's new,
+Settings, Reduced motion, restart, quit). Network failures show one short English sentence with a next step and
 the launcher stays usable offline: local play works without Internet.
 
 **Product truth.** The only real actions: install/restore the patches, change

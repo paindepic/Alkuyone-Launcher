@@ -9,6 +9,8 @@ namespace alkuone {
 bool ensureDir(const std::string& path);
 
 bool fileExists(const std::string& path);
+// Size in bytes of a regular file, -1 when missing or unreadable.
+long long fileSize(const std::string& path);
 bool dirExists(const std::string& path);
 bool readFile(const std::string& path, std::string& out);
 bool readFileBytes(const std::string& path, std::vector<unsigned char>& out, size_t maxBytes = 0);

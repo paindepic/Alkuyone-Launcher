@@ -5,6 +5,7 @@
 #include "paths.hpp"
 #include "perf.hpp"
 #include "version.hpp"
+#include "whatsnew.hpp"
 
 #include <switch.h>
 
@@ -98,6 +99,75 @@ NVGcolor tintOf(unsigned int rgb) {
                   static_cast<unsigned char>(rgb & 0xFF));
 }
 
+// "850 KB" / "1.2 MB" for the approximate build size on the version list.
+std::string formatBytes(long long bytes) {
+    char buf[32];
+    if (bytes >= 1000000LL) {
+        std::snprintf(buf, sizeof(buf), "%.1f MB", static_cast<double>(bytes) / 1000000.0);
+    } else if (bytes >= 1000LL) {
+        std::snprintf(buf, sizeof(buf), "%lld KB", (bytes + 500LL) / 1000LL);
+    } else {
+        std::snprintf(buf, sizeof(buf), "%lld B", bytes);
+    }
+    return buf;
+}
+
+// IPv4 address of this Switch on the local network (empty when offline).
+std::string localSwitchIp() {
+    u32 addr = 0;
+    if (R_FAILED(nifmGetCurrentIpAddress(&addr)) || addr == 0) {
+        return "";
+    }
+    const unsigned char* b = reinterpret_cast<const unsigned char*>(&addr);
+    char buf[20];
+    std::snprintf(buf, sizeof(buf), "%u.%u.%u.%u", b[0], b[1], b[2], b[3]);
+    return buf;
+}
+
+// Player-facing release notes: drop markdown heading marks, keep the text
+// short (the dialog and the OTA page stay readable on a TV).
+std::string plainNotes(const std::string& markdown, size_t maxLines, size_t maxChars) {
+    std::string out;
+    size_t lines = 0;
+    size_t pos = 0;
+    while (pos <= markdown.size() && lines < maxLines) {
+        const size_t nl = markdown.find('\n', pos);
+        std::string line = trim(markdown.substr(pos, nl == std::string::npos ? std::string::npos : nl - pos));
+        pos = nl == std::string::npos ? markdown.size() + 1 : nl + 1;
+        while (!line.empty() && line[0] == '#') {
+            line.erase(0, 1);
+        }
+        line = trim(line);
+        if (line.rfind("- ", 0) == 0 || line.rfind("* ", 0) == 0) {
+            line = "- " + trim(line.substr(2));
+        }
+        std::string clean;
+        for (char c : line) {
+            if (c != '*' && c != '`') {
+                clean += c;
+            }
+        }
+        clean = trim(clean);
+        if (clean.empty()) {
+            continue;
+        }
+        if (!out.empty()) {
+            out += '\n';
+        }
+        out += clean;
+        ++lines;
+    }
+    if (maxChars > 0 && out.size() > maxChars) {
+        out.resize(maxChars);
+        const size_t sp = out.rfind(' ');
+        if (sp != std::string::npos && sp > maxChars / 2) {
+            out.resize(sp);
+        }
+        out += "...";
+    }
+    return out;
+}
+
 } // namespace
 
 NVGcolor AlkuoneActivity::sectionAccent(int page) const {
@@ -111,6 +181,7 @@ NVGcolor AlkuoneActivity::sectionAccent(int page) const {
         case PAGE_SERVERS:
             return vk::kTeal;
         case PAGE_BACKEND:
+        case PAGE_BACKEND_SETUP:
             return vk::kAccent;
         case PAGE_SHOP:
             return vk::kShop;
@@ -124,6 +195,7 @@ NVGcolor AlkuoneActivity::sectionAccent(int page) const {
         case PAGE_SETTINGS:
             return vk::kAmber;
         case PAGE_INFO:
+        case PAGE_WHATS_NEW:
         default:
             return vk::kViolet;
     }
@@ -171,6 +243,8 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
     pageTitles_[PAGE_EPIC]         = "EPIC GAMES ACCOUNT";
     pageTitles_[PAGE_VERSIONS]     = "FORTNITE VERSION";
     pageTitles_[PAGE_SEARCH]       = "SEARCH";
+    pageTitles_[PAGE_BACKEND_SETUP] = "BACKEND SETUP";
+    pageTitles_[PAGE_WHATS_NEW]    = "WHAT'S NEW";
 
     addLog(LogSource::LAUNCHER, "Building root shell");
     root_          = new vk::Shell();
@@ -197,6 +271,17 @@ AlkuoneActivity::AlkuoneActivity(std::string selfPath) : selfPath_(std::move(sel
         }
         if (page_ == PAGE_SEARCH) {
             showPage(searchReturnPage_);
+            return true;
+        }
+        if (page_ == PAGE_BACKEND_SETUP) {
+            showPage(PAGE_BACKEND);
+            focusLanding(PAGE_BACKEND);
+            return true;
+        }
+        if (page_ == PAGE_WHATS_NEW) {
+            const int back = whatsNewReturnPage_ == PAGE_WHATS_NEW ? PAGE_INFO : whatsNewReturnPage_;
+            showPage(back);
+            focusLanding(back);
             return true;
         }
         if (page_ == PAGE_VERSIONS) {
@@ -647,6 +732,8 @@ a::Box* AlkuoneActivity::buildContent() {
     pageBox_[PAGE_VERSIONS]     = buildVersionsPage();
     addLog(LogSource::LAUNCHER, "buildContent: Search page");
     pageBox_[PAGE_SEARCH]       = buildSearchPage();
+    pageBox_[PAGE_BACKEND_SETUP] = buildBackendSetupPage();
+    pageBox_[PAGE_WHATS_NEW]    = buildWhatsNewPage();
     addLog(LogSource::LAUNCHER, "buildContent: all pages built");
     for (int i = 0; i < kPageCount; ++i) {
         pageBox_[i]->setGrow(1.0f);
@@ -1150,6 +1237,15 @@ a::Box* AlkuoneActivity::buildBackendPage() {
     });
     bar->addView(backendScanBtn_);
 
+    auto* setupGuideBtn = new vk::AuroraButton("Setup guide", false, "list", 46.0f);
+    setupGuideBtn->setWidth(178.0f);
+    setupGuideBtn->registerClickAction([this](a::View*) {
+        showPage(PAGE_BACKEND_SETUP);
+        focusLanding(PAGE_BACKEND_SETUP);
+        return true;
+    });
+    bar->addView(setupGuideBtn);
+
     auto* proxyPatchBtn = new vk::AuroraButton("Install patches & proxy", false, "shield", 46.0f);
     proxyPatchBtn->setGrow(1.0f);
     proxyPatchBtn->registerClickAction([this](a::View*) {
@@ -1370,13 +1466,24 @@ a::Box* AlkuoneActivity::buildInfoPage() {
     page->addView(body);
 
     page->addView(growSpacer());
+    auto* infoRow = new a::Box(a::Axis::ROW);
+    infoRow->setGap(10.0f);
+    auto* whatsNewBtn = new vk::AuroraButton("What's new", false, "sparkle", 44.0f);
+    whatsNewBtn->setWidth(184.0f);
+    whatsNewBtn->registerClickAction([this](a::View*) {
+        openWhatsNew();
+        return true;
+    });
+    infoRow->addView(whatsNewBtn);
+    infoRow->addView(growSpacer());
     auto* backBtn = new vk::AuroraButton("Back to Play", false, "chevron-left", 44.0f);
     backBtn->setWidth(184.0f);
     backBtn->registerClickAction([this](a::View*) {
         showPage(PAGE_PLAY);
         return true;
     });
-    page->addView(backBtn);
+    infoRow->addView(backBtn);
+    page->addView(infoRow);
     return page;
 }
 
@@ -1554,6 +1661,23 @@ a::Box* AlkuoneActivity::buildOtaPage() {
     });
     page->addView(repoRow);
 
+    // Release notes of the latest release read from GitHub (shown in clear text).
+    otaNotesCard_ = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+    otaNotesCard_->setAlignItems(a::AlignItems::STRETCH);
+    otaNotesCard_->setPadding(14.0f, 20.0f, 14.0f, 20.0f);
+    otaNotesCard_->setGap(8.0f);
+    otaNotesCard_->setMarginTop(12.0f);
+    otaNotesTitle_ = vk::makeKicker("RELEASE NOTES", vk::kIris);
+    otaNotesCard_->addView(otaNotesTitle_);
+    auto* notesScroll = new a::ScrollingFrame();
+    notesScroll->setHeight(150.0f);
+    otaNotesLabel_ = vk::makeLabel("", 13.0f, vk::kInkSoft);
+    otaNotesLabel_->setLineHeight(1.35f);
+    notesScroll->setContentView(otaNotesLabel_);
+    otaNotesCard_->addView(notesScroll);
+    otaNotesCard_->setVisibility(a::Visibility::GONE);
+    page->addView(otaNotesCard_);
+
     otaProgressCard_ = new vk::Panel(10.0f, false, a::Axis::COLUMN);
     otaProgressCard_->setAlignItems(a::AlignItems::STRETCH);
     otaProgressCard_->setPadding(14.0f, 20.0f, 14.0f, 20.0f);
@@ -1569,7 +1693,7 @@ a::Box* AlkuoneActivity::buildOtaPage() {
 
     page->addView(growSpacer());
 
-    otaInstallBtn_ = new vk::AuroraButton("INSTALL UPDATE", true, "download", 54.0f);
+    otaInstallBtn_ = new vk::AuroraButton("UPDATE", true, "download", 54.0f);
     otaInstallBtn_->registerClickAction([this](a::View*) {
         startOtaInstall();
         return true;
@@ -1593,6 +1717,138 @@ a::Box* AlkuoneActivity::buildOtaPage() {
     });
     otaCheckBtn_->setMarginTop(10.0f);
     page->addView(otaCheckBtn_);
+    return page;
+}
+
+// ---------------------------------------------------------------------------
+// Backend setup (local account): 3 steps, exact address, live test, 1-press fill
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildBackendSetupPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    auto* body = new a::Box(a::Axis::COLUMN);
+    body->setGap(10.0f);
+    body->addView(vk::makeLabel("Three steps to start the backend and connect the Switch.", 13.0f, vk::kInkSoft));
+
+    auto makeStep = [](const char* num, const char* icon, NVGcolor accent, const char* title) {
+        auto* card = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+        card->setAlignItems(a::AlignItems::STRETCH);
+        card->setPadding(12.0f, 18.0f, 12.0f, 18.0f);
+        card->setGap(6.0f);
+        auto* row = new a::Box(a::Axis::ROW);
+        row->setAlignItems(a::AlignItems::CENTER);
+        row->setGap(12.0f);
+        row->addView(vk::makeIconTile(icon, accent, 34.0f));
+        row->addView(vk::makeTitle(std::string(num) + " · " + title, 17.0f, vk::kInk));
+        card->addView(row);
+        return card;
+    };
+
+    // Step 1: start the backend on the PC.
+    auto* step1 = makeStep("1", "server", vk::kAccent, "Start the backend on your PC");
+    step1->addView(vk::makeLabel("Run your backend server and its reboot proxy, then accept the firewall prompt.",
+                                 13.0f, vk::kInkSoft));
+    body->addView(step1);
+
+    // Step 2: same Wi-Fi and the exact address to type on the Switch.
+    auto* step2 = makeStep("2", "globe", vk::kTeal, "Connect the Switch to the same Wi-Fi");
+    step2->addView(vk::makeLabel("Use this address on the Switch:", 12.5f, vk::kInkMuted, true));
+    setupAddressLabel_ = vk::makeTitle("...", 24.0f, vk::kGold);
+    step2->addView(setupAddressLabel_);
+    setupSwitchIpLabel_ = vk::makeLabel("", 12.5f, vk::kInkMuted, true);
+    step2->addView(setupSwitchIpLabel_);
+    body->addView(step2);
+
+    // Step 3: live test, then fill the slot in one press.
+    auto* step3 = makeStep("3", "check", vk::kGold, "Test, then use this backend");
+    auto* statusRow = new a::Box(a::Axis::ROW);
+    statusRow->setAlignItems(a::AlignItems::CENTER);
+    statusRow->setGap(10.0f);
+    setupStatusPill_ = new vk::StatusPill("Not tested", vk::kInkMuted);
+    statusRow->addView(setupStatusPill_);
+    setupStatusLabel_ = vk::makeLabel("", 12.5f, vk::kInkSoft);
+    setupStatusLabel_->setGrow(1.0f);
+    statusRow->addView(setupStatusLabel_);
+    step3->addView(statusRow);
+    auto* btnRow = new a::Box(a::Axis::ROW);
+    btnRow->setGap(10.0f);
+    btnRow->setMarginTop(4.0f);
+    setupTestBtn_ = new vk::AuroraButton("Test connection", false, "bolt", 46.0f);
+    setupTestBtn_->setGrow(1.0f);
+    setupTestBtn_->registerClickAction([this](a::View*) {
+        startBackendSetupTest();
+        return true;
+    });
+    btnRow->addView(setupTestBtn_);
+    setupUseBtn_ = new vk::AuroraButton("Use this backend", true, "check", 46.0f);
+    setupUseBtn_->setGrow(1.0f);
+    setupUseBtn_->registerClickAction([this](a::View*) {
+        useDetectedBackend();
+        return true;
+    });
+    btnRow->addView(setupUseBtn_);
+    step3->addView(btnRow);
+    body->addView(step3);
+
+    scroll->setContentView(body);
+    page->addView(scroll);
+    return page;
+}
+
+// ---------------------------------------------------------------------------
+// What's new: short notes of the installed version
+// ---------------------------------------------------------------------------
+
+a::Box* AlkuoneActivity::buildWhatsNewPage() {
+    auto* page = new a::Box(a::Axis::COLUMN);
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
+    auto* body = new a::Box(a::Axis::COLUMN);
+    body->setGap(8.0f);
+
+    auto* head = new vk::Panel(12.0f, false, a::Axis::ROW);
+    head->setAlignItems(a::AlignItems::CENTER);
+    head->setPadding(14.0f, 18.0f, 14.0f, 18.0f);
+    head->setGap(14.0f);
+    head->addView(vk::makeIconTile("sparkle", vk::kViolet, 40.0f));
+    auto* titles = new a::Box(a::Axis::COLUMN);
+    titles->setGrow(1.0f);
+    titles->setGap(2.0f);
+    titles->addView(vk::makeTitle(std::string("Alkuone ") + kAppVersion, 22.0f, vk::kInk));
+    titles->addView(vk::makeLabel("What changed in the installed version", 12.5f, vk::kInkSoft, true));
+    head->addView(titles);
+    head->addView(new vk::StatusPill("Installed", vk::kTeal));
+    body->addView(head);
+
+    for (const auto& note : whatsnew::currentNotes()) {
+        auto* row = new vk::Panel(8.0f, false, a::Axis::ROW);
+        row->setAlignItems(a::AlignItems::CENTER);
+        row->setPadding(10.0f, 14.0f, 10.0f, 14.0f);
+        row->setGap(12.0f);
+        row->addView(vk::makeIconTile("check", vk::kTeal, 28.0f));
+        auto* label = vk::makeLabel(note, 13.5f, vk::kInkSoft);
+        label->setGrow(1.0f);
+        label->setLineHeight(1.35f);
+        row->addView(label);
+        body->addView(row);
+    }
+    scroll->setContentView(body);
+    page->addView(scroll);
+
+    auto* foot = new a::Box(a::Axis::ROW);
+    foot->setMarginTop(10.0f);
+    auto* backBtn = new vk::AuroraButton("Back", false, "chevron-left", 44.0f);
+    backBtn->setWidth(150.0f);
+    backBtn->registerClickAction([this](a::View*) {
+        const int back = whatsNewReturnPage_ == PAGE_WHATS_NEW ? PAGE_INFO : whatsNewReturnPage_;
+        showPage(back);
+        focusLanding(back);
+        return true;
+    });
+    foot->addView(backBtn);
+    page->addView(foot);
     return page;
 }
 
@@ -1873,7 +2129,13 @@ void AlkuoneActivity::populateVersionsPage() {
     }
     versionsBuilt_ = true;
     versionButtons_.clear();
-    auto addVersionBtn = [this](a::Box* target, const std::string& label, const std::string& value, float width) {
+    const std::string installedVer = installedPatchVersion();
+    const std::string latestVer = latestPatchVersion();
+    auto addVersionBtn = [this, installedVer, latestVer](a::Box* target, const std::string& label,
+                                                         const std::string& value, float width) {
+        auto* col = new a::Box(a::Axis::COLUMN);
+        col->setWidth(width);
+        col->setGap(3.0f);
         auto* btn = new vk::AuroraButton(label, false, nullptr, 40.0f);
         btn->setWidth(width);
         btn->registerClickAction([this, value](a::View*) {
@@ -1883,7 +2145,25 @@ void AlkuoneActivity::populateVersionsPage() {
             saveConfig();
             return true;
         });
-        target->addView(btn);
+        col->addView(btn);
+        // Installed / latest markers and approximate build size under the button.
+        const bool installed = !installedVer.empty() && installedVer == value;
+        const bool latest = value != "all" && latestVer == value;
+        const long long size = patchVersionSizeBytes(value);
+        std::string detail;
+        if (installed && latest) {
+            detail = "Installed · Latest";
+        } else if (installed) {
+            detail = "Installed";
+        } else if (latest) {
+            detail = "Latest";
+        }
+        detail += (detail.empty() ? "~" : "\n~") + (size > 0 ? formatBytes(size) : std::string("size n/a"));
+        auto* info = vk::makeLabel(detail, 12.0f, installed ? vk::kTeal : (latest ? vk::kGold : vk::kInkMuted));
+        info->setHorizontalAlign(a::HorizontalAlign::CENTER);
+        info->setLineHeight(1.2f);
+        col->addView(info);
+        target->addView(col);
         versionButtons_.emplace_back(value, btn);
     };
     auto makeCard = [](int artIdx) {
@@ -1927,8 +2207,8 @@ void AlkuoneActivity::populateVersionsPage() {
 
     // One key art card per season present in the version list.
     const auto& versions = availablePatchVersions();
-    const int perRow = 7;
-    const float btnW = 116.0f;
+    const int perRow = 6;
+    const float btnW = 136.0f;
     int seasonCards = 0;
     for (int artIdx = 0; artIdx < artworkCount(); ++artIdx) {
         const ArtworkSeason& art = artworkAt(artIdx);
@@ -2018,6 +2298,8 @@ void AlkuoneActivity::refreshSearchPage() {
           "servers lan local matchmaking scan", PAGE_SERVERS, 0, true },
         { "Backend", "Saved slots, health and MCP tool discovery", "globe",
           "backend scan network xmpp mcp port test connection local slots api key", PAGE_BACKEND, 0, true },
+        { "Backend setup", "3 steps to start the backend and connect the Switch", "server",
+          "backend setup guide help start steps connect address ip port", PAGE_BACKEND_SETUP, 0, true },
         { "Shop", "Local catalog, V-Bucks balance and purchases", "tag",
           "shop store catalog items vbucks buy purchase locker rotation", PAGE_SHOP, 0, true },
         { "Logs", "Launcher, backend and patch log", "code",
@@ -2038,6 +2320,8 @@ void AlkuoneActivity::refreshSearchPage() {
           "version fortnite patches fortpatcher select", PAGE_VERSIONS, 0, false },
         { "Info", "About Alkuone and credits", "info",
           "info about credits version license static270", PAGE_INFO, 0, false },
+        { "What's new", "What changed in the installed version", "sparkle",
+          "whats new changelog release notes version update", PAGE_WHATS_NEW, 0, false },
         { "Switch account type", "Epic Games account or local account", "restore",
           "switch account type change epic official local", -1, 1, false },
         { "Scan the network", "Find local backends and game servers", "search",
@@ -2101,6 +2385,10 @@ void AlkuoneActivity::refreshSearchPage() {
             if (page < 0 || page == PAGE_SEARCH) {
                 return true;
             }
+            if (page == PAGE_WHATS_NEW) {
+                openWhatsNew();
+                return true;
+            }
             showPage(page);
             focusLanding(page);
             return true;
@@ -2160,12 +2448,14 @@ int AlkuoneActivity::navIndexForPage(int page) const {
         case PAGE_SERVERS:
             return 1;
         case PAGE_BACKEND:
+        case PAGE_BACKEND_SETUP:
             return 2;
         case PAGE_SHOP:
             return 3;
         case PAGE_LOGS:
             return 4;
         case PAGE_INFO:
+        case PAGE_WHATS_NEW:
             return 5;
         case PAGE_SETTINGS:
         case PAGE_PATCHES:
@@ -2178,7 +2468,7 @@ int AlkuoneActivity::navIndexForPage(int page) const {
 }
 
 bool AlkuoneActivity::isLocalOnlyPage(int page) const {
-    return page == PAGE_SERVERS || page == PAGE_BACKEND || page == PAGE_SHOP;
+    return page == PAGE_SERVERS || page == PAGE_BACKEND || page == PAGE_SHOP || page == PAGE_BACKEND_SETUP;
 }
 
 void AlkuoneActivity::updateNavVisibility() {
@@ -2292,6 +2582,11 @@ void AlkuoneActivity::refreshActivePage() {
         case PAGE_SEARCH:
             refreshSearchPage();
             break;
+        case PAGE_BACKEND_SETUP:
+            setupTestedFor_.clear(); // live test runs again each time the page opens
+            setupOk_ = false;
+            refreshBackendSetupPage();
+            break;
         default:
             break;
     }
@@ -2321,6 +2616,7 @@ void AlkuoneActivity::refreshAll() {
     refreshProfilePage();
     refreshEpicPage();
     refreshVersionsPage();
+    refreshBackendSetupPage();
     updateKeyartScene();
 }
 
@@ -3472,8 +3768,11 @@ void AlkuoneActivity::refreshVersionsPage() {
         populateVersionsPage();
     }
     if (versionsCurrent_ != nullptr) {
-        versionsCurrent_->setText("Active version: " + selectedPatchLabel(config_) + " · " +
-                                  std::to_string(availablePatchVersions().size()) + " FortPatcher-NX versions");
+        const std::string installed = installedPatchVersion();
+        const std::string installedLabel = installed.empty() ? std::string("none")
+                                                            : (installed == "all" ? std::string("All versions") : installed);
+        versionsCurrent_->setText("Selected: " + selectedPatchLabel(config_) + " · Installed: " + installedLabel +
+                                  " · Latest: " + latestPatchVersion());
     }
     const std::string current = toLower(trim(config_.patchVersion)).empty() ? std::string("all")
                                                                             : toLower(trim(config_.patchVersion));
@@ -3550,6 +3849,18 @@ void AlkuoneActivity::refreshOtaPage() {
         }
     }
 
+    if (otaNotesCard_ != nullptr) {
+        const bool showNotes = otaChecked_ && ota_.reachable && !trim(ota_.notes).empty();
+        otaNotesCard_->setVisibility(showNotes ? a::Visibility::VISIBLE : a::Visibility::GONE);
+        if (showNotes) {
+            if (otaNotesTitle_ != nullptr) {
+                otaNotesTitle_->setText("RELEASE NOTES · v" + ota_.remoteVersion);
+            }
+            if (otaNotesLabel_ != nullptr) {
+                otaNotesLabel_->setText(plainNotes(ota_.notes, 60, 2400));
+            }
+        }
+    }
     if (otaCheckBtn_ != nullptr) {
         const bool showCheck = !otaBusy_ && !otaInstalled_;
         otaCheckBtn_->setVisibility(showCheck ? a::Visibility::VISIBLE : a::Visibility::GONE);
@@ -3559,12 +3870,201 @@ void AlkuoneActivity::refreshOtaPage() {
         const bool showInstall = !otaBusy_ && !otaInstalled_ && otaChecked_ && configured && ota_.reachable && ota_.newer;
         otaInstallBtn_->setVisibility(showInstall ? a::Visibility::VISIBLE : a::Visibility::GONE);
         if (ota_.newer) {
-            otaInstallBtn_->setText("Install Alkuone " + ota_.remoteVersion);
+            const bool verifiable = !ota_.downloadUrl.empty() && !ota_.sha256.empty() && ota_.size > 0;
+            otaInstallBtn_->setText(verifiable ? ("Update to " + ota_.remoteVersion) : "Release asset not verifiable");
         }
     }
     if (otaRestartBtn_ != nullptr) {
         otaRestartBtn_->setVisibility(otaInstalled_ ? a::Visibility::VISIBLE : a::Visibility::GONE);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Backend setup (local account)
+// ---------------------------------------------------------------------------
+
+bool AlkuoneActivity::setupTarget(std::string& host, int& port) const {
+    host.clear();
+    port = config_.backendPort > 0 ? config_.backendPort : 3551;
+    if (isValidIPv4(config_.serverIp) && config_.serverIp != "127.0.0.1") {
+        host = config_.serverIp;
+        return true;
+    }
+    if (!backends_.empty() && !backends_.front().ip.empty()) {
+        host = backends_.front().ip;
+        if (backends_.front().httpPort > 0) {
+            port = backends_.front().httpPort;
+        }
+        return true;
+    }
+    return false;
+}
+
+void AlkuoneActivity::refreshBackendSetupPage() {
+    if (page_ != PAGE_BACKEND_SETUP) {
+        return;
+    }
+    const bool online = netConnected();
+    const std::string switchIp = localSwitchIp();
+    std::string host;
+    int port = 3551;
+    const bool have = setupTarget(host, port);
+    const std::string addr = have ? host + ":" + std::to_string(port) : "";
+
+    if (setupAddressLabel_ != nullptr) {
+        if (have) {
+            setupAddressLabel_->setText(addr);
+        } else if (!online) {
+            setupAddressLabel_->setText("No Wi-Fi on the Switch");
+        } else if (scanBusy_) {
+            setupAddressLabel_->setText("Searching the local network...");
+        } else {
+            setupAddressLabel_->setText("Press Test connection to search");
+        }
+    }
+    if (setupSwitchIpLabel_ != nullptr) {
+        setupSwitchIpLabel_->setText("This Switch: " + (switchIp.empty() ? std::string("not connected") : switchIp));
+    }
+    if (setupTestBtn_ != nullptr) {
+        setupTestBtn_->setText(setupTestBusy_ ? "Testing..." : "Test connection");
+    }
+    if (setupStatusPill_ != nullptr && setupStatusLabel_ != nullptr) {
+        if (setupTestBusy_) {
+            setupStatusPill_->set("Testing...", vk::kIce);
+            setupStatusLabel_->setText("Checking " + addr + " ...");
+        } else if (!online) {
+            setupStatusPill_->set("Offline", vk::kAmber);
+            setupStatusLabel_->setText("Connect the Switch to Wi-Fi, then test again.");
+        } else if (!have) {
+            setupStatusPill_->set("Not tested", vk::kInkMuted);
+            setupStatusLabel_->setText(scanBusy_ ? "Scanning the local network for a backend..."
+                                                 : "Start the backend on your PC, then press Test connection.");
+        } else if (!setupTestedFor_.empty() && setupTestedFor_ == addr) {
+            if (setupOk_) {
+                setupStatusPill_->set("Online", vk::kTeal);
+                setupStatusLabel_->setText((setupName_.empty() ? std::string("Backend") : setupName_) +
+                                           " answers in " + std::to_string(setupLatencyMs_) + " ms");
+            } else {
+                setupStatusPill_->set("Not reachable", vk::kCoral);
+                setupStatusLabel_->setText(setupStatusText_.empty() ? ("No answer from " + addr) : setupStatusText_);
+            }
+        } else {
+            setupStatusPill_->set("Ready", vk::kIce);
+            setupStatusLabel_->setText("Press Test connection.");
+        }
+    }
+
+    // Scan automatically when no address is known yet.
+    if (online && !have && !scanBusy_ && !scanDone_) {
+        startScanBackends();
+        return;
+    }
+    // Live test: runs by itself as soon as an address is available.
+    if (online && have && !setupTestBusy_ && setupTestedFor_ != addr) {
+        startBackendSetupTest();
+    }
+}
+
+void AlkuoneActivity::startBackendSetupTest() {
+    if (setupTestBusy_) {
+        return;
+    }
+    if (!netConnected()) {
+        refreshBackendSetupPage();
+        return;
+    }
+    std::string host;
+    int port = 3551;
+    if (!setupTarget(host, port)) {
+        if (!scanBusy_) {
+            startScanBackends();
+        }
+        refreshBackendSetupPage();
+        return;
+    }
+    setupTestBusy_ = true;
+    setupTestedFor_ = host + ":" + std::to_string(port);
+    setupOk_ = false;
+    refreshBackendSetupPage();
+
+    McpEndpoint ep;
+    ep.host = host;
+    ep.port = port;
+    ep.apiKey = config_.apiKey;
+    auto alive = root_->aliveToken();
+    a::async([this, alive, ep]() {
+        SlotHealth h = mcpProbe(ep, 3);
+        a::sync([this, alive, h, ep]() {
+            if (alive.expired()) {
+                return;
+            }
+            setupTestBusy_ = false;
+            setupOk_ = h.online;
+            setupLatencyMs_ = h.latencyMs;
+            setupName_ = (h.online && !h.version.empty()) ? ("Backend v" + h.version) : std::string();
+            setupStatusText_ = h.online ? std::string() : (h.error.empty() ? std::string("No answer from the backend") : h.error);
+            addLog(LogSource::BACKEND, "Setup test " + ep.host + ":" + std::to_string(ep.port) + ": " +
+                                           (h.online ? ("online (" + std::to_string(h.latencyMs) + " ms)")
+                                                     : ("failed (" + setupStatusText_ + ")")));
+            if (h.online) {
+                mcpBusy_ = false;
+                mcpOnline_ = true;
+                mcpLatencyMs_ = h.latencyMs;
+                mcpVersion_ = h.version;
+                mcpToolsCount_ = h.toolsCount;
+                mcpToolsSummary_ = h.toolsSummary;
+                mcpError_.clear();
+            }
+            refreshBackendSetupPage();
+        });
+    });
+}
+
+void AlkuoneActivity::useDetectedBackend() {
+    if (isEpicMode(config_)) {
+        return;
+    }
+    std::string host;
+    int port = 3551;
+    if (!setupTarget(host, port)) {
+        if (!netConnected()) {
+            cu::error("No connection", "Connect the Switch to Wi-Fi, then test again.");
+        } else if (!scanBusy_) {
+            startScanBackends();
+            cu::notify("Scanning the local network...", cu::Toast::Info);
+        }
+        return;
+    }
+
+    // Prefer the configured address when the scan found it, otherwise the best match.
+    BackendInfo chosen;
+    bool fromScan = false;
+    for (const auto& b : backends_) {
+        if (b.ip == host && b.httpPort == port) {
+            chosen = b;
+            fromScan = true;
+            break;
+        }
+    }
+    if (!fromScan) {
+        if (!backends_.empty() && !(isValidIPv4(config_.serverIp) && config_.serverIp != "127.0.0.1")) {
+            chosen = backends_.front();
+        } else {
+            chosen.ip = host;
+            chosen.name = !setupName_.empty() ? setupName_ : (config_.backendName.empty() ? host : config_.backendName);
+            chosen.httpPort = port;
+            chosen.wsPort = config_.wsPort > 0 ? config_.wsPort : 80;
+            chosen.hasHttp = true;
+            chosen.hasMcp = setupOk_;
+            chosen.statusText = setupOk_ ? "Online" : "Selected";
+            chosen.detail = host + ":" + std::to_string(port) + " · backend setup";
+        }
+    }
+    setupTestedFor_.clear();
+    setupOk_ = false;
+    selectBackend(chosen);
+    refreshBackendSetupPage();
+    focusLanding(PAGE_BACKEND_SETUP);
 }
 
 // ---------------------------------------------------------------------------
@@ -3743,11 +4243,6 @@ void AlkuoneActivity::editLogFilter() {
     });
 }
 
-void AlkuoneActivity::toggleAutoUpdate() {
-    config_.autoUpdateCheck = !config_.autoUpdateCheck;
-    saveConfig();
-}
-
 void AlkuoneActivity::search() {
     openQuickSearch();
 }
@@ -3796,6 +4291,12 @@ void AlkuoneActivity::openQuickMenu() {
                                      focusLanding(PAGE_BACKEND);
                                  },
                                  "server", "Backends & servers", "ACCOUNT");
+            choices.emplace_back("Backend setup",
+                                 [this]() {
+                                     showPage(PAGE_BACKEND_SETUP);
+                                     focusLanding(PAGE_BACKEND_SETUP);
+                                 },
+                                 "list", "3 steps to connect", "ACCOUNT");
         }
         choices.emplace_back("Check for updates",
                              [this]() {
@@ -3804,6 +4305,8 @@ void AlkuoneActivity::openQuickMenu() {
                                  focusLanding(PAGE_OTA);
                              },
                              "download", "", "SYSTEM");
+        choices.emplace_back("What's new", [this]() { openWhatsNew(); }, "sparkle", std::string("v") + kAppVersion,
+                             "SYSTEM");
         choices.emplace_back("Settings",
                              [this]() {
                                  showPage(PAGE_SETTINGS);
@@ -3824,6 +4327,14 @@ void AlkuoneActivity::openQuickMenu() {
     choices.emplace_back("Quit Alkuone", []() { a::Application::quit(); }, "stop", "", "SYSTEM",
                          cu::Choice::Tone::DANGER);
     cu::pick_actions("Quick menu", choices, std::string("Alkuone v") + kAppVersion + " · " + account);
+}
+
+void AlkuoneActivity::openWhatsNew() {
+    if (page_ != PAGE_WHATS_NEW) {
+        whatsNewReturnPage_ = page_;
+    }
+    showPage(PAGE_WHATS_NEW);
+    focusLanding(PAGE_WHATS_NEW);
 }
 
 void AlkuoneActivity::runQuickAction(int action) {
@@ -3867,6 +4378,9 @@ void AlkuoneActivity::contextAction() {
         case PAGE_SERVERS:
         case PAGE_BACKEND:
             startScanBackends();
+            break;
+        case PAGE_BACKEND_SETUP:
+            startBackendSetupTest();
             break;
         case PAGE_SHOP:
             startShopRefresh(true);
@@ -3944,6 +4458,9 @@ void AlkuoneActivity::focusLanding(int page) {
             break;
         case PAGE_BACKEND:
             target = backendScanBtn_;
+            break;
+        case PAGE_BACKEND_SETUP:
+            target = setupTestBtn_;
             break;
         case PAGE_SHOP:
             target = shopRefreshBtn_;
@@ -4033,6 +4550,12 @@ void AlkuoneActivity::updateHints() {
             break;
         case PAGE_SEARCH:
             hint = "A: open · X: edit · B: back";
+            break;
+        case PAGE_BACKEND_SETUP:
+            hint = "X: test · B: back";
+            break;
+        case PAGE_WHATS_NEW:
+            hint = "B: back";
             break;
         default:
             break;
@@ -5207,27 +5730,32 @@ void AlkuoneActivity::startOtaCheck(bool manual) {
             otaChecked_   = true;
             otaBusy_      = false;
             otaInstalled_ = false;
-            addLog(LogSource::LAUNCHER, res.reachable ? ("OTA: latest version " + res.remoteVersion) : ("OTA error: " + res.error));
+            addLog(LogSource::LAUNCHER, res.reachable ? ("OTA: latest release " + res.remoteVersion) : ("OTA error: " + res.error));
             refreshOtaPage();
-            if (!manual) {
-                if (res.configured && res.reachable && res.newer) {
-                    addLog(LogSource::LAUNCHER, "OTA: update " + res.remoteVersion +
-                                                    " available, installing automatically");
-                    cu::notify("New update " + res.remoteVersion + " available. Installing...",
-                               cu::Toast::Info);
-                    otaAuto_ = true;
-                    startOtaInstall();
+            if (!res.reachable) {
+                if (manual) {
+                    cu::error("Update check failed", res.error + "\nCheck the connection, then try again.");
                 }
                 return;
             }
-            if (!res.configured) {
-                cu::error("OTA update", "No OTA repository configured.");
-            } else if (!res.reachable) {
-                cu::error("Update check failed", res.error + "\nCheck the connection, then try again.");
-            } else if (res.newer) {
-                cu::notify("Alkuone " + res.remoteVersion + " is available", cu::Toast::Info);
-            } else {
-                cu::notify("Alkuone is up to date", cu::Toast::Done);
+            if (res.newer) {
+                addLog(LogSource::LAUNCHER, "OTA: update " + res.remoteVersion + " available");
+                if (!manual && !config_.profileCreated) {
+                    return; // no update prompt over the first-run screen
+                }
+                const std::string notes = trim(res.notes).empty() ? std::string("No release notes.")
+                                                                 : plainNotes(res.notes, 9, 520);
+                cu::confirm("Update available: Alkuone " + res.remoteVersion + "\n\n" + notes +
+                                "\n\nInstall now?",
+                            "Update", [this, alive]() {
+                                if (alive.expired()) {
+                                    return;
+                                }
+                                showPage(PAGE_OTA);
+                                startOtaInstall();
+                            });
+            } else if (manual) {
+                cu::notify(std::string("Alkuone is up to date · v") + kAppVersion, cu::Toast::Done);
             }
         });
     });
@@ -5241,23 +5769,28 @@ void AlkuoneActivity::startOtaInstall() {
         cu::error("No connection", "Connect the Switch to Wi-Fi, then install the update again.");
         return;
     }
+    if (ota_.downloadUrl.empty() || ota_.sha256.empty() || ota_.size <= 0) {
+        cu::error("Update unavailable",
+                  "This release has no verifiable Alkuone.nro (size or SHA-256 missing). Nothing was downloaded.");
+        return;
+    }
     otaBusy_       = true;
     otaInstalling_ = true;
     otaInstalled_  = false;
     otaPercent_    = 0;
-    const bool autoInstall = otaAuto_;
-    otaAuto_ = false;
     addLog(LogSource::LAUNCHER, "OTA download " + ota_.remoteVersion);
     refreshOtaPage();
 
-    const Config cfg       = config_;
-    const std::string self = selfPath_;
+    const std::string url  = ota_.downloadUrl;
     const std::string sha  = ota_.sha256;
+    const std::string self = selfPath_;
+    const long long size   = ota_.size;
+    const std::string ver  = ota_.remoteVersion;
     auto alive = root_->aliveToken();
-    a::async([this, alive, cfg, self, sha, autoInstall]() {
+    a::async([this, alive, url, sha, size, self, ver]() {
         auto last = std::make_shared<int>(-1);
         std::string err;
-        const bool ok = otaInstall(cfg, sha, self, err, [this, alive, last](double fraction) {
+        const bool ok = otaInstall(url, sha, size, self, err, [this, alive, last](double fraction) {
             const int pct = static_cast<int>(fraction * 100.0 + 0.5);
             if (pct == *last) {
                 return;
@@ -5271,7 +5804,7 @@ void AlkuoneActivity::startOtaInstall() {
                 refreshOtaPage();
             });
         });
-        a::sync([this, alive, ok, err, autoInstall]() {
+        a::sync([this, alive, ok, err, ver]() {
             if (alive.expired()) {
                 return;
             }
@@ -5279,21 +5812,23 @@ void AlkuoneActivity::startOtaInstall() {
             otaInstalling_ = false;
             otaInstalled_  = ok;
             if (ok) {
-                otaInstalledVersion_ = ota_.remoteVersion;
-                addLog(LogSource::LAUNCHER, "OTA installed: " + ota_.remoteVersion);
+                otaInstalledVersion_ = ver;
+                addLog(LogSource::LAUNCHER, "OTA installed: " + ver);
             } else {
                 addLog(LogSource::LAUNCHER, "OTA failed: " + err);
             }
             refreshOtaPage();
             if (!ok) {
-                cu::error("Update failed", err + "\n\nThe old NRO was not modified.");
-            } else {
-                cu::notify("Update installed", cu::Toast::Done);
-                if (autoInstall) {
-                    addLog(LogSource::LAUNCHER, "OTA: automatic restart");
-                    restartApp();
-                }
+                cu::error("Update failed", err);
+                return;
             }
+            cu::notify("Alkuone " + ver + " installed", cu::Toast::Done);
+            cu::confirm("Alkuone " + ver + " is installed.\n\nRestart now to use the new version?", "Restart",
+                        [this, alive]() {
+                            if (!alive.expired()) {
+                                restartApp();
+                            }
+                        });
         });
     });
 }

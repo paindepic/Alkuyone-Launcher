@@ -6,7 +6,7 @@
 
 **Goal:** A universal launcher to play Fortnite on every version, on a modded console.
 
-Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.5.0 beta:
+Nintendo Switch version of the Reboot launcher (project **Alkuone**). Version 0.5.1 beta:
 libnx + libcurl NRO, **Aurore / Cadran** graphical interface in the **Graphite**
 style (solid dark panels with drop shadows, Fortnite titles in Burbank, gold PLAY
 button, Alkuone emblem, per-section colour accents), official Fortnite season key
@@ -35,7 +35,8 @@ page or in Settings:
   Servers and Backend (local backend and game server) are available in this mode only.
 
 It also detects every backend and game server on the LAN (any known backend port,
-not only 3551), and updates itself over the air from GitHub.
+not only 3551), guides you through the backend setup in three steps, and updates
+itself from the latest GitHub release.
 
 The backend and the game server still run on the PC (see below). Porting the backend
 and the game server into the console is the next step of the plan (`PLAN.md`).
@@ -46,15 +47,17 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 |---|---|
 | Account type | First-run choice, Play page switch and Settings row: **Epic Games account** (current Fortnite, official servers) or **Local account** (local Reboot backend, any version). |
 | Epic account | QR code, link and code validated on epicgames.com from a phone or PC, persistent device auth in `epic_auth.txt`, fresh exchange code at each launch, `AUTH_TYPE=exchangecode` + `AuthClient`/`AuthSecret` in `UECommandLine.txt`. Epic mode removes the hosts redirection, SSL CA bypass and NIFM patch and hides the Servers and Backend tabs. |
-| Fortnite version / patches | Version picker in Play > Game options: "All versions (auto)" or one precise version (4.3.0 ... 40.40, 123 entries mapped to the official IPS build IDs). Selected version installs only its IPS files; all versions installs all 120 IPS files. |
+| Fortnite version / patches | Version picker in Play > Game options: "All versions (auto)" or one precise version (4.3.0 ... 40.40, 123 entries mapped to the official IPS build IDs). Selected version installs only its IPS files; all versions installs all 120 IPS files. Each entry shows the approximate build size, the installed version is marked `Installed` and the newest official build is marked `Latest`. |
 | Season key art | Official Fortnite key art for the 31 seasons of the version list (10.40 = Season X by default), never embedded in the NRO: downloaded once at first launch into `sdmc:/switch/Alkuone/data/images` as stable `<season>.jpg` (official 1600×900 key art) and `<season>.bg.jpg` (blurred 320×180 background), read from the SD card afterwards. `.failed` markers stop retries, the pass stops after 3 failed seasons in a row, offline launches skip it, and a tinted gradient replaces a missing image. Lists, backgrounds and version cards use the small 320×180 image (230,400 B each in RAM, decoded lazily on first draw); the crisp 1600×900 key art (5,760,000 B) is loaded only for the Play hero and freed when another page opens. Cards show their key art darkened and faded to black under the season title, with a crossfade between seasons. |
 | Motion | One shared frame clock (single clamped delta time, no sleeps): page slide + fade, card hover/focus lift, readable navigation focus, status strip and version pill pulse while a request runs, non-blocking top-bar spinner, animated toasts. **Reduced motion** in Settings (or the **+** quick menu) cuts all of it (`reduce_motion=true` in `config.ini`): page transitions, card lift, key art crossfades, focus tweens snap and the spinner stays still. |
 | Network robustness | Every network failure becomes one short English sentence — `Server not found (DNS)`, `Server not responding (timeout)`, `Connection refused (backend off or wrong port)`, `API key refused`, `Backend error (HTTP 5xx)`, `No connection` — shown with a useful next step. Requests use bounded curl timeouts (connect ≤ 3 s, whole request 4–6 s; OTA aborts after 30 s without progress), always run in a worker thread, and a watchdog clears any stuck probe after 30 s and tells the user, so no spinner runs forever. |
 | Offline mode | With Wi-Fi off the launcher stays usable: local account pages open, patches install and PLAY still launches Fortnite; the Play page reads `Offline · ready to play` / `No Internet · local play still works`, the sidebar shows `Offline mode`, and network actions answer immediately with what to do (`Connect the Switch to Wi-Fi and try again`) instead of waiting on a request. Epic mode explains that it needs Internet and points to the local account for offline play. |
-| Quick menu (+) | **+** opens a controller sheet on every screen: Switch account type, Scan the network (local mode), Check for updates, Settings, Reduced motion switch, Restart Alkuone, Quit Alkuone. A runs, B closes. |
+| Quick menu (+) | **+** opens a controller sheet on every screen: Switch account type, Scan the network and Backend setup (local mode), Check for updates, What's new, Settings, Reduced motion switch, Restart Alkuone, Quit Alkuone. A runs, B closes. |
 | Performance telemetry | `PERF` lines in `sdmc:/switch/Alkuone/alkuone.log` (file only, not the Logs page): startup to first frame and to the interactive UI, frame interval windows (average / p95 / max over 300 rendered frames), and memory (heap + key art textures) at startup, when the Play hero key art is loaded, when it is released, and as the small key arts load. The Versions page (31 season cards, 123 version buttons) is built on first open and season key arts decode on first draw, keeping startup short. |
 | Backend & game server detection (Local account only) | Scans the /24 LAN, 127.0.0.1 and the configured IP on all common backend ports (3551, 5595, 8080, 3000, 8000, 5000, 8081, 8443, 8888, 9000, 4000, 4567, 5050, 50000, 80, 443...) and game server ports (7777, 7778, 7779, 5595...). The configured IP is always probed on every candidate port even behind a firewall. The best backend is auto-selected and its real HTTP port/WS port saved; every HTTP backend found fills the backend slots. |
 | Backend slots | Add up to 16 slots (name, URL/IP or host, port, API key, notes). Switch active slot with Use, mark one with Set default, test health (online/offline, version, latency, MCP tool count), remove slots. Slots are saved in `config.ini`. Health checks run asynchronously, one slot at a time. |
+| Backend setup (Local account only) | Page reachable from Backend > Setup guide, the **+** quick menu and search. Three steps: start the backend on the PC, connect the Switch to the same Wi-Fi (shows the exact address `PC-IP:port` to use and this Switch's local IP), then a live connection test and **Use this backend**, which fills and selects the backend slot in one press. A scan starts by itself when no address is known. |
+| What's new | Page with the short release notes of the installed version, in clear text. Reachable from the **+** quick menu, Info and search; B returns to the previous page. |
 | Local game servers | LAN port detection (7777/7778/7779/5595) merged with `GET /api/game-servers` from the backend API: name, host:port, version, players/max, online state. Pick one as the local Play target (shown on the Play status strip). |
 | MCP API layer | `source/mcp.cpp`: JSON-RPC 2.0 `POST /mcp` (`ping`, `tools/list`, `tools/call`) with API key headers (`X-API-Key`, `Authorization: Bearer`), route discovery on the Backend page, plus REST helpers used by Servers and Shop. Every call has a timeout and runs in a worker thread (never blocks the UI). All backend URLs live in this layer only. |
 | Shop (Local account only) | Reads catalog and V-Bucks balance from the backend, shows items with rarity colour, price and owned state, buys with confirmation (success / refused / already owned), refreshes balance and locker after purchase. If the backend has no catalog endpoint yet, shows a clean empty state. Hidden in Epic Games account mode. |
@@ -65,7 +68,7 @@ and the game server into the console is the next step of the plan (`PLAN.md`).
 | Redirection | Adds a block to `/atmosphere/hosts/*.txt`: `*.epicgames.com`, `*.epicgames.dev`, `*.fortnite.com`, `*.unrealengine.com` -> server IP. |
 | Command line | Writes `sdmc:/atmosphere/contents/010025400AECE000/romfs/UECommandLine.txt`: local mode uses the Reboot auth arguments (`AUTH_TYPE=epic`, `AUTH_LOGIN`, `AUTH_PASSWORD`), Epic mode uses the exchange code arguments (`AUTH_TYPE=exchangecode`, `AUTH_LOGIN=unused`, `AuthClient`, `AuthSecret`). Backs up the original. |
 | Launch | `appletRequestLaunchApplication(010025400AECE000)`. |
-| OTA | At startup, checks `version` on GitHub, shows a notification when a new version is available, downloads `Alkuone.nro` from the latest release, verifies the SHA-256, replaces the NRO and restarts via `envSetNextLoad`. |
+| OTA | Once at startup (background), reads the latest GitHub release of `ota_repo`, compares it with the installed version and proposes **Update available** with the release notes in clear text. **Update** downloads `Alkuone.nro` next to the running NRO (`Alkuone.nro.part`), checks its exact size, the `NRO0` magic and its SHA-256, then swaps it in atomically (`Alkuone.nro.bak` backup) and offers to restart. On any mismatch nothing is replaced and the message says the update was not installed. The OTA page also has manual Check / Update / Restart buttons and shows the release notes. |
 | Restore | Removes the patches, removes the hosts block and puts the original `UECommandLine.txt` back. |
 
 ## Files on the SD card
@@ -95,7 +98,7 @@ server_ip=192.168.1.50     # IPv4 of the PC that hosts the Reboot server (or 127
 username=Player            # AUTH_LOGIN (if password is empty -> Player@projectreboot.dev)
 password=Rebooted          # AUTH_PASSWORD (empty -> Rebooted)
 ota_repo=paindepic/Alkuyone-Launcher  # GitHub repository of the Alkuone releases (default)
-auto_update_check=true     # automatic OTA check and update at startup
+auto_update_check=true     # check the latest GitHub release at startup and propose the update
 api_key=                   # API key of the active backend (copied from its slot)
 default_slot=0             # default backend slot index
 slot0_name=Local backend   # saved backend slot N: name, host, port, key, notes
@@ -121,7 +124,9 @@ the Play page / in Settings). Open Servers or Backend and scan; the detected bac
    (or keep "All versions (auto)"), then press "Install patches & proxy" and restart the console.
    Press PLAY: the game connects to the Reboot server on the PC.
    Open **Backend** to save several backend slots (name, URL/IP, port, API key, notes),
-   switch between them, set a default, test health and see MCP tools. Open **Shop** to
+   switch between them, set a default, test health and see MCP tools; **Setup guide**
+   (or **+** > Backend setup) walks through the 3 steps and fills the slot for you.
+   Open **Shop** to
    read the catalog and V-Bucks balance, buy an item and refresh the locker.
    **Servers** lists backends and local game servers (LAN ports + API); use a game
    server as Play target if needed.
@@ -178,29 +183,37 @@ worker thread). If the slot has an API key, the launcher sends `X-API-Key: <key>
 
 ## OTA
 
-The GitHub repository must contain:
-
-- the `main` branch, file `version`:
-  ```
-  0.5.0
-  d9f3dc14777d1692024dd9926a61d84c2706ddbf3ca0181e2d5cff8a2e434563
-  ```
-  (the second line is the SHA-256 of the release `Alkuone.nro`; update both
-  lines for every release).
-- a release with the asset `Alkuone.nro` (the most recent one is downloaded from
-  `https://github.com/<ota_repo>/releases/latest/download/Alkuone.nro`).
+The launcher reads the releases of `ota_repo` (GitHub API
+`/repos/<ota_repo>/releases?per_page=20`), ignores drafts and keeps the highest
+version (a prerelease newer than the installed build is offered too). The
+release must contain the asset `Alkuone.nro` with its `size` and `digest`
+(`sha256:...`); the release body is shown as the release notes.
 
 The OTA repository defaults to `paindepic/Alkuyone-Launcher` (`ota_repo` in
-`config.ini`). With `auto_update_check=true`, the launcher checks GitHub at each
-start. If a newer version is available, it shows a notification, downloads and
-installs the update automatically, then restarts. The running NRO is replaced by
-`Alkuone.nro.part` -> magic check `NRO0` + SHA-256 -> old file renamed to
-`Alkuone.nro.bak` -> new file in place -> `envSetNextLoad` to restart. The OTA
-page also has manual Check / Install / Restart buttons.
+`config.ini`). With `auto_update_check=true`, the launcher checks GitHub once at
+startup, in the background. When a newer version exists, a dialog **Update
+available** shows its version and release notes and offers **Update**. The
+update downloads `Alkuone.nro` to `Alkuone.nro.part` next to the running NRO,
+then checks, in this order:
 
-To publish a version: run `./build.sh`, publish `Alkuone.nro` in the release
-(tag `vX.Y.Z` for example), then update `version` on `main` with the number
-and the hash (`sha256sum Alkuone.nro` in Git Bash).
+1. exact file size against the release asset,
+2. `NRO0` magic,
+3. SHA-256 against the release asset digest.
+
+If one check fails, the `.part` file is deleted, the running NRO is untouched
+and the dialog states that the update was not installed (size or SHA-256
+mismatch). When all checks pass, the old NRO is renamed to `Alkuone.nro.bak`, the
+verified file is renamed in place (atomic swap, restored on error), a success
+message appears and a restart is offered (`envSetNextLoad`). The OTA page also
+has manual Check / Update / Restart buttons and shows the release notes.
+
+The repository `version` file (version line + SHA-256 of the release NRO) is
+kept up to date for older 0.5.0 launchers that still read it.
+
+To publish a version: run `./build.sh`, create a prerelease or release with tag
+`vX.Y.Z` (prerelease, marked latest `false` while in beta) and attach
+`Alkuone.nro`, then update `version` on `main` with the number and the hash
+(`sha256sum Alkuone.nro` in Git Bash).
 
 ## Interface (Aurore / Cadran — Graphite)
 
@@ -222,7 +235,8 @@ blue marks selection and focus. No glassmorphism, no translucent panels, no
 neon gradients, no emoji.
 
 **Controller shortcuts:** **+** quick menu (switch account type, scan the
-network, check for updates, Settings, Reduced motion, restart, quit), A select,
+network, Backend setup, check for updates, What's new, Settings, Reduced motion,
+restart, quit), A select,
 B back (always returns; dialogs and the quick menu close with B), **L/R**
 previous/next section (focus lands on the page's main control and hidden
 sections are skipped), **X** context action (options, scan, filter, install,
@@ -232,8 +246,8 @@ land on their first row). The quick search page lists every page and key action;
 type a keyword ("backend", "patches", "ota", "shop", "epic", "account"...) and press
 A on a result to jump there or run the action. A on the sidebar search card or X
 on Settings opens the same search. In Epic Games account mode, local-only pages
-and actions (Servers, Backend, Shop, Scan the network, Test backend, Refresh
-shop) are filtered out. The sidebar footer shows the active buttons for the
+and actions (Servers, Backend, Backend setup, Shop, Scan the network, Test
+backend, Refresh shop) are filtered out. The sidebar footer shows the active buttons for the
 current page (`A: select · B: back` and `L/R: sections · Y: search · +: menu`).
 
 Navigation only refreshes the page being shown (logs, server cards, results,
