@@ -8032,7 +8032,9 @@ void AlkuoneActivity::startScanBackends() {
     const std::string hint = config_.serverIp;
     const int preferredPort = config_.backendPort;
     auto alive = root_->aliveToken();
-    a::async([this, alive, hint, preferredPort]() {
+    // Own thread: the LAN scan can take a minute and must not hold the shared
+    // async worker (page refreshes, probes, OTA check would wait behind it).
+    std::thread([this, alive, hint, preferredPort]() {
         auto lastPct = std::make_shared<int>(-1);
         std::vector<BackendInfo> found = scanLocalBackends(hint, [this, alive, lastPct](double frac) {
             int pct = static_cast<int>(frac * 100.0 + 0.5);
@@ -8118,7 +8120,7 @@ void AlkuoneActivity::startScanBackends() {
                 cu::notify(std::to_string(found.size()) + " server(s) found", cu::Toast::Done);
             }
         });
-    });
+    }).detach();
 }
 
 void AlkuoneActivity::selectBackend(const BackendInfo& info) {
@@ -8694,7 +8696,9 @@ void AlkuoneActivity::startEpicLogin() {
     refreshAll();
 
     auto alive = root_->aliveToken();
-    a::async([this, alive]() {
+    // Own thread: the device-code polling loop waits up to 5 minutes; it must
+    // not block the shared async worker for the other background tasks.
+    std::thread([this, alive]() {
         EpicDeviceCode dc = startEpicDeviceAuth();
         a::sync([this, alive, dc]() {
             if (alive.expired()) {
@@ -8773,7 +8777,7 @@ void AlkuoneActivity::startEpicLogin() {
                 cu::error("Epic sign-in", msg);
             });
         }
-    });
+    }).detach();
 }
 
 void AlkuoneActivity::startEpicLogout() {
@@ -8892,7 +8896,9 @@ void AlkuoneActivity::startOtaInstall() {
     const long long size   = ota_.size;
     const std::string ver  = ota_.remoteVersion;
     auto alive = root_->aliveToken();
-    a::async([this, alive, url, sha, size, self, ver]() {
+    // Own thread: the download can last several minutes and must not hold the
+    // shared async worker.
+    std::thread([this, alive, url, sha, size, self, ver]() {
         auto last = std::make_shared<int>(-1);
         std::string err;
         const bool ok = otaInstall(url, sha, size, self, err, [this, alive, last](double fraction) {
@@ -8935,7 +8941,7 @@ void AlkuoneActivity::startOtaInstall() {
                             }
                         });
         });
-    });
+    }).detach();
 }
 
 void AlkuoneActivity::restartApp() {

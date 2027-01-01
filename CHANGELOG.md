@@ -2,6 +2,20 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 1.3.7
+
+- **Background tasks no longer block each other**: Epic sign-in (device-code
+  polling, up to 5 minutes), OTA installation (download, up to 5 minutes) and
+  the LAN scan (up to a minute) ran in `a::async`, which has a single worker
+  thread. While one of them was running, every other async task (page
+  refreshes, backend probes, OTA check, self check) waited behind it. They now
+  run on their own thread, like the key art download.
+- **JSON parser depth limit**: `Json::parse` is a recursive descent parser
+  with no nesting limit, so a very deeply nested document (a hostile or
+  corrupted response from a LAN backend, or a damaged cache file) could
+  overflow the stack. Documents nested more than 64 levels deep are now
+  rejected with an error.
+
 ## 1.3.6
 
 - **Startup fix (root cause)**: `sound::init` called `audoutOpenAudioOut` with

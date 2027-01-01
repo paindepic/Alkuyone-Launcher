@@ -232,9 +232,13 @@ class Json {
     }
 
     struct Parser {
+        // Nesting limit: a crafted or corrupt JSON document cannot exhaust the
+        // stack through the recursive descent parser.
+        static constexpr int kMaxDepth = 64;
         const std::string& text;
         size_t pos = 0;
         std::string error;
+        int depth = 0;
 
         void skipWs() {
             while (pos < text.size()) {
@@ -260,11 +264,14 @@ class Json {
                 return fail("unexpected end of JSON");
             }
             char c = text[pos];
-            if (c == '{') {
-                return parseObject(out);
-            }
-            if (c == '[') {
-                return parseArray(out);
+            if (c == '{' || c == '[') {
+                if (depth >= kMaxDepth) {
+                    return fail("JSON nested too deeply");
+                }
+                ++depth;
+                const bool ok = c == '{' ? parseObject(out) : parseArray(out);
+                --depth;
+                return ok;
             }
             if (c == '"') {
                 std::string s;
