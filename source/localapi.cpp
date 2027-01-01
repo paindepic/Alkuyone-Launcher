@@ -1,6 +1,7 @@
 #include "localapi.hpp"
 
 #include "logger.hpp"
+#include "threads.hpp"
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -219,7 +220,7 @@ void start(int port) {
         return;
     }
     addLog(LogSource::LAUNCHER, "Local API: listening on port " + std::to_string(gPort) + " (off until enabled in Settings)");
-    std::thread([fd]() { serveLoop(fd); }).detach();
+    runDetached([fd]() { serveLoop(fd); });
 }
 
 void setEnabled(bool enabled) {

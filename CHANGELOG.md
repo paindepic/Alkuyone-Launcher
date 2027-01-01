@@ -2,6 +2,23 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 1.3.8
+
+- **Startup fix**: the 1.3.7 trace went past sound, Epic account, profiles
+  and stopped right after `Local API: listening on port 8765`, on the
+  `std::thread(...).detach()` of the local API server. libnx implements
+  `pthread_create`, `pthread_join` and thread exit, but not
+  `__syscall_thread_detach`: `pthread_detach()` returns `ENOSYS` (88), so
+  `std::thread::detach()` throws `std::system_error`, and the temporary
+  `std::thread` object's destructor then calls `std::terminate()` because the
+  thread is still joinable. That is the stop, with no further log line. Every
+  `std::thread(...).detach()` in the launcher (local API, key art download,
+  LAN scan, slot checks, Epic sign-in, OTA install, game server, self check,
+  backup and others) now goes through `runDetached()` in `source/threads.hpp`:
+  the thread object is kept in a list and a reaper thread joins finished
+  threads, so their stack and handle are released through the normal
+  `pthread_join` path.
+
 ## 1.3.7
 
 - **Background tasks no longer block each other**: Epic sign-in (device-code

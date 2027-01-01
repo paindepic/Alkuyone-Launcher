@@ -9,6 +9,7 @@
 #include "paths.hpp"
 #include "perf.hpp"
 #include "sound.hpp"
+#include "threads.hpp"
 #include "version.hpp"
 #include "whatsnew.hpp"
 
@@ -4349,7 +4350,7 @@ void AlkuoneActivity::startArtworkDownload(bool userRequested) {
     auto alive = root_->aliveToken();
     // Own thread: the download can take minutes and must not delay the other
     // background tasks (slot health, OTA check, scans).
-    std::thread([this, alive, userRequested]() {
+    runDetached([this, alive, userRequested]() {
         auto lastPct = std::make_shared<int>(-1);
         ArtworkRunResult run;
         try {
@@ -4410,7 +4411,7 @@ void AlkuoneActivity::startArtworkDownload(bool userRequested) {
             refreshKeyartPage();
             a::Application::requestRedraw();
         });
-    }).detach();
+    });
 }
 
 void AlkuoneActivity::toggleReduceMotion() {
@@ -5969,7 +5970,7 @@ void AlkuoneActivity::runSelfCheck() {
     refreshSelfCheckPage();
     const Config cfg = config_;
     auto alive = root_->aliveToken();
-    std::thread([this, alive, cfg]() {
+    runDetached([this, alive, cfg]() {
         std::vector<selfcheck::CheckResult> results;
         try {
             results = selfcheck::runAll(cfg);
@@ -6017,7 +6018,7 @@ void AlkuoneActivity::runSelfCheck() {
             cu::notify("Self check: " + summary, fail == 0 ? cu::Toast::Done : cu::Toast::Info);
             a::Application::requestRedraw();
         });
-    }).detach();
+    });
 }
 
 void AlkuoneActivity::refreshSelfCheckPage() {
@@ -7626,7 +7627,7 @@ void AlkuoneActivity::startSlotBatchCheck(bool pickFastest) {
     refreshSlotsList();
     auto alive = root_->aliveToken();
     // Own thread: every slot is probed in parallel (3 s timeout) while the UI stays live.
-    std::thread([this, alive, slots, pickFastest]() {
+    runDetached([this, alive, slots, pickFastest]() {
         std::vector<SlotHealth> results(slots.size());
         std::vector<std::thread> workers;
         try {
@@ -7707,7 +7708,7 @@ void AlkuoneActivity::startSlotBatchCheck(bool pickFastest) {
             refreshAll();
             cu::notify("Fastest backend: " + slot.name + " · " + std::to_string(latency) + " ms", cu::Toast::Done);
         });
-    }).detach();
+    });
 }
 
 void AlkuoneActivity::startMcpProbe(bool announce) {
@@ -8034,7 +8035,7 @@ void AlkuoneActivity::startScanBackends() {
     auto alive = root_->aliveToken();
     // Own thread: the LAN scan can take a minute and must not hold the shared
     // async worker (page refreshes, probes, OTA check would wait behind it).
-    std::thread([this, alive, hint, preferredPort]() {
+    runDetached([this, alive, hint, preferredPort]() {
         auto lastPct = std::make_shared<int>(-1);
         std::vector<BackendInfo> found = scanLocalBackends(hint, [this, alive, lastPct](double frac) {
             int pct = static_cast<int>(frac * 100.0 + 0.5);
@@ -8120,7 +8121,7 @@ void AlkuoneActivity::startScanBackends() {
                 cu::notify(std::to_string(found.size()) + " server(s) found", cu::Toast::Done);
             }
         });
-    }).detach();
+    });
 }
 
 void AlkuoneActivity::selectBackend(const BackendInfo& info) {
@@ -8483,7 +8484,7 @@ void AlkuoneActivity::startLaunch() {
     const bool needReboot = status_.ca || status_.nifm || status_.hosts;
     auto cancel = launchCancel_;
     auto alive = root_->aliveToken();
-    std::thread([this, alive, cfg, auth, cancel, steps, total, epic, needReboot]() {
+    runDetached([this, alive, cfg, auth, cancel, steps, total, epic, needReboot]() {
         const auto fail = [&](int index, const std::string& hint) {
             const std::string step = steps[static_cast<size_t>(index)];
             a::sync([this, alive, step, hint]() {
@@ -8676,7 +8677,7 @@ void AlkuoneActivity::startLaunch() {
                 refreshAll();
             });
         });
-    }).detach();
+    });
 }
 
 void AlkuoneActivity::startEpicLogin() {
@@ -8698,7 +8699,7 @@ void AlkuoneActivity::startEpicLogin() {
     auto alive = root_->aliveToken();
     // Own thread: the device-code polling loop waits up to 5 minutes; it must
     // not block the shared async worker for the other background tasks.
-    std::thread([this, alive]() {
+    runDetached([this, alive]() {
         EpicDeviceCode dc = startEpicDeviceAuth();
         a::sync([this, alive, dc]() {
             if (alive.expired()) {
@@ -8777,7 +8778,7 @@ void AlkuoneActivity::startEpicLogin() {
                 cu::error("Epic sign-in", msg);
             });
         }
-    }).detach();
+    });
 }
 
 void AlkuoneActivity::startEpicLogout() {
@@ -8898,7 +8899,7 @@ void AlkuoneActivity::startOtaInstall() {
     auto alive = root_->aliveToken();
     // Own thread: the download can last several minutes and must not hold the
     // shared async worker.
-    std::thread([this, alive, url, sha, size, self, ver]() {
+    runDetached([this, alive, url, sha, size, self, ver]() {
         auto last = std::make_shared<int>(-1);
         std::string err;
         const bool ok = otaInstall(url, sha, size, self, err, [this, alive, last](double fraction) {
@@ -8941,7 +8942,7 @@ void AlkuoneActivity::startOtaInstall() {
                             }
                         });
         });
-    }).detach();
+    });
 }
 
 void AlkuoneActivity::restartApp() {
@@ -9667,7 +9668,7 @@ void AlkuoneActivity::startGameServerStatus(bool userRequested) {
     }
     const Config cfg = config_;
     auto alive = root_->aliveToken();
-    std::thread([this, alive, cfg, userRequested]() {
+    runDetached([this, alive, cfg, userRequested]() {
         GameServerStatus st;
         try {
             st = mcpGameServerStatus(cfg);
@@ -9707,7 +9708,7 @@ void AlkuoneActivity::startGameServerStatus(bool userRequested) {
             }
             a::Application::requestRedraw();
         });
-    }).detach();
+    });
 }
 
 void AlkuoneActivity::startGameServerAction(const std::string& action) {
@@ -9731,7 +9732,7 @@ void AlkuoneActivity::startGameServerAction(const std::string& action) {
     refreshGameServerPage();
     const Config cfg = config_;
     auto alive = root_->aliveToken();
-    std::thread([this, alive, cfg, action, port]() {
+    runDetached([this, alive, cfg, action, port]() {
         GameServerAction res;
         try {
             res = mcpGameServerAction(cfg, action, port);
@@ -9773,7 +9774,7 @@ void AlkuoneActivity::startGameServerAction(const std::string& action) {
             }
             a::Application::requestRedraw();
         });
-    }).detach();
+    });
 }
 
 void AlkuoneActivity::changeLocalServerPort() {
@@ -10104,7 +10105,7 @@ void AlkuoneActivity::startBotsFetch(bool announce) {
     refreshBotPresetsPage();
     const Config cfg = config_;
     auto alive = root_->aliveToken();
-    std::thread([this, alive, cfg]() {
+    runDetached([this, alive, cfg]() {
         BotsPresets res;
         try {
             res = mcpBotsPresets(cfg);
@@ -10149,7 +10150,7 @@ void AlkuoneActivity::startBotsFetch(bool announce) {
             refreshBotPresetsPage();
             a::Application::requestRedraw();
         });
-    }).detach();
+    });
 }
 
 void AlkuoneActivity::startBotsApply(const std::string& id) {
@@ -10183,7 +10184,7 @@ void AlkuoneActivity::startBotsApply(const std::string& id) {
     refreshBotPresetsPage();
     const Config cfg = config_;
     auto alive = root_->aliveToken();
-    std::thread([this, alive, cfg, id, name]() {
+    runDetached([this, alive, cfg, id, name]() {
         std::string activeId;
         std::string err;
         bool ok = false;
@@ -10227,7 +10228,7 @@ void AlkuoneActivity::startBotsApply(const std::string& id) {
             refreshBotPresetsPage();
             a::Application::requestRedraw();
         });
-    }).detach();
+    });
 }
 
 // ---------------------------------------------------------------------------
@@ -11159,7 +11160,7 @@ void AlkuoneActivity::startBackupExport() {
     backupSig_ = "\x01";
     refreshBackupPage();
     auto alive = root_->aliveToken();
-    std::thread([this, alive]() {
+    runDetached([this, alive]() {
         const backup::ExportResult res = backup::exportNow();
         a::sync([this, alive, res]() {
             if (alive.expired()) {
@@ -11178,7 +11179,7 @@ void AlkuoneActivity::startBackupExport() {
             backupSig_ = "\x01";
             refreshBackupPage();
         });
-    }).detach();
+    });
 }
 
 void AlkuoneActivity::restoreBackupNow(const backup::BackupInfo& info) {
@@ -11190,7 +11191,7 @@ void AlkuoneActivity::restoreBackupNow(const backup::BackupInfo& info) {
     backupSig_ = "\x01";
     refreshBackupPage();
     auto alive = root_->aliveToken();
-    std::thread([this, alive, info]() {
+    runDetached([this, alive, info]() {
         const backup::RestoreResult res = backup::restore(info);
         a::sync([this, alive, res, info]() {
             if (alive.expired()) {
@@ -11210,7 +11211,7 @@ void AlkuoneActivity::restoreBackupNow(const backup::BackupInfo& info) {
             reloadAfterRestore();
             cu::notify("Backup restored", cu::Toast::Done);
         });
-    }).detach();
+    });
 }
 
 void AlkuoneActivity::reloadAfterRestore() {
