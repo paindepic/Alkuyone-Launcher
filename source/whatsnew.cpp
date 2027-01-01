@@ -4,6 +4,7 @@ namespace alkuone::whatsnew {
 
 const std::vector<std::string>& currentNotes() {
     static const std::vector<std::string> notes = {
+        "Startup fix (root cause): sound initialization called audoutOpenAudioOut with a 128-byte stack buffer while libnx and the audio service use a 256-byte device name. The write past the buffer erased the caller's saved registers and locals, which stopped the launcher right after sound startup. Navigation sounds now use the default audio output that audoutInitialize() already opens, with no second open and no small buffer on the stack.",
         "Startup fix: the \"Sound: output ready/off\" line no longer builds a temporary string with a hand-rolled buffer and a sized delete; it uses a plain literal, removing the heap operation that corrupted the allocator and stopped the launcher right after sound::init.",
         "Startup trace fix: each step of sdmc:/switch/Alkuone/startup_trace.txt is now closed right after it is written, so the last line is not lost when the launcher stops. Send this file with alkuone.log.",
         "Startup trace: from the first line of the program to the first frame, Alkuone writes sdmc:/switch/Alkuone/startup_trace.txt with direct file writes (no memory allocation, no stdio), so the last line shows the exact step reached if the launcher stops on 1.3.x. Send this file with alkuone.log.",

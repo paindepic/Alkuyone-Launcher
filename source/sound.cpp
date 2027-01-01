@@ -106,6 +106,11 @@ class NavAudioPlayer : public aurore::AudioPlayer {
         if (outputReady_) {
             return true;
         }
+        // audoutInitialize() already opens the default "DeviceOut" output.
+        // Do not call audoutOpenAudioOut() here: libnx declares the device name
+        // output as 0x100 bytes and the service zero-fills all of it, so a
+        // smaller buffer on this stack overwrote the caller's stack and stopped
+        // the launcher during startup (1.3.0 to 1.3.5).
         Result rc = audoutInitialize();
         if (R_FAILED(rc)) {
             if (!reportedFailure_) {
@@ -114,29 +119,8 @@ class NavAudioPlayer : public aurore::AudioPlayer {
             }
             return false;
         }
-        static const char* kNames[] = { "switch", "default", "" };
-        bool opened = false;
-        for (const char* name : kNames) {
-            char outName[0x80] = {};
-            u32 rate = 0;
-            u32 channels = 0;
-            PcmFormat format = PcmFormat_Int16;
-            AudioOutState state = AudioOutState_Stopped;
-            rc = audoutOpenAudioOut(name, outName, kSampleRate, kChannels, &rate, &channels, &format, &state);
-            if (R_SUCCEEDED(rc)) {
-                opened = true;
-                sampleRate_ = rate > 0 ? static_cast<int>(rate) : kSampleRate;
-                break;
-            }
-        }
-        if (!opened) {
-            audoutExit();
-            if (!reportedFailure_) {
-                reportedFailure_ = true;
-                addLog(LogSource::LAUNCHER, "Sound: no audio output, navigation sounds off");
-            }
-            return false;
-        }
+        const u32 rate = audoutGetSampleRate();
+        sampleRate_ = rate > 0 ? static_cast<int>(rate) : kSampleRate;
         rc = audoutStartAudioOut();
         if (R_FAILED(rc)) {
             audoutExit();

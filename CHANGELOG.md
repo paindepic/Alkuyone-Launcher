@@ -2,6 +2,21 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 1.3.6
+
+- **Startup fix (root cause)**: `sound::init` called `audoutOpenAudioOut` with
+  a 128-byte (`char outName[0x80]`) stack buffer, but libnx declares the
+  device name output as 0x100 bytes and the Switch audio service zero-fills
+  all 256 bytes. The write went past the end of the frame and zeroed the
+  calling `AlkuoneActivity` constructor's saved registers and locals: in
+  1.3.5 the stack slot that kept the address of `epicAuth_.displayName` was
+  zeroed, so the move-assignment after `loadEpicAuth()` wrote through a null
+  pointer. The launcher now uses the default audio output that
+  `audoutInitialize()` already opens (sample rate read with
+  `audoutGetSampleRate()`), like libnx's own audio example; the redundant
+  reopen with the too-small buffer is gone. The previous 1.3.1-1.3.5 startup
+  stops were the same overflow at different stack layouts.
+
 ## 1.3.5
 
 - **Startup fix (sound)**: the 1.3.4 trace ended at `>sound.logged`, i.e. the
