@@ -2,6 +2,29 @@
 
 All notable changes to Alkuone (Nintendo Switch launcher for Fortnite).
 
+## 1.3.9
+
+- **Backend page redesigned**: the Backend page no longer lists backend slots
+  and a separate "detected on LAN" list. It has one button, **Detect backend**,
+  that scans the network, verifies MCP and XMPP on every candidate and selects
+  one working backend (MCP and XMPP both confirmed, lowest latency first). A
+  single card shows the detected backend with its MCP and XMPP status. If no
+  backend has both MCP and XMPP, the best partial backend is selected and the
+  missing check is named.
+- **Reliable backend detection**: detection only keeps HTTP backends (a game
+  server without an HTTP backend is never listed as a backend). MCP is
+  confirmed with a real API probe when the route check is not enough, and the
+  XMPP check only accepts a real WebSocket upgrade answer (101 / XMPP), not a
+  plain HTTP reply on the same port. Branding: Retilted and CoreV2 are told
+  apart by their answers; a plain HTTP 200 on GET / on port 5595 is CoreV2;
+  every other backend that answers is a Reboot backend (LawinServer / Reboot).
+- **Game servers kept separate**: the Servers page now shows only the game
+  server sessions returned by the backend API (no LAN backend cards, no LAN
+  scan results merged into the list). `verifyBackendConnection` no longer
+  probes game server ports; its report covers HTTP, TLS 443, MCP and XMPP.
+- **Play and search texts**: the Play strip says "Detect in Backend" and the
+  quick search / quick menu entry is "Detect backend".
+
 ## 1.3.8
 
 - **Startup fix**: the 1.3.7 trace went past sound, Epic account, profiles

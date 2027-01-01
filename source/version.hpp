@@ -1,7 +1,7 @@
 #pragma once
 
 #ifndef ALKUONE_VERSION
-#define ALKUONE_VERSION "1.3.8"
+#define ALKUONE_VERSION "1.3.9"
 #endif
 
 // Version of the embedded patch set (romfs). Bump it when romfs patches change.

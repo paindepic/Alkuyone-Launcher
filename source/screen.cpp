@@ -1697,7 +1697,7 @@ a::Box* AlkuoneActivity::buildPlayPage() {
 void AlkuoneActivity::cycleBackend() {
     if (backends_.empty()) {
         showPage(PAGE_BACKEND);
-        cu::notify("Scan the network to find local backends", cu::Toast::Info);
+        cu::notify("Detect a backend in the Backend page", cu::Toast::Info);
         return;
     }
     int curIdx = -1;
@@ -1869,79 +1869,39 @@ a::Box* AlkuoneActivity::buildServersPage() {
 
     auto* topRow = new a::Box(a::Axis::ROW);
     topRow->setAlignItems(a::AlignItems::CENTER);
-    topRow->setMarginBottom(12.0f);
-    serversMeta_ = vk::makeLabel("Battle Royale · local servers & matchmaking", 13.0f, vk::kInkSoft, true);
-    topRow->addView(serversMeta_);
-    topRow->addView(growSpacer());
+    topRow->setMarginBottom(10.0f);
+    topRow->setGap(8.0f);
+    auto* titles = new a::Box(a::Axis::COLUMN);
+    titles->setGrow(1.0f);
+    titles->setGap(2.0f);
+    serversMeta_ = vk::makeLabel("Game servers · sessions", 13.0f, vk::kInkSoft, true);
+    titles->addView(serversMeta_);
+    gameServersMeta_ = vk::makeLabel("Not checked", 11.5f, vk::kInkMuted, true);
+    titles->addView(gameServersMeta_);
+    topRow->addView(titles);
     auto* gsCtrlBtn = new vk::AuroraButton("Game server", false, "server", 42.0f);
     gsCtrlBtn->setWidth(192.0f);
-    gsCtrlBtn->setMarginRight(8.0f);
     gsCtrlBtn->registerClickAction([this](a::View*) {
         showPage(PAGE_GAMESERVER);
         focusLanding(PAGE_GAMESERVER);
         return true;
     });
     topRow->addView(gsCtrlBtn);
-    serversScanBtn_ = new vk::AuroraButton("Scan", false, "refresh", 42.0f);
-    serversScanBtn_->setWidth(164.0f);
-    serversScanBtn_->registerClickAction([this](a::View*) {
-        startScanBackends();
-        return true;
-    });
-    topRow->addView(serversScanBtn_);
-    page->addView(topRow);
-
-    auto* scroll = new a::ScrollingFrame();
-    scroll->setGrow(1.0f);
-    auto* listWrap = new a::Box(a::Axis::COLUMN);
-    listWrap->setGap(8.0f);
-    listWrap->setPadding(0.0f, 2.0f, 0.0f, 2.0f);
-
-    serversEmpty_ = new vk::Panel(12.0f, false, a::Axis::COLUMN);
-    serversEmpty_->setAlignItems(a::AlignItems::CENTER);
-    serversEmpty_->setJustifyContent(a::JustifyContent::CENTER);
-    serversEmpty_->setPadding(14.0f, 24.0f, 14.0f, 24.0f);
-    serversEmpty_->setGap(6.0f);
-    serversEmpty_->addView(vk::makeDisplay("NO BACKEND FOUND", 28.0f, vk::kInk));
-    serversEmpty_->addView(vk::makeLabel("Host a server (CoreV2, Reboot, Retilted, Neonite) and scan your local network.",
-                                         12.5f, vk::kInkSoft, true));
-    auto* emptyBtn = new vk::AuroraButton("SCAN LOCAL NETWORK", true, "search", 42.0f);
-    emptyBtn->setMarginTop(4.0f);
-    emptyBtn->setWidth(320.0f);
-    emptyBtn->registerClickAction([this](a::View*) {
-        startScanBackends();
-        return true;
-    });
-    serversEmpty_->addView(emptyBtn);
-    listWrap->addView(serversEmpty_);
-
-    serversList_ = new a::Box(a::Axis::COLUMN);
-    serversList_->setGap(8.0f);
-    serversList_->setVisibility(a::Visibility::GONE);
-    listWrap->addView(serversList_);
-
-    auto* gsHead = new a::Box(a::Axis::ROW);
-    gsHead->setAlignItems(a::AlignItems::CENTER);
-    gsHead->setMarginTop(6.0f);
-    gsHead->addView(vk::makeKicker("LOCAL GAME SERVERS", vk::kTeal));
-    gsHead->addView(growSpacer());
-    gameServersMeta_ = vk::makeLabel("Not checked", 11.5f, vk::kInkMuted, true);
-    gameServersMeta_->setMarginRight(8.0f);
-    gsHead->addView(gameServersMeta_);
-    gameServersRefreshBtn_ = new vk::AuroraButton("Fetch", false, "refresh", 34.0f);
-    gameServersRefreshBtn_->setWidth(112.0f);
+    gameServersRefreshBtn_ = new vk::AuroraButton("Refresh", false, "refresh", 42.0f);
+    gameServersRefreshBtn_->setWidth(148.0f);
     gameServersRefreshBtn_->registerClickAction([this](a::View*) {
         startGameServersFetch(true);
         return true;
     });
-    gsHead->addView(gameServersRefreshBtn_);
-    listWrap->addView(gsHead);
+    topRow->addView(gameServersRefreshBtn_);
+    page->addView(topRow);
 
+    auto* scroll = new a::ScrollingFrame();
+    scroll->setGrow(1.0f);
     gameServersList_ = new a::Box(a::Axis::COLUMN);
     gameServersList_->setGap(8.0f);
-    gameServersList_->setMarginBottom(4.0f);
-    listWrap->addView(gameServersList_);
-    scroll->setContentView(listWrap);
+    gameServersList_->setPadding(0.0f, 2.0f, 0.0f, 2.0f);
+    scroll->setContentView(gameServersList_);
     page->addView(scroll);
     return page;
 }
@@ -2000,7 +1960,7 @@ a::Box* AlkuoneActivity::buildBackendPage() {
 
     auto* bar = new a::Box(a::Axis::ROW);
     bar->setGap(10.0f);
-    backendScanBtn_ = new vk::AuroraButton("SCAN NETWORK", true, "search", 46.0f);
+    backendScanBtn_ = new vk::AuroraButton("DETECT BACKEND", true, "search", 46.0f);
     backendScanBtn_->setGrow(1.0f);
     backendScanBtn_->registerClickAction([this](a::View*) {
         startScanBackends();
@@ -2030,7 +1990,7 @@ a::Box* AlkuoneActivity::buildBackendPage() {
     backendProgressCard_->setAlignItems(a::AlignItems::STRETCH);
     backendProgressCard_->setPadding(12.0f, 18.0f, 12.0f, 18.0f);
     backendProgressCard_->setGap(8.0f);
-    backendProgressLabel_ = vk::makeLabel("Scanning local network...", 13.0f, vk::kInkSoft, true);
+    backendProgressLabel_ = vk::makeLabel("Detecting a working backend (MCP + XMPP)...", 13.0f, vk::kInkSoft, true);
     backendProgressCard_->addView(backendProgressLabel_);
     backendBar_ = new ck::Bar();
     backendBar_->setHeight(8.0f);
@@ -2038,32 +1998,19 @@ a::Box* AlkuoneActivity::buildBackendPage() {
     backendProgressCard_->setVisibility(a::Visibility::GONE);
     body->addView(backendProgressCard_);
 
-    auto* slotsHead = new a::Box(a::Axis::ROW);
-    slotsHead->setAlignItems(a::AlignItems::CENTER);
-    slotsHead->setMarginTop(4.0f);
-    slotsHead->addView(vk::makeKicker("BACKEND SLOTS", vk::kAccent));
-    slotsHead->addView(growSpacer());
-    addSlotBtn_ = new vk::AuroraButton("Add slot", false, "server", 36.0f);
-    addSlotBtn_->setWidth(148.0f);
-    addSlotBtn_->registerClickAction([this](a::View*) {
-        addSlotFlow();
-        return true;
-    });
-    slotsHead->addView(addSlotBtn_);
-    body->addView(slotsHead);
-
-    slotsList_ = new a::Box(a::Axis::COLUMN);
-    slotsList_->setGap(8.0f);
-    body->addView(slotsList_);
-
-    auto* detectedHead = new a::Box(a::Axis::ROW);
-    detectedHead->setMarginTop(6.0f);
-    detectedHead->addView(vk::makeKicker("DETECTED ON LAN", vk::kTeal));
-    body->addView(detectedHead);
-
-    backendResultsList_ = new a::Box(a::Axis::COLUMN);
-    backendResultsList_->setGap(8.0f);
-    body->addView(backendResultsList_);
+    backendDetectCard_ = new vk::Panel(10.0f, false, a::Axis::COLUMN);
+    backendDetectCard_->setAlignItems(a::AlignItems::STRETCH);
+    backendDetectCard_->setPadding(12.0f, 18.0f, 12.0f, 18.0f);
+    backendDetectCard_->setGap(6.0f);
+    backendDetectCard_->setAccentStrip(vk::kTeal, true);
+    backendDetectCard_->addView(vk::makeKicker("WORKING BACKEND", vk::kTeal));
+    backendDetectTitle_ = vk::makeTitle("No backend detected yet", 18.0f, vk::kInk);
+    backendDetectCard_->addView(backendDetectTitle_);
+    backendDetectDetail_ = vk::makeLabel("Detect backend finds one backend with MCP and XMPP working and selects it.",
+                                         12.0f, vk::kInkSoft, true);
+    backendDetectCard_->addView(backendDetectDetail_);
+    backendDetectCard_->setVisibility(a::Visibility::GONE);
+    body->addView(backendDetectCard_);
 
     scroll->setContentView(body);
     page->addView(scroll);
@@ -3735,8 +3682,8 @@ void AlkuoneActivity::refreshSearchPage() {
           "wizard setup first run backend connect steps", -1, 6, false },
         { "Switch account type", "Epic Games account or local account", "restore",
           "switch account type change epic official local", -1, 1, false },
-        { "Scan the network", "Find local backends and game servers", "search",
-          "scan network find servers backend local", -1, 2, true },
+        { "Detect backend", "Find one working backend (MCP + XMPP)", "search",
+          "detect scan network find backend mcp xmpp", -1, 2, true },
         { "Test backend", "Check HTTP, TLS, MCP and XMPP of the active backend", "bolt",
           "test backend connection http tls mcp xmpp", -1, 4, true },
         { "Check for updates", "Look for a new Alkuone version", "refresh",
@@ -4664,7 +4611,7 @@ void AlkuoneActivity::refreshPlayPage() {
         stripServersSub_->setText(epic ? "Official server"
                                        : (config_.gameServerPort > 0
                                               ? ("Play target " + config_.gameServerHost + ":" + std::to_string(config_.gameServerPort))
-                                              : (backends_.empty() ? "Scan in Servers" : "LAN detected")));
+                                              : (backends_.empty() ? "Detect in Backend" : "Backend detected")));
     }
     if (stripBackendVal_ != nullptr) {
         stripBackendVal_->setText(epic ? "Epic account"
@@ -4827,7 +4774,7 @@ a::Box* AlkuoneActivity::makeGameServerCard(const GameServerInfo& gs) {
     if (gs.players >= 0) {
         sub += " · " + std::to_string(gs.players) + (gs.maxPlayers > 0 ? "/" + std::to_string(gs.maxPlayers) : "") + " players";
     }
-    sub += gs.fromLan ? " · LAN port" : " · API";
+    sub += " · backend API";
     col->addView(vk::makeLabel(sub, 11.5f, vk::kInkSoft, true));
     card->addView(col);
     card->addView(new vk::StatusPill(gs.online ? "Online" : "Offline", accent));
@@ -5115,23 +5062,12 @@ void AlkuoneActivity::refreshPlayOptionsPage() {
 }
 
 void AlkuoneActivity::refreshServersPage() {
-    if (serversScanBtn_ != nullptr) {
-        serversScanBtn_->setText(scanBusy_ ? "Scanning..." : "Scan");
-    }
     if (serversMeta_ != nullptr) {
-        if (scanBusy_) {
-            serversMeta_->setText("Scanning local servers (" + std::to_string(scanPercent_) + "%)...");
-        } else if (!backends_.empty()) {
-            serversMeta_->setText("Battle Royale · " + std::to_string(backends_.size()) + " server(s) found");
-        } else if (scanDone_) {
-            serversMeta_->setText("No server found on the local network");
-        } else {
-            serversMeta_->setText("Battle Royale · local servers & matchmaking");
-        }
+        serversMeta_->setText(gameServersBusy_ ? "Game servers · reading..." : "Game servers · sessions");
     }
     if (gameServersMeta_ != nullptr) {
         if (gameServersBusy_) {
-            gameServersMeta_->setText("Fetching game servers...");
+            gameServersMeta_->setText("Reading the game servers from the backend...");
         } else if (!netConnected() && gameServersFromCache_ && !gameServers_.empty()) {
             gameServersMeta_->setText("Offline, showing cached data · Updated " + gameServersCacheText_);
         } else if (!gameServersError_.empty()) {
@@ -5143,75 +5079,32 @@ void AlkuoneActivity::refreshServersPage() {
         }
     }
     if (gameServersRefreshBtn_ != nullptr) {
-        gameServersRefreshBtn_->setText(gameServersBusy_ ? "Fetching..." : "Fetch");
+        gameServersRefreshBtn_->setText(gameServersBusy_ ? "Refreshing..." : "Refresh");
     }
-    if (serversEmpty_ == nullptr || serversList_ == nullptr || gameServersList_ == nullptr) {
+    if (gameServersList_ == nullptr) {
         return;
     }
-    if (!scanBusy_ && serversDirty_) {
-        serversDirty_ = false;
-        if (backends_.empty()) {
-            serversEmpty_->setVisibility(a::Visibility::VISIBLE);
-            serversList_->setVisibility(a::Visibility::GONE);
-            serversList_->clearViews(true);
-        } else {
-            serversEmpty_->setVisibility(a::Visibility::GONE);
-            serversList_->setVisibility(a::Visibility::VISIBLE);
-            serversList_->clearViews(true);
-            const size_t limit = backends_.size() > 3 ? 3 : backends_.size();
-            for (size_t i = 0; i < limit; ++i) {
-                serversList_->addView(makeServerCard(backends_[i], false));
-            }
-        }
-    }
-
-    // Local game servers: MCP API list merged with the LAN scan (ports 7777/7778/...).
-    std::vector<GameServerInfo> merged = gameServers_;
-    for (const auto& b : backends_) {
-        if (b.kind != "game" && !b.hasGameServer) {
-            continue;
-        }
-        const int port = b.gamePort > 0 ? b.gamePort : 7777;
-        bool found = false;
-        for (auto& m : merged) {
-            if (m.host == b.ip && m.port == port) {
-                m.fromLan = true;
-                if (m.version.empty() && !b.fortniteBuild.empty()) {
-                    m.version = b.fortniteBuild;
-                }
-                found = true;
-                break;
-            }
-        }
-        if (!found) {
-            GameServerInfo gs;
-            gs.name = b.kind == "game" ? b.name + " (" + b.ip + ")" : b.name + " game server";
-            gs.host = b.ip;
-            gs.port = port;
-            gs.version = b.fortniteBuild;
-            gs.online = true;
-            gs.fromLan = true;
-            merged.push_back(gs);
-        }
-    }
-    std::string sig = std::string(scanBusy_ ? "s" : "-") + (gameServersBusy_ ? "b" : "-") + gameServersError_ + "|" +
-                      std::to_string(merged.size()) + "|" + config_.gameServerHost + ":" + std::to_string(config_.gameServerPort);
-    for (const auto& gs : merged) {
+    // Game servers only (from the backend API): LAN backends stay on the Backend page.
+    std::string sig = std::string(gameServersBusy_ ? "b" : "-") + gameServersError_ + "|" +
+                      std::to_string(gameServers_.size()) + "|" + (gameServersFromCache_ ? "1" : "0") + "|" +
+                      gameServersCacheText_;
+    for (const auto& gs : gameServers_) {
         sig += "|" + gs.name + "," + gs.host + "," + std::to_string(gs.port) + "," + gs.version + "," +
-               std::to_string(gs.players) + "," + std::to_string(gs.maxPlayers) + "," + (gs.online ? "1" : "0") +
-               "," + (gs.fromLan ? "1" : "0");
+               std::to_string(gs.players) + "," + std::to_string(gs.maxPlayers) + "," + (gs.online ? "1" : "0");
     }
     if (sig == gameServersSig_) {
         return;
     }
     gameServersSig_ = sig;
     gameServersList_->clearViews(true);
-    if (merged.empty()) {
-        gameServersList_->addView(vk::makeLabel("No local game server detected. Scan the network or press Fetch.",
-                                                12.0f, vk::kInkMuted, true));
+    if (gameServers_.empty()) {
+        gameServersList_->addView(vk::makeLabel(
+            gameServersBusy_ ? "Reading the game servers from the backend..."
+                             : "No game server session. Start the local game server, then press Refresh.",
+            12.0f, vk::kInkMuted, true));
         return;
     }
-    for (const auto& gs : merged) {
+    for (const auto& gs : gameServers_) {
         gameServersList_->addView(makeGameServerCard(gs));
     }
 }
@@ -5241,7 +5134,7 @@ void AlkuoneActivity::refreshBackendPage() {
                               hasReport_ ? (lastReport_.xmppOk ? vk::kTeal : vk::kAmber) : vk::kInkMuted);
     }
     if (backendScanBtn_ != nullptr) {
-        backendScanBtn_->setText(scanBusy_ ? "Scanning..." : "Scan network");
+        backendScanBtn_->setText(scanBusy_ ? "Detecting..." : "Detect backend");
     }
     if (backendTestBtn_ != nullptr) {
         backendTestBtn_->setText(mcpBusy_ ? "Testing..." : "Test MCP");
@@ -5270,15 +5163,11 @@ void AlkuoneActivity::refreshBackendPage() {
         backendMcpLabel_->setText(text);
         backendMcpLabel_->setTextColor(color);
     }
-    refreshSlotsList();
-    if (!isEpicMode(config_)) {
-        scheduleSlotChecks();
-    }
     if (backendProgressCard_ != nullptr) {
         backendProgressCard_->setVisibility(scanBusy_ ? a::Visibility::VISIBLE : a::Visibility::GONE);
         if (scanBusy_) {
             if (backendProgressLabel_ != nullptr) {
-                backendProgressLabel_->setText("Scanning all backends & game servers · " +
+                backendProgressLabel_->setText("Detecting a working backend (MCP + XMPP) · " +
                                                std::to_string(scanPercent_) + "%");
             }
             if (backendBar_ != nullptr) {
@@ -5286,18 +5175,27 @@ void AlkuoneActivity::refreshBackendPage() {
             }
         }
     }
-    if (backendResultsList_ != nullptr) {
-        // While scanning, keep the page short: the progress panel replaces the list.
-        const a::Visibility want = scanBusy_ ? a::Visibility::GONE : a::Visibility::VISIBLE;
-        if (backendResultsList_->getVisibility() != want) {
-            backendResultsList_->setVisibility(want);
-        }
-        if (!scanBusy_ && backendResultsDirty_) {
-            backendResultsDirty_ = false;
-            backendResultsList_->clearViews(true);
-            const size_t limit = backends_.size() > 3 ? 3 : backends_.size();
-            for (size_t i = 0; i < limit; ++i) {
-                backendResultsList_->addView(makeServerCard(backends_[i], true));
+    if (backendDetectCard_ != nullptr) {
+        const bool show = scanDone_ && !scanBusy_ && !isEpicMode(config_) && !backends_.empty();
+        backendDetectCard_->setVisibility(show ? a::Visibility::VISIBLE : a::Visibility::GONE);
+        if (show) {
+            const BackendInfo& best = backends_.front();
+            const bool working = best.hasMcp && best.hasXmpp;
+            const int port = best.httpPort > 0 ? best.httpPort : config_.backendPort;
+            if (backendDetectTitle_ != nullptr) {
+                backendDetectTitle_->setText(best.name + " · " + best.ip + ":" + std::to_string(port));
+            }
+            if (backendDetectDetail_ != nullptr) {
+                std::string d = std::string("MCP ") + (best.hasMcp ? "OK" : "not confirmed") + " · XMPP " +
+                                (best.hasXmpp ? "OK" : "not reachable");
+                if (!best.fortniteBuild.empty()) {
+                    d += " · Fortnite " + best.fortniteBuild;
+                }
+                if (best.latencyMs > 0) {
+                    d += " · " + std::to_string(best.latencyMs) + " ms";
+                }
+                d += working ? " · working backend selected" : " · selected, check MCP / XMPP on the PC";
+                backendDetectDetail_->setText(d);
             }
         }
     }
@@ -6343,7 +6241,7 @@ void AlkuoneActivity::refreshWizard() {
                                                        12.0f, vk::kInkMuted));
             } else {
                 for (const auto& b : backends_) {
-                    const int port = b.httpPort > 0 ? b.httpPort : (b.gamePort > 0 ? b.gamePort : 3551);
+                    const int port = b.httpPort > 0 ? b.httpPort : 3551;
                     const bool sel = b.ip == wizardHost_ && port == wizardPort_;
                     auto* btn = new vk::AuroraButton(b.name + " · " + b.ip + ":" + std::to_string(port) + (sel ? " · selected" : ""), sel,
                                                      "server", 40.0f);
@@ -6477,7 +6375,7 @@ void AlkuoneActivity::finishWizard(bool useBackend) {
         BackendInfo chosen;
         bool found = false;
         for (const auto& b : backends_) {
-            const int port = b.httpPort > 0 ? b.httpPort : (b.gamePort > 0 ? b.gamePort : 3551);
+            const int port = b.httpPort > 0 ? b.httpPort : 3551;
             if (b.ip == wizardHost_ && port == wizardPort_) {
                 chosen = b;
                 found = true;
@@ -6886,13 +6784,13 @@ void AlkuoneActivity::openQuickMenu() {
                              },
                              "globe", epic ? "Switch to local" : "Switch to Epic", "ACCOUNT");
         if (!epic) {
-            choices.emplace_back("Scan the network",
+            choices.emplace_back("Detect backend",
                                  [this]() {
                                      showPage(PAGE_BACKEND);
                                      startScanBackends();
                                      focusLanding(PAGE_BACKEND);
                                  },
-                                 "server", "Backends & servers", "ACCOUNT");
+                                 "server", "One working backend (MCP + XMPP)", "ACCOUNT");
             choices.emplace_back("Backend setup",
                                  [this]() {
                                      showPage(PAGE_BACKEND_SETUP);
@@ -7029,6 +6927,8 @@ void AlkuoneActivity::contextAction() {
             focusLanding(PAGE_PLAY_OPTIONS);
             break;
         case PAGE_SERVERS:
+            startGameServersFetch(true);
+            break;
         case PAGE_BACKEND:
             startScanBackends();
             break;
@@ -7131,7 +7031,7 @@ void AlkuoneActivity::focusLanding(int page) {
             target = launchBtn_;
             break;
         case PAGE_SERVERS:
-            target = serversScanBtn_;
+            target = gameServersRefreshBtn_;
             break;
         case PAGE_BACKEND:
             target = backendScanBtn_;
@@ -7283,20 +7183,14 @@ void AlkuoneActivity::updateHints() {
 }
 
 void AlkuoneActivity::refreshScanProgress() {
-    if (serversScanBtn_ != nullptr) {
-        serversScanBtn_->setText("Scanning...");
-    }
-    if (serversMeta_ != nullptr) {
-        serversMeta_->setText("Scanning local servers (" + std::to_string(scanPercent_) + "%)...");
-    }
     if (backendScanBtn_ != nullptr) {
-        backendScanBtn_->setText("Scanning...");
+        backendScanBtn_->setText("Detecting...");
     }
     if (backendProgressCard_ != nullptr) {
         backendProgressCard_->setVisibility(a::Visibility::VISIBLE);
     }
     if (backendProgressLabel_ != nullptr) {
-        backendProgressLabel_->setText("Scanning all backends & game servers · " +
+        backendProgressLabel_->setText("Detecting a working backend (MCP + XMPP) · " +
                                        std::to_string(scanPercent_) + "%");
     }
     if (backendBar_ != nullptr) {
@@ -8026,8 +7920,7 @@ void AlkuoneActivity::startScanBackends() {
     }
     scanBusy_    = true;
     scanPercent_ = 0;
-    addLog(LogSource::BACKEND, "LAN scan started (all backends and game servers)");
-    refreshServersPage();
+    addLog(LogSource::BACKEND, "Backend detection started (MCP + XMPP)");
     refreshBackendPage();
 
     const std::string hint = config_.serverIp;
@@ -8057,68 +7950,84 @@ void AlkuoneActivity::startScanBackends() {
             }
             scanBusy_ = false;
             scanDone_ = true;
+            // Only HTTP backends, a working one (MCP + XMPP) first. Game servers
+            // are never mixed in here.
             backends_ = found;
             serversDirty_ = true;
             backendResultsDirty_ = true;
-            mergeScanIntoSlots();
-            addLog(LogSource::BACKEND, "Scan done: " + std::to_string(found.size()) + " server(s) found");
+            addLog(LogSource::BACKEND, "Backend detection done: " + std::to_string(found.size()) + " backend(s) found");
             for (const auto& b : found) {
                 addLog(LogSource::BACKEND, b.name + " · " + b.detail);
             }
-            std::string autoNote;
-            if (!found.empty()) {
-                // Auto-select the best detected backend when the configured one was not found
-                // (for example a backend listeniing on a non-standard port like 5595).
-                bool currentFound = false;
-                const BackendInfo* best = nullptr;
-                for (const auto& b : found) {
-                    if (b.ip == config_.serverIp && (b.httpPort == 0 || b.httpPort == config_.backendPort)) {
-                        currentFound = true;
-                    }
-                    if (b.httpPort > 0 && best == nullptr) {
-                        best = &b;
-                    }
-                }
-                if (best == nullptr) {
-                    best = &found[0];
-                }
-                if (!currentFound) {
-                    config_.serverIp    = best->ip;
-                    config_.backendName = best->name;
-                    if (best->httpPort > 0) {
-                        config_.backendPort = best->httpPort;
-                    }
-                    if (best->wsPort > 0) {
-                        config_.wsPort = best->wsPort;
-                    }
-                    for (size_t si = 0; si < config_.backendSlots.size(); ++si) {
-                        if (config_.backendSlots[si].host == best->ip &&
-                            config_.backendSlots[si].port == config_.backendPort) {
-                            config_.defaultSlot = static_cast<int>(si);
-                            config_.apiKey = config_.backendSlots[si].apiKey;
-                            break;
-                        }
-                    }
-                    config_.save();
-                    syncInstalled();
-                    autoNote = " · auto-selected: " + best->name + " " + best->ip + ":" +
-                               std::to_string(config_.backendPort);
-                    addLog(LogSource::BACKEND, "Backend auto-selected: " + best->name + " (" + best->ip +
-                                                    ":" + std::to_string(config_.backendPort) + ")");
+            // Pick one working backend: MCP and XMPP both confirmed, lowest latency first.
+            const BackendInfo* best = nullptr;
+            for (const auto& b : found) {
+                if (b.httpPort > 0 && b.hasMcp && b.hasXmpp) {
+                    best = &b;
+                    break;
                 }
             }
-            // Refresh the local game servers from the backend that was just found.
-            if (!found.empty() && netConnected()) {
+            const bool working = best != nullptr;
+            if (best == nullptr) {
+                for (const auto& b : found) {
+                    if (b.httpPort > 0 && b.hasMcp) {
+                        best = &b;
+                        break;
+                    }
+                }
+            }
+            if (best == nullptr && !found.empty()) {
+                best = &found.front();
+            }
+            if (best == nullptr) {
+                refreshAll();
+                cu::refuse("No backend found. Check Wi-Fi and the PC firewall, then detect again.");
+                return;
+            }
+            const int port = best->httpPort > 0 ? best->httpPort : 3551;
+            config_.serverIp = best->ip;
+            config_.backendName = best->name;
+            config_.backendPort = port;
+            if (best->wsPort > 0) {
+                config_.wsPort = best->wsPort;
+            }
+            for (size_t si = 0; si < config_.backendSlots.size(); ++si) {
+                if (config_.backendSlots[si].host == best->ip && config_.backendSlots[si].port == port) {
+                    config_.defaultSlot = static_cast<int>(si);
+                    config_.apiKey = config_.backendSlots[si].apiKey;
+                    break;
+                }
+            }
+            if (!config_.save()) {
+                addLog(LogSource::LAUNCHER, "[E-CFG-02] Cannot save the selected backend in config.ini");
+            }
+            syncInstalled();
+            lastReport_ = ConnectionReport{};
+            lastReport_.backendReachable = best->hasHttp || best->hasMcp;
+            lastReport_.proxyReachable = best->hasTlsProxy;
+            lastReport_.mcpOk = best->hasMcp;
+            lastReport_.xmppOk = best->hasXmpp;
+            lastReport_.httpPort = port;
+            lastReport_.wsPort = config_.wsPort;
+            lastReport_.backendName = best->name;
+            lastReport_.fortniteBuild = best->fortniteBuild;
+            hasReport_ = true;
+            addLog(LogSource::BACKEND, "Backend selected: " + best->name + " (" + best->ip + ":" +
+                                            std::to_string(port) + ")" + (working ? " · MCP + XMPP OK" : " · MCP/XMPP incomplete"));
+            if (netConnected()) {
                 startGameServersFetch(false);
             }
             refreshAll();
-            if (found.empty()) {
-                cu::refuse("No backend found. Check Wi-Fi and the PC firewall, then rescan.");
-            } else if (!autoNote.empty()) {
-                cu::notify(std::to_string(found.size()) + " server(s) found, " + config_.backendName + " selected",
+            if (working) {
+                cu::notify(best->name + " · " + best->ip + ":" + std::to_string(port) + " · MCP + XMPP OK",
                            cu::Toast::Done);
             } else {
-                cu::notify(std::to_string(found.size()) + " server(s) found", cu::Toast::Done);
+                const std::string missing = (!best->hasMcp && !best->hasXmpp)
+                                                ? std::string("MCP and XMPP")
+                                                : (!best->hasMcp ? std::string("MCP") : std::string("XMPP"));
+                cu::notice("bolt", cu::Check::Warn, best->name + " selected",
+                           best->ip + ":" + std::to_string(port) + "\n" + missing +
+                               " did not answer. Check the backend and its proxy on the PC, then detect again.");
             }
         });
     });

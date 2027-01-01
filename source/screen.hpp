@@ -501,6 +501,9 @@ class AlkuoneActivity : public aurore::Activity {
     aurore::Label* backendMcpLabel_ = nullptr;
     aurore::Box* slotsList_ = nullptr;
     vk::AuroraButton* addSlotBtn_ = nullptr;
+    vk::Panel* backendDetectCard_ = nullptr;
+    aurore::Label* backendDetectTitle_ = nullptr;
+    aurore::Label* backendDetectDetail_ = nullptr;
 
     // Logs page
     vk::AuroraButton* logTabBtn_[4] = {};
